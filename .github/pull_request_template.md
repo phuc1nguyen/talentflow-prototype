@@ -5,17 +5,22 @@ branch's commit messages become its body, so write each commit message for main.
 Branch: `<scope>/<issue>-<slug>`, for example `screening/10-intake-upload`.
 -->
 
+## Intent
+
+<!-- What result does this change create, and for whom? -->
+
 ## What changes
 
 Closes #
 
-## Modules touched
+## Blast radius
 
-<!-- e.g. core/screening, lib/redaction, adapters/http -->
+<!-- What outside this diff could break: the other owner's module, the shared kernel, ports,
+import contracts, migrations, the mock services, CI. Write None if nothing. -->
 
-## Import contract or port touched or added
+## Review guide
 
-<!-- Name it, or write "none". -->
+<!-- The order to read the diff in, and the seams worth checking closely. -->
 
 ## Checklist
 
