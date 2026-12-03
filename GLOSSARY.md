@@ -1,0 +1,67 @@
+# TalentFlow prototype
+
+The shared screening and sharing core of the TalentFlow ATS, serving two pilot tenants (Carbon Bank and Silico) from one codebase.
+
+## Tenancy
+
+**Tenant**:
+One pilot customer whose data is isolated from every other: Carbon Bank or Silico.
+_Avoid_: Client, customer, company
+
+**Client Pod**:
+A Silico team serving one foreign hiring client; candidate notes and searches stay within it.
+_Avoid_: Pod team, client team
+
+**Confidentiality Tier**:
+How sensitive a candidate's data is, deciding which recruiters may see it; executive pay band L9 is tier 3.
+_Avoid_: Rank, clearance, exec band
+
+## Hiring
+
+**Requisition**:
+A request to fill one role, carrying the job description text.
+_Avoid_: JD, job, opening, req
+
+**Candidate**:
+A person who may be matched to requisitions, held once per tenant.
+_Avoid_: Applicant, profile, resume
+
+**CV**:
+The document a candidate supplies, read in full on every page.
+_Avoid_: Resume, profile
+
+## Screening
+
+**Screening Run**:
+One batch of up to 150 CVs evaluated against a requisition.
+_Avoid_: Workflow run, job, batch
+
+**Evaluation**:
+One candidate's result within a screening run: a score, a band and evidence cited from the CV's pages.
+_Avoid_: Score, match, rating
+
+**Band**:
+Where an evaluation lands for human review: `shortlist` (0.75 and above), `review` (0.45 to 0.74) or `triage` (below 0.45).
+_Avoid_: Bucket, tier, grade
+
+**Disposition**:
+The decision a recruiter records about a candidate for a requisition.
+_Avoid_: Status, verdict, outcome
+
+**Redaction**:
+Removing personal data from text before it leaves the core.
+_Avoid_: Masking, anonymization, scrubbing
+
+## Sharing
+
+**Shortlist**:
+The candidates a recruiter approves to show reviewers for one requisition.
+_Avoid_: Packet, short list, finalists
+
+**Guest Review Link**:
+A time-limited link that lets a reviewer without a seat open one shortlist.
+_Avoid_: Share link, packet link, guest URL
+
+**Reviewer**:
+A person outside the recruiting team who assesses a shortlist, such as Carbon Bank's risk committee or a Silico client's hiring manager.
+_Avoid_: Guest, client, approver
