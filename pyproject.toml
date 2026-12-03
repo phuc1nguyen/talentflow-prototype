@@ -1,0 +1,109 @@
+[project]
+name = "talentflow"
+version = "0.1.0"
+description = "The TalentFlow prototype: the shared screening and sharing core of the TalentFlow ATS"
+readme = "README.md"
+requires-python = "==3.14.*"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "pydantic-settings",
+    "sqlalchemy",
+    "psycopg[binary]",
+    "alembic",
+]
+
+[project.scripts]
+talentflow = "talentflow.__main__:main"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "httpx2",
+    "ruff",
+    "pyright",
+    "import-linter",
+    "codespell",
+]
+
+[build-system]
+requires = ["uv_build"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+indent-width = 2
+target-version = "py314"
+
+[tool.ruff.format]
+indent-style = "space"
+quote-style = "double"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pyright]
+include = ["src", "tests"]
+typeCheckingMode = "strict"
+pythonVersion = "3.14"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.importlinter]
+root_package = "talentflow"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "core depends on nothing at the edges"
+type = "forbidden"
+source_modules = ["talentflow.core"]
+forbidden_modules = [
+    "talentflow.adapters",
+    "talentflow.config",
+    "talentflow.__main__",
+    "fastapi",
+    "starlette",
+    "uvicorn",
+    "pydantic_settings",
+    "sqlalchemy",
+    "psycopg",
+    "alembic",
+]
+
+[[tool.importlinter.contracts]]
+name = "core modules layer on the shared kernel"
+type = "layers"
+containers = ["talentflow.core"]
+layers = [
+    "intake | screening | sharing",
+    "tenancy",
+    "identity",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "lib imports nothing from the app"
+type = "forbidden"
+source_modules = ["talentflow.lib"]
+forbidden_modules = [
+    "talentflow.core",
+    "talentflow.adapters",
+    "talentflow.config",
+    "talentflow.__main__",
+]
+
+[[tool.importlinter.contracts]]
+name = "adapters never reach the composition root"
+type = "forbidden"
+source_modules = ["talentflow.adapters"]
+forbidden_modules = [
+    "talentflow.__main__",
+    "talentflow.config",
+]
+
+[tool.codespell]
+builtin = "clear,rare,en-GB_to_en-US"
