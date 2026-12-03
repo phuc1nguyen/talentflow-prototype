@@ -1,10 +1,31 @@
 # The last matching line wins, so the module lines below override this default.
+# Everything not claimed by one module is joint: the shared kernel, migrations, CI, pyproject,
+# GLOSSARY, ADRs and HANDOFF. The owner-review check needs every owner other than the author.
 * @phuc1nguyen @Slavster
 
 /src/talentflow/core/identity/ @phuc1nguyen @Slavster
 /src/talentflow/core/tenancy/ @phuc1nguyen @Slavster
 
+# A module owns its core package and every folder named after it in adapters and tests.
+# tests/test_conventions.py fails when a module is missing a line here, or when a file that
+# imports a module sits outside that module's folders.
+
 /src/talentflow/core/intake/ @phuc1nguyen
+/src/talentflow/adapters/**/intake/ @phuc1nguyen
+/tests/intake/ @phuc1nguyen
+/docs/agents/intake.md @phuc1nguyen
+
 /src/talentflow/core/screening/ @phuc1nguyen
+/src/talentflow/adapters/**/screening/ @phuc1nguyen
+/tests/screening/ @phuc1nguyen
+/docs/agents/screening.md @phuc1nguyen
+
 /src/talentflow/core/sharing/ @Slavster
+/src/talentflow/adapters/**/sharing/ @Slavster
+/tests/sharing/ @Slavster
+/docs/agents/sharing.md @Slavster
+
 /src/talentflow/lib/redaction/ @phuc1nguyen
+/src/talentflow/adapters/**/redaction/ @phuc1nguyen
+/tests/redaction/ @phuc1nguyen
+/docs/agents/redaction.md @phuc1nguyen

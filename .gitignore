@@ -30,3 +30,7 @@ htmlcov/
 .vscode/
 *.swp
 .DS_Store
+
+# Agent worktrees and personal Claude Code settings
+.claude/worktrees/
+.claude/settings.local.json
