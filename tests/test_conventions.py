@@ -11,7 +11,7 @@ import grimp
 
 import talentflow
 import talentflow.core
-import talentflow.tools
+import talentflow.lib
 
 ROOT = Path(__file__).parents[1]
 SNAKE_CASE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
@@ -77,10 +77,10 @@ def test_a_modules_tables_are_imported_only_by_that_module() -> None:
   assert offending == []
 
 
-def test_every_core_and_tools_package_has_code_owners() -> None:
+def test_every_core_and_lib_package_has_code_owners() -> None:
   expected = {
     f"/src/{package.__name__.replace('.', '/')}/{name}/"
-    for package in (talentflow.core, talentflow.tools)
+    for package in (talentflow.core, talentflow.lib)
     for name in subpackages(package)
   }
 

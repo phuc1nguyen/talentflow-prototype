@@ -86,9 +86,9 @@ layers = [
 exhaustive = true
 
 [[tool.importlinter.contracts]]
-name = "tools import nothing from the app"
+name = "lib imports nothing from the app"
 type = "forbidden"
-source_modules = ["talentflow.tools"]
+source_modules = ["talentflow.lib"]
 forbidden_modules = [
     "talentflow.core",
     "talentflow.adapters",

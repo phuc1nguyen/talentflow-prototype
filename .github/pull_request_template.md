@@ -2,7 +2,7 @@
 
 ## Modules touched
 
-<!-- e.g. core/screening, tools/redaction, adapters/http -->
+<!-- e.g. core/screening, lib/redaction, adapters/http -->
 
 ## Import contract or port touched or added
 
