@@ -32,4 +32,11 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: uv run --no-project scripts/check_owner_review.py
+          # The switch: repository variable OWNER_REVIEW=off. Unset means enforced.
+          OWNER_REVIEW: ${{ vars.OWNER_REVIEW }}
+        run: |
+          if [ "$OWNER_REVIEW" = off ]; then
+            echo "::notice::Owner review is off: repository variable OWNER_REVIEW=off."
+            exit 0
+          fi
+          uv run --no-project scripts/check_owner_review.py
