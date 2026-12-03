@@ -58,6 +58,45 @@ root_package = "talentflow"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
+name = "core depends on nothing at the edges"
+type = "forbidden"
+source_modules = ["talentflow.core"]
+forbidden_modules = [
+    "talentflow.adapters",
+    "talentflow.config",
+    "talentflow.__main__",
+    "fastapi",
+    "starlette",
+    "uvicorn",
+    "pydantic_settings",
+    "sqlalchemy",
+    "psycopg",
+    "alembic",
+]
+
+[[tool.importlinter.contracts]]
+name = "core modules layer on the shared kernel"
+type = "layers"
+containers = ["talentflow.core"]
+layers = [
+    "intake | screening | sharing",
+    "tenancy",
+    "identity",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "tools import nothing from the app"
+type = "forbidden"
+source_modules = ["talentflow.tools"]
+forbidden_modules = [
+    "talentflow.core",
+    "talentflow.adapters",
+    "talentflow.config",
+    "talentflow.__main__",
+]
+
+[[tool.importlinter.contracts]]
 name = "adapters never reach the composition root"
 type = "forbidden"
 source_modules = ["talentflow.adapters"]
