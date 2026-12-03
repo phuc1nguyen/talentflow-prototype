@@ -1,5 +1,6 @@
 """Conventions every module follows, found by walking the package rather than from a list."""
 
+import ast
 import importlib
 import pkgutil
 import re
@@ -7,6 +8,7 @@ from enum import StrEnum
 from pathlib import Path
 from types import ModuleType
 
+import codeowners
 import grimp
 
 import talentflow
@@ -44,8 +46,46 @@ def subpackages(package: ModuleType) -> set[str]:
 
 
 def code_owner_paths() -> set[str]:
-  lines = (ROOT / ".github" / "CODEOWNERS").read_text().splitlines()
-  return {line.split()[0] for line in lines if line.strip() and not line.startswith("#")}
+  return {rule.pattern for rule in codeowners.read()}
+
+
+def owned_modules() -> dict[str, frozenset[str]]:
+  """Each core or lib package one owner holds alone (not the joint shared kernel), by name."""
+  rules = codeowners.read()
+  owned: dict[str, frozenset[str]] = {}
+  for package in (talentflow.core, talentflow.lib):
+    for name in subpackages(package):
+      path = f"src/{package.__name__.replace('.', '/')}/{name}/__init__.py"
+      owners = codeowners.owners_of(rules, path)
+      if owners != codeowners.everyone(rules):
+        owned[name] = owners
+  return owned
+
+
+def module_of(file: Path) -> str:
+  relative = file.relative_to(ROOT / "src") if file.is_relative_to(ROOT / "src") else file
+  return ".".join(relative.with_suffix("").parts)
+
+
+def imported_modules(file: Path) -> set[str]:
+  """Every core or lib package a file imports, by name, resolving relative imports."""
+  package = module_of(file).rsplit(".", 1)[0]
+  found: set[str] = set()
+  for node in ast.walk(ast.parse(file.read_text())):
+    names: list[str] = []
+    if isinstance(node, ast.Import):
+      names = [alias.name for alias in node.names]
+    elif isinstance(node, ast.ImportFrom):
+      base = node.module or ""
+      if node.level:
+        anchor = package.rsplit(".", node.level - 1)[0] if node.level > 1 else package
+        base = f"{anchor}.{base}".rstrip(".")
+      names = [base] + [f"{base}.{alias.name}" for alias in node.names]
+    for name in names:
+      parts = name.split(".")
+      if len(parts) >= 3 and parts[0] == "talentflow" and parts[1] in ("core", "lib"):
+        found.add(parts[2])
+  return found
 
 
 def test_the_walk_finds_the_package_enums() -> None:
@@ -85,3 +125,42 @@ def test_every_core_and_lib_package_has_code_owners() -> None:
   }
 
   assert expected - code_owner_paths() == set()
+
+
+def test_the_walk_finds_the_owned_modules() -> None:
+  assert {"intake", "screening", "sharing", "redaction"} <= owned_modules().keys()
+
+
+def test_every_owned_module_owns_its_adapter_and_test_folders() -> None:
+  rules = {rule.pattern: rule.owners for rule in codeowners.read()}
+
+  offending = [
+    f"CODEOWNERS needs `{pattern} {' '.join('@' + owner for owner in sorted(owners))}`"
+    for name, owners in owned_modules().items()
+    for pattern in (f"/src/talentflow/adapters/**/{name}/", f"/tests/{name}/")
+    if rules.get(pattern) != owners
+  ]
+
+  assert offending == []
+
+
+def test_a_file_that_imports_a_module_sits_in_that_modules_folder() -> None:
+  rules = codeowners.read()
+  owned = owned_modules()
+  files = [*(ROOT / "src" / "talentflow").rglob("*.py"), *(ROOT / "tests").rglob("*.py")]
+
+  offending: list[str] = []
+  for file in files:
+    path = file.relative_to(ROOT).as_posix()
+    if path.startswith(("src/talentflow/core/", "src/talentflow/lib/")):
+      continue
+    modules = sorted(imported_modules(file) & owned.keys())
+    if not modules:
+      continue
+    expected = frozenset[str]().union(*(owned[name] for name in modules))
+    if codeowners.owners_of(rules, path) != expected:
+      offending.append(
+        f"{path} imports {', '.join(modules)}, so it belongs under a `{modules[0]}/` folder"
+      )
+
+  assert offending == []
