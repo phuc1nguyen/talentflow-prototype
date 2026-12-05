@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block body %}
+<nav>
+  {% for item in nav %}
+  <a href="{{ item.href }}"{% if request.url.path.startswith(item.href) %} aria-current="page"{% endif %}>{{ item.label }}</a>
+  {% endfor %}
+</nav>
+<main>{% block content %}{% endblock %}</main>
+{% endblock %}
