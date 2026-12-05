@@ -1,0 +1,78 @@
+"""`just token`: dev tokens that the verifier accepts with the keys `just dev` exports."""
+
+import stat
+from pathlib import Path
+
+import dev_token
+import pytest
+
+from talentflow.adapters.identity.tokens import JwtTokenVerifier, KeySet
+from talentflow.core.identity import Reviewer
+from talentflow.core.tenancy import (
+  ClientPodId,
+  ConfidentialityTier,
+  RecruiterScope,
+  ShortlistId,
+  TenantId,
+)
+
+
+def run(capsys: pytest.CaptureFixture[str], keys: Path, *argv: str) -> str:
+  dev_token.main(argv, keys=keys)
+  return capsys.readouterr().out.strip()
+
+
+def verifier(capsys: pytest.CaptureFixture[str], keys: Path) -> JwtTokenVerifier:
+  return JwtTokenVerifier(
+    recruiter_keys=KeySet.model_validate_json(run(capsys, keys, "keys", "recruiter")),
+    guest_keys=KeySet.model_validate_json(run(capsys, keys, "keys", "guest")),
+  )
+
+
+def test_a_dev_recruiter_token_verifies_against_the_exported_keys(
+  capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+  argv = ("recruiter", "ten_silico", "--pod", "pod_alpha", "--pod", "pod_beta", "--clearance", "2")
+  token = run(capsys, tmp_path, *argv)
+
+  assert verifier(capsys, tmp_path).recruiter(token) == RecruiterScope(
+    tenant=TenantId("ten_silico"),
+    pods=frozenset({ClientPodId("pod_alpha"), ClientPodId("pod_beta")}),
+    clearance=ConfidentialityTier.restricted,
+  )
+
+
+def test_a_dev_guest_token_verifies_against_the_exported_keys(
+  capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+  token = run(capsys, tmp_path, "guest", "ten_silico", "shl_demo", "--hours", "24")
+
+  reviewer = verifier(capsys, tmp_path).reviewer(token)
+
+  assert isinstance(reviewer, Reviewer)
+  assert reviewer.scope.shortlist == ShortlistId("shl_demo")
+
+
+def test_the_keys_are_reused_and_private_to_their_owner(
+  capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+  first = run(capsys, tmp_path, "keys", "recruiter")
+  second = run(capsys, tmp_path, "keys", "recruiter")
+
+  assert first == second
+  assert stat.S_IMODE((tmp_path / "recruiter.pem").stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize(
+  "argv",
+  [("recruiter", "silico"), ("guest", "ten_silico", "shl_demo", "--hours", "73")],
+  ids=["not_a_tenant_id", "past_72_hours"],
+)
+def test_a_token_the_verifier_would_refuse_is_never_printed(
+  capsys: pytest.CaptureFixture[str], tmp_path: Path, argv: tuple[str, ...]
+) -> None:
+  with pytest.raises(SystemExit) as exited:
+    dev_token.main(argv, keys=tmp_path)
+
+  assert exited.value.code == 2
+  assert capsys.readouterr().out == ""

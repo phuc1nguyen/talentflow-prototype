@@ -25,6 +25,9 @@ htmlcov/
 .env.*
 !.env.example
 
+# Development token signing keys (just token)
+.keys/
+
 # Editors and OS
 .idea/
 .vscode/
