@@ -1,11 +1,13 @@
 """Check what a pull request's squash commit on main is made of.
 
-The title becomes the subject, and the branch's commit messages (read from stdin) become the body.
+The title becomes the subject, and the branch's commits are listed as the body, so each commit is
+one line. Commit messages arrive on stdin separated by NUL bytes (`git log --format=%B%x00`).
 """
 
 import os
 import re
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
@@ -24,7 +26,7 @@ def module_scopes(package: Path = PACKAGE) -> frozenset[str]:
   )
 
 
-def problems(title: str, commit_messages: str, scopes: frozenset[str]) -> list[str]:
+def problems(title: str, commit_messages: Sequence[str], scopes: frozenset[str]) -> list[str]:
   found: list[str] = []
   allowed = ", ".join(sorted(scopes | REPO_SCOPES))
   match = TITLE.fullmatch(title)
@@ -39,13 +41,23 @@ def problems(title: str, commit_messages: str, scopes: frozenset[str]) -> list[s
       )
     if match["subject"].endswith("."):
       found.append("Subject must not end with a period.")
-  if ATTRIBUTION.search(commit_messages):
+  for message in commit_messages:
+    subject, _, body = message.strip().partition("\n")
+    if body.strip():
+      found.append(
+        f"Commit `{subject}` has a body. Keep each commit to one line; put detail in the PR."
+      )
+  if any(ATTRIBUTION.search(message) for message in commit_messages):
     found.append("Commit messages must not carry a Co-Authored-By or Generated-with line.")
   return found
 
 
+def split_messages(log: str) -> list[str]:
+  return [message for message in log.split("\0") if message.strip()]
+
+
 def main() -> None:
-  found = problems(os.environ["PR_TITLE"], sys.stdin.read(), module_scopes())
+  found = problems(os.environ["PR_TITLE"], split_messages(sys.stdin.read()), module_scopes())
   for problem in found:
     print(f"::error::{problem}")
   sys.exit(1 if found else 0)
