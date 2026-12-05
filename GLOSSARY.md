@@ -14,9 +14,21 @@ _Avoid_: Pod team, client team
 
 **Confidentiality Tier**:
 How sensitive a candidate's data is, deciding which recruiters may see it; executive pay band L9 is tier 3.
-_Avoid_: Rank, clearance, exec band
+_Avoid_: Rank, exec band
+
+**Clearance**:
+The highest Confidentiality Tier a recruiter may see, carried on their token; candidates above it are hidden, locked or not.
+_Avoid_: Access level, tier (for a recruiter), permission
+
+**Exclusivity Lock**:
+A Client Pod's exclusive right to work a candidate; other pods see the candidate marked locked, with only its id, skills, seniority and the date the lock was taken.
+_Avoid_: Reservation, claim, hold
 
 ## Hiring
+
+**Recruiter**:
+A member of a Tenant's recruiting team who works candidates through requisitions, within their Clearance and Client Pods.
+_Avoid_: User, agent, hiring manager
 
 **Requisition**:
 A request to fill one role, carrying the job description text.
