@@ -5,6 +5,7 @@ import re
 import jinja2
 import pytest
 from fastapi.testclient import TestClient
+from jinja2 import meta
 
 from talentflow.adapters.http.app import create_app
 from talentflow.adapters.http.pages import (
@@ -23,6 +24,11 @@ ESCAPE_HATCHES = {
   "*.html": re.compile(r"\|\s*safe\b|\{%-?\s*autoescape\s+(false|off)\b"),
   "*.py": re.compile(r"\bMarkup\(|markupsafe"),
 }
+TEMPLATES = [
+  pytest.param(pages, name, id=f"{pages.router.prefix}:{name}")
+  for pages in discover()
+  for name in pages.templates.env.list_templates()
+]
 
 
 def test_the_walk_finds_the_modules_and_the_guest_review_page() -> None:
@@ -87,6 +93,18 @@ def test_no_template_or_page_module_turns_autoescape_off() -> None:
     "Autoescape is all that stands between CV text and a recruiter's session. "
     "Render these values escaped instead:\n" + "\n".join(hatches)
   )
+
+
+@pytest.mark.parametrize(("pages", "name"), TEMPLATES)
+def test_every_template_compiles_and_finds_the_templates_it_names(pages: Pages, name: str) -> None:
+  env = pages.templates.env
+  assert env.loader is not None
+  source, _, _ = env.loader.get_source(env, name)
+
+  env.get_template(name)
+  for referenced in meta.find_referenced_templates(env.parse(source)):
+    if referenced is not None:
+      env.get_template(referenced)
 
 
 @pytest.mark.parametrize(
