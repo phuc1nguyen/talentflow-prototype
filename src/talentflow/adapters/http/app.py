@@ -3,9 +3,12 @@
 from typing import Literal
 
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from talentflow import VERSION
+from talentflow.adapters.http.pages import STATIC, discover, nav
 
 
 class HealthResponse(BaseModel):
@@ -23,5 +26,13 @@ def create_app() -> FastAPI:
     Static `200` with no dependency checks.
     """
     return HealthResponse(status="ok", version=VERSION)
+
+  @app.get("/", include_in_schema=False)
+  async def root() -> RedirectResponse:
+    return RedirectResponse(nav()[0].href)
+
+  app.mount("/static", StaticFiles(directory=STATIC), name="static")
+  for pages in discover():
+    app.include_router(pages.router)
 
   return app

@@ -1,0 +1,110 @@
+"""Server-rendered pages: one object per module and surface, found by walking this package.
+
+A module declares its pages in `adapters/http/<module>/__init__.py` and keeps its templates in
+`<module>/templates/`. `create_app()` mounts every router `discover()` finds, and the recruiter
+navigation lists every module that declares `RecruiterPages`, so no list names the modules.
+`GuestPages` serves the Guest Review Link from a separate environment that never sees `nav`.
+"""
+
+import importlib
+import pkgutil
+from dataclasses import dataclass
+from functools import cache
+from importlib.resources import files
+from pathlib import Path
+from typing import Any
+
+import jinja2
+from fastapi import APIRouter, Request
+from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
+
+HERE = Path(__file__).parent
+LAYOUTS = HERE / "layouts"
+STATIC = HERE / "static"
+
+PAGE_HEADERS = {
+  "Content-Security-Policy": (
+    "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+  )
+}
+
+
+@dataclass(frozen=True)
+class NavItem:
+  label: str
+  href: str
+
+
+def _environment(page_dir: Path) -> jinja2.Environment:
+  """Layouts load first, so a module's template cannot shadow `recruiter.html`."""
+  return jinja2.Environment(
+    loader=jinja2.ChoiceLoader(
+      [jinja2.FileSystemLoader(LAYOUTS), jinja2.FileSystemLoader(page_dir)]
+    ),
+    autoescape=True,
+    undefined=jinja2.StrictUndefined,
+  )
+
+
+class RecruiterPages:
+  """A module's recruiter pages: router at `/<module>`, templates in `<module>/templates/`."""
+
+  def __init__(self, package: str, *, label: str) -> None:
+    self.module = package.rsplit(".", 1)[-1]
+    self.label = label
+    self.router = APIRouter(prefix=f"/{self.module}", include_in_schema=False)
+    self.templates = Jinja2Templates(
+      env=_environment(Path(str(files(package))) / "templates"),
+      context_processors=[lambda _: {"nav": nav()}],
+    )
+
+  def render(self, request: Request, template: str, **context: Any) -> HTMLResponse:
+    return self.templates.TemplateResponse(request, template, context, headers=PAGE_HEADERS)
+
+
+class GuestPages:
+  """A module's pages for a Reviewer holding a Guest Review Link: router at `/guest/<module>`,
+  templates in `<module>/templates/guest/`.
+
+  No context processor feeds this environment, so a guest template sees only what its handler
+  passes, and one that extends `recruiter.html` fails to render for want of `nav`.
+  """
+
+  def __init__(self, package: str) -> None:
+    self.module = package.rsplit(".", 1)[-1]
+    self.router = APIRouter(prefix=f"/guest/{self.module}", include_in_schema=False)
+    self.templates = Jinja2Templates(
+      env=_environment(Path(str(files(package))) / "templates" / "guest")
+    )
+
+  def render(self, request: Request, template: str, **context: Any) -> HTMLResponse:
+    # The URL carries the link's token: keep it out of Referer headers and shared caches.
+    headers = {**PAGE_HEADERS, "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+    return self.templates.TemplateResponse(request, template, context, headers=headers)
+
+
+type Pages = RecruiterPages | GuestPages
+
+
+@cache
+def discover() -> tuple[Pages, ...]:
+  """Every pages object a subpackage of `talentflow.adapters.http` declares, by module name."""
+  found: list[Pages] = []
+  for info in sorted(pkgutil.iter_modules([str(HERE)]), key=lambda info: info.name):
+    if info.ispkg:
+      module = importlib.import_module(f"{__package__}.{info.name}")
+      found.extend(
+        value for value in vars(module).values() if isinstance(value, RecruiterPages | GuestPages)
+      )
+  return tuple(found)
+
+
+@cache
+def nav() -> tuple[NavItem, ...]:
+  """One entry per recruiter module, in module name order; each module's home is `/<module>/`."""
+  return tuple(
+    NavItem(pages.label, f"/{pages.module}/")
+    for pages in discover()
+    if isinstance(pages, RecruiterPages)
+  )

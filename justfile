@@ -16,6 +16,19 @@ dev:
 openapi:
     @uv run talentflow --dump-openapi
 
+# re-download the vendored htmx, failing unless it matches the pinned sha256
+vendor-htmx:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version=2.0.11
+    sha256=d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    curl -fsSL "https://registry.npmjs.org/htmx.org/-/htmx.org-$version.tgz" \
+      | tar -xz -C "$tmp" package/dist/htmx.min.js
+    echo "$sha256  $tmp/package/dist/htmx.min.js" | shasum -a 256 -c -
+    cp "$tmp/package/dist/htmx.min.js" src/talentflow/adapters/http/static/htmx.min.js
+
 # --- quality ---
 
 # format the code
