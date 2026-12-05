@@ -28,6 +28,8 @@ PAGE_HEADERS = {
     "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
   )
 }
+# A guest URL carries the link's token: keep it out of Referer headers and shared caches.
+GUEST_HEADERS = {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
 
 
 @dataclass(frozen=True)
@@ -79,8 +81,7 @@ class GuestPages:
     )
 
   def render(self, request: Request, template: str, **context: Any) -> HTMLResponse:
-    # The URL carries the link's token: keep it out of Referer headers and shared caches.
-    headers = {**PAGE_HEADERS, "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+    headers = PAGE_HEADERS | GUEST_HEADERS
     return self.templates.TemplateResponse(request, template, context, headers=headers)
 
 
