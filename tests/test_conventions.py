@@ -18,6 +18,18 @@ import talentflow.lib
 ROOT = Path(__file__).parents[1]
 SNAKE_CASE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 TABLES = re.compile(r"talentflow\.adapters\.postgres\.(?P<module>\w+)\.tables")
+SEAM = ROOT / "src" / "talentflow" / "adapters" / "postgres" / "__init__.py"
+CONNECTING = frozenset(
+  {"create_engine", "create_async_engine", "engine_from_config", "connect", "raw_connection"}
+)
+CONTEXT_SQL = (
+  "set_config",
+  "current_setting",
+  "app.tenant_id",
+  "app.pod_ids",
+  "app.clearance",
+  "app.shortlist_id",
+)
 
 
 def every_module() -> list[str]:
@@ -88,6 +100,23 @@ def imported_modules(file: Path) -> set[str]:
   return found
 
 
+def seam_bypasses(file: Path) -> list[str]:
+  found: list[str] = []
+  for node in ast.walk(ast.parse(file.read_text())):
+    match node:
+      case ast.Name(id=name) | ast.Attribute(attr=name) if name in CONNECTING:
+        found.append(f"{file.relative_to(ROOT)}:{node.lineno} {name}")
+      case ast.Constant(value=str(text)):
+        found.extend(
+          f"{file.relative_to(ROOT)}:{node.lineno} {needle}"
+          for needle in CONTEXT_SQL
+          if needle in text
+        )
+      case _:
+        pass
+  return found
+
+
 def test_the_walk_finds_the_package_enums() -> None:
   assert "Band" in {enum.__name__ for enum in every_str_enum()}
 
@@ -101,6 +130,10 @@ def test_every_enum_value_is_lowercase_snake_case() -> None:
   ]
 
   assert offending == []
+
+
+def test_the_graph_finds_a_tables_module() -> None:
+  assert any(TABLES.fullmatch(name) for name in grimp.build_graph("talentflow").modules)
 
 
 def test_a_modules_tables_are_imported_only_by_that_module() -> None:
@@ -164,3 +197,21 @@ def test_a_file_that_imports_a_module_sits_in_that_modules_folder() -> None:
       )
 
   assert offending == []
+
+
+def test_the_walk_finds_the_seams_own_engine() -> None:
+  assert any(found.endswith(" create_engine") for found in seam_bypasses(SEAM))
+
+
+def test_only_the_database_seam_opens_a_connection_or_sets_context() -> None:
+  offending = [
+    found
+    for file in (ROOT / "src" / "talentflow").rglob("*.py")
+    if file != SEAM
+    for found in seam_bypasses(file)
+  ]
+
+  assert offending == [], (
+    "Take a `Database` and call `transaction(scope)`: only adapters/postgres/__init__.py opens a"
+    " connection or names a context setting"
+  )

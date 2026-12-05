@@ -8,9 +8,21 @@ default:
 sync:
     uv sync --locked
 
-# run the service on $PORT (default 8090)
+# run the service on $PORT (default 8090), verifying tokens signed by `just token`
 dev:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export RECRUITER_TOKEN_KEYS="$(uv run python scripts/dev_token.py keys recruiter)"
+    export GUEST_TOKEN_KEYS="$(uv run python scripts/dev_token.py keys guest)"
     uv run talentflow
+
+# sign a dev token: `just token recruiter ten_silico --pod pod_alpha --clearance 2`, `just token guest ten_silico shl_demo`
+token *args:
+    @uv run python scripts/dev_token.py {{args}}
+
+# migrate $MIGRATION_DATABASE_URL to the latest revision, logged in as the schema owner
+migrate:
+    uv run alembic upgrade head
 
 # print the OpenAPI contract
 openapi:
@@ -43,7 +55,7 @@ fmt-check:
 lint:
     uv run ruff check .
     uv run lint-imports
-    uv run codespell src tests scripts .github README.md GLOSSARY.md
+    uv run codespell src tests scripts migrations .github README.md GLOSSARY.md
 
 # strict type-check
 check:

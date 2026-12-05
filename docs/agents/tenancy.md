@@ -1,0 +1,108 @@
+---
+title: Tenancy
+date: 2026-12-06
+tags: [agents, tenancy, shared-kernel, postgres]
+status: active
+---
+
+# Tenancy
+
+`core/tenancy`, `adapters/postgres/` and every migration are joint: both owners review changes to
+them. Postgres row-level security decides what each request or job may read. Python code only says
+who is asking, as a `Scope`.
+
+## The Scope
+
+| Type | What it holds | Built from |
+|---|---|---|
+| `RecruiterScope` | `tenant`, `pods` (a frozenset, empty at Carbon Bank), `clearance` | a verified recruiter token, or a job row |
+| `ShortlistScope` | `tenant`, `shortlist` | a verified guest token (inside `Reviewer.scope`) |
+
+A Scope is a plain frozen value. A job row stores the enqueuing Recruiter's Scope, and the worker
+rebuilds it before it reads anything (ADR 0002). A Scope never comes from a request field. Port
+methods that read Candidates take a `RecruiterScope`, so passing a Reviewer's Scope is a type
+error.
+
+## Stored ids
+
+Every stored id is a `TypedId` subclass whose value is a telemetry `Ref` as it is: `ten_silico`,
+`pod_alpha`, `cand_01jd8x4r2k`. An event takes `id.ref`. The migration's CHECK constraints accept
+the same shape. The Tenants are `ten_carbon_bank` (integrated) and `ten_silico` (standalone),
+seeded by migration 0001. Client Pods and Exclusivity Locks are fixture data; no screen creates
+them yet.
+
+`ConfidentialityTier` is an `IntEnum`: 1 `standard`, 2 `restricted`, 3 `exec_band_l9`. A
+Recruiter's Clearance is the highest tier they may see.
+
+## Reaching the database
+
+A store takes a `Database` and opens one `database.transaction(scope)` per port method. Put every
+statement that must be atomic inside one method. The transaction sets `app.tenant_id`,
+`app.pod_ids`, `app.clearance` and `app.shortlist_id` with `set_config(..., true)` before your
+first statement, and a setting the Scope does not grant is `''`. Never open a connection yourself,
+and never name a setting: `tests/test_conventions.py` fails on both outside
+`adapters/postgres/__init__.py`.
+
+`Database` refuses to start when its login is a superuser or has BYPASSRLS, since either skips
+every policy. Log in as a member of `talentflow_app`.
+
+Tenancy's own tables are described for SQLAlchemy Core in `adapters/postgres/tenancy/tables.py`.
+Only tenancy's adapters and tests import it; another module reaches Client Pods and Exclusivity
+Locks through the `app.*` functions.
+
+## A tenant table
+
+Copy `tests/tenancy/stand_in.py`. In the module's migration:
+
+1. `ENABLE` and `FORCE ROW LEVEL SECURITY`.
+2. One `FOR SELECT TO talentflow_app` policy per read rule, built only from the `app.*`
+   functions: `app.tenant_id()`, `app.pod_ids()` (the empty array when unset),
+   `app.clearance()` (NULL unless the setting is 1, 2 or 3), `app.shortlist_id()`,
+   `app.within_clearance(tier)` and `app.foreign_lock_taken_at(candidate_id)`. Every policy
+   starts with `tenant_id = app.tenant_id()`.
+3. An `INSERT` or `UPDATE` policy only for what the module writes. A Candidate write keeps the tier
+   within Clearance in `WITH CHECK`, and refuses a Candidate another pod has locked. The `USING`
+   clause of an `UPDATE` policy checks the row before the write, so lowering a tier needs
+   Clearance at or above the current one.
+4. Grant the app role exactly the commands it uses.
+5. A view is `WITH (security_invoker = true)`; without it the view reads as its owner.
+
+Each `app.*` function returns NULL, false or the empty array when its setting is missing, so a
+policy built from them sees nothing without context.
+`test_every_relation_the_app_can_reach_forces_row_level_security` checks every table and view the
+app role can reach, at head, with no edit for a new table.
+
+## Locked Candidates
+
+Row-level security filters rows, not columns, so a Candidate is two tables:
+
+- `candidates`: id, tier, skills, seniority. Every Recruiter within Clearance reads these columns,
+  locked or not. A column here is visible to every Client Pod.
+- `candidate_details`: everything else. It is readable only when no other pod holds an Exclusivity
+  Lock, and it reaches the tier through `candidates`, so Clearance is checked in one place.
+
+Search reads the `candidate_directory` view, which adds `locked_at` and `locked`. A Candidate's page
+joins the two tables; a locked Candidate's details row is absent. The app role reads only its own
+pods' lock rows, because another pod's row would name the pod. `app.foreign_lock_taken_at`
+returns only the date. A Recruiter with no pods sees every active lock as another pod's.
+
+## Roles and migrations
+
+| Role | Login | What it is |
+|---|---|---|
+| `talentflow_app` | no | what every policy names; the app's login role is a member |
+| `talentflow_lock_reader` | no | owns `app.foreign_lock_taken_at`; reads the Tenant's lock rows |
+| the schema owner | yes | runs migrations; needs CREATEROLE the first time, not superuser |
+
+`just migrate` runs every migration against `MIGRATION_DATABASE_URL`, logged in as the schema
+owner. The roles belong to the cluster: migration 0001 creates them if missing, stops if an
+existing one is a superuser or has BYPASSRLS, and a downgrade leaves them in place. To hand the
+lock function to the lock reader, the migration grants the owner membership in that role without
+INHERIT, so the owner never picks up the reader's policy.
+
+## Tests
+
+`tests/conftest.py` starts `postgres:16` once per run, migrates a template database as the
+non-superuser `talentflow_owner`, and copies it for each test. The `database` fixture is the real
+`Database`, logged in as a member of `talentflow_app`. `postgres.bypassing_rls()` loads fixtures; never
+assert visibility through it.

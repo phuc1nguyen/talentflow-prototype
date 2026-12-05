@@ -12,6 +12,7 @@ dependencies = [
     "psycopg[binary]",
     "alembic",
     "jinja2",
+    "pyjwt[crypto]",
 ]
 
 [project.scripts]
@@ -25,6 +26,7 @@ dev = [
     "pyright",
     "import-linter",
     "codespell",
+    "testcontainers[postgres]",
 ]
 
 [build-system]
@@ -44,16 +46,16 @@ quote-style = "double"
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.pyright]
-include = ["src", "tests", "scripts"]
+include = ["src", "tests", "scripts", "migrations"]
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
 venvPath = "."
 venv = ".venv"
-executionEnvironments = [{ root = "tests", extraPaths = ["src", "scripts"] }]
+executionEnvironments = [{ root = "tests", extraPaths = ["src", "scripts", "tests"] }]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["scripts"]
+pythonpath = ["scripts", "tests"]
 addopts = "-q"
 
 [tool.importlinter]
@@ -83,8 +85,9 @@ type = "layers"
 containers = ["talentflow.core"]
 layers = [
     "intake | screening | sharing",
-    "tenancy | telemetry",
     "identity",
+    "tenancy",
+    "telemetry",
 ]
 exhaustive = true
 

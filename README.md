@@ -18,9 +18,9 @@ Items marked with a ticket number are not on `main` yet.
 
 - Python 3.14, [uv](https://docs.astral.sh/uv/) and [just](https://just.systems/).
 - FastAPI, with server-rendered Jinja2 and htmx pages (#27).
-- SQLAlchemy Core, psycopg 3 and Alembic (installed; first migration in #7).
-- Postgres 16 with row-level security on every tenant table (#7), and a Postgres job queue instead of Redis (#10).
-- Quality: ruff, strict pyright, import-linter, codespell and pytest; Postgres tests on testcontainers (#7).
+- SQLAlchemy Core, psycopg 3 and Alembic.
+- Postgres 16 with row-level security on every tenant table, and a Postgres job queue instead of Redis (#10).
+- Quality: ruff, strict pyright, import-linter, codespell and pytest; Postgres tests on testcontainers.
 
 ## Architecture at a glance
 
@@ -28,7 +28,7 @@ Items marked with a ticket number are not on `main` yet.
 adapters/  HTTP, Postgres, telemetry sinks        <- the edges
    |
 core/      intake  screening  sharing  (07)       <- modules, never importing each other
-           tenancy  telemetry  identity           <- shared kernel
+           identity  tenancy  telemetry           <- shared kernel
    |
 lib/       redaction                              <- imports nothing from the app
 ```
@@ -61,7 +61,7 @@ While the foundation is built, the repository variable `OWNER_REVIEW` set to `of
 
 ## Status
 
-On `main`: the hexagonal skeleton with its import contracts and CI, branch protection with owner review, the PII-free telemetry schema and the redaction library. The plan, open tickets and every settled decision are in [map #1](https://github.com/phuc1nguyen/talentflow-prototype/issues/1).
+On `main`: the hexagonal skeleton with its import contracts and CI, branch protection with owner review, the PII-free telemetry schema, the redaction library, and row-level security with recruiter and guest token verification. The plan, open tickets and every settled decision are in [map #1](https://github.com/phuc1nguyen/talentflow-prototype/issues/1).
 
 ## Read next
 
