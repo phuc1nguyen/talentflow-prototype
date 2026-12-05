@@ -53,6 +53,16 @@ lands. A guest template that extends `recruiter.html` fails to render, and
 `tests/test_pages.py` pins that. The handler still decides what it passes, so resolving a token to
 exactly one Shortlist, and passing nothing beyond it, is the sharing module's job.
 
+## Rules CI enforces
+
+- Every page sends a Content-Security-Policy that allows same-origin assets only. Write no inline
+  `<script>`, `<style>` or `style` attribute, no `hx-on` (htmx's eval is off), and no external
+  URL. Styles go in `static/app.css`.
+- Nothing turns autoescape off: no `|safe`, `{% autoescape false %}` or `Markup()`. Render the
+  value escaped.
+- Every template compiles, and every template it extends, includes or imports exists, even when no
+  route renders it.
+
 ## Tests
 
 `tests/test_pages.py` derives its cases from the same walk: every navigation link must open a page
