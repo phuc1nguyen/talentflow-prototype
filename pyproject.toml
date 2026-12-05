@@ -12,6 +12,7 @@ dependencies = [
     "psycopg[binary]",
     "alembic",
     "jinja2",
+    "pyjwt[crypto]",
 ]
 
 [project.scripts]

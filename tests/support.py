@@ -17,6 +17,7 @@ from alembic.config import Config
 from sqlalchemy import Connection
 from sqlalchemy.pool import NullPool
 
+from talentflow.adapters.identity.tokens import SigningKey
 from talentflow.adapters.postgres import sqlalchemy_url
 from talentflow.core.tenancy import ClientPodId, ConfidentialityTier, RecruiterScope, TenantId
 
@@ -109,3 +110,9 @@ def recruiter(
   tenant: TenantId = SILICO,
 ) -> RecruiterScope:
   return RecruiterScope(tenant=tenant, pods=frozenset(pods), clearance=clearance)
+
+
+@dataclass(frozen=True)
+class TokenKeys:
+  recruiter: SigningKey
+  guest: SigningKey

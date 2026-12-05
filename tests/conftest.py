@@ -1,4 +1,5 @@
-"""Postgres 16 for the tests: one container per run, a fresh migrated database per test.
+"""Postgres 16 for the tests, one container per run with a fresh migrated database per test, and
+fresh token signing keys per run.
 
 The run migrates one template database as `talentflow_owner`, then each test copies it, which
 takes milliseconds. A test reads through `database`, the production seam logged in as a member of
@@ -10,9 +11,20 @@ from collections.abc import Iterator
 
 import pytest
 import sqlalchemy
-from support import APP_LOGIN, OWNER, PASSWORD, TEMPLATE, Cluster, Postgres, autocommit, migrate
+from support import (
+  APP_LOGIN,
+  OWNER,
+  PASSWORD,
+  TEMPLATE,
+  Cluster,
+  Postgres,
+  TokenKeys,
+  autocommit,
+  migrate,
+)
 from testcontainers.community.postgres import PostgresContainer
 
+from talentflow.adapters.identity.tokens import SigningKey
 from talentflow.adapters.postgres import Database
 
 
@@ -58,3 +70,9 @@ def database(postgres: Postgres) -> Iterator[Database]:
   database = Database(postgres.app_url)
   yield database
   database.dispose()
+
+
+@pytest.fixture(scope="session")
+def token_keys() -> TokenKeys:
+  """Fresh Ed25519 keys for this run, one per token kind."""
+  return TokenKeys(recruiter=SigningKey(), guest=SigningKey())
