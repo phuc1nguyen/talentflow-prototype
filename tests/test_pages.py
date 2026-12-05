@@ -1,14 +1,28 @@
 """Pages, checked against the modules found by walking `talentflow.adapters.http`."""
 
+import re
+
 import jinja2
 import pytest
 from fastapi.testclient import TestClient
 
 from talentflow.adapters.http.app import create_app
-from talentflow.adapters.http.pages import GuestPages, NavItem, Pages, RecruiterPages, discover, nav
+from talentflow.adapters.http.pages import (
+  HERE,
+  GuestPages,
+  NavItem,
+  Pages,
+  RecruiterPages,
+  discover,
+  nav,
+)
 
 client = TestClient(create_app())
 GUEST_REVIEW = "/guest/sharing/a-guest-review-link-token"
+ESCAPE_HATCHES = {
+  "*.html": re.compile(r"\|\s*safe\b|\{%-?\s*autoescape\s+(false|off)\b"),
+  "*.py": re.compile(r"\bMarkup\(|markupsafe"),
+}
 
 
 def test_the_walk_finds_the_modules_and_the_guest_review_page() -> None:
@@ -58,6 +72,21 @@ def test_every_page_environment_escapes_what_it_renders(pages: Pages) -> None:
   rendered = pages.templates.env.from_string("{{ value }}").render(value="<script>x</script>")
 
   assert rendered == "&lt;script&gt;x&lt;/script&gt;"
+
+
+def test_no_template_or_page_module_turns_autoescape_off() -> None:
+  hatches = [
+    f"{path}:{number}: {line.strip()}"
+    for glob, pattern in ESCAPE_HATCHES.items()
+    for path in sorted(HERE.rglob(glob))
+    for number, line in enumerate(path.read_text().splitlines(), start=1)
+    if pattern.search(line)
+  ]
+
+  assert not hatches, (
+    "Autoescape is all that stands between CV text and a recruiter's session. "
+    "Render these values escaped instead:\n" + "\n".join(hatches)
+  )
 
 
 @pytest.mark.parametrize(
