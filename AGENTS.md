@@ -41,7 +41,8 @@ The import contracts in `pyproject.toml` fail `just lint` when a dependency poin
 - `core` imports no adapter, config, composition root, web framework or database driver. Put that
   code in an adapter behind a port.
 - `intake`, `screening` and `sharing` never import each other. They may import the shared kernel
-  (`tenancy`, `telemetry`, `identity`) and `lib`. A new core package must be added to a layer.
+  and `lib`. Inside the kernel, `identity` imports `tenancy`, which imports `telemetry`. A new core
+  package must be added to a layer.
 - `lib` imports nothing from the app. Adapters never import `config` or `__main__`.
 
 [ADR 0001](docs/adr/0001-adopt-shared-talentflow-core.md) says why.
