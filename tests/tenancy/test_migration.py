@@ -120,21 +120,23 @@ def test_a_candidate_has_at_most_one_active_lock(postgres: Postgres) -> None:
       )
 
 
+@pytest.mark.parametrize(
+  ("role", "attribute"),
+  [("talentflow_app", "BYPASSRLS"), ("talentflow_lock_reader", "SUPERUSER")],
+)
 def test_an_app_role_that_bypasses_row_level_security_stops_the_migration(
-  cluster: Cluster,
+  cluster: Cluster, role: str, attribute: str
 ) -> None:
   name = f"bypass_{uuid.uuid4().hex}"
   cluster.create_database(name)
   with autocommit(cluster.superuser_url) as superuser:
-    superuser.execute(sqlalchemy.text("ALTER ROLE talentflow_app BYPASSRLS"))
+    superuser.execute(sqlalchemy.text(f"ALTER ROLE {role} {attribute}"))
   try:
-    with pytest.raises(
-      DBAPIError, match="talentflow_app must not be a superuser or have BYPASSRLS"
-    ):
+    with pytest.raises(DBAPIError, match=f"{role} must not be a superuser or have BYPASSRLS"):
       migrate(cluster.url(name, login=OWNER))
   finally:
     with autocommit(cluster.superuser_url) as superuser:
-      superuser.execute(sqlalchemy.text("ALTER ROLE talentflow_app NOBYPASSRLS"))
+      superuser.execute(sqlalchemy.text(f"ALTER ROLE {role} NO{attribute}"))
 
 
 def test_the_tables_module_matches_the_migrated_schema(postgres: Postgres) -> None:
