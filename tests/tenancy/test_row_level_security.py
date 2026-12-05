@@ -160,6 +160,18 @@ def test_a_recruiter_never_sees_another_tenants_rows(
     assert list(connection.execute(select(exclusivity_locks.c.candidate_id))) == []
 
 
+def test_another_tenants_pods_in_a_scope_grant_nothing(
+  stand_ins: Postgres, database: Database
+) -> None:
+  scope = recruiter(ALPHA, BETA, tenant=CARBON_BANK)
+
+  with database.transaction(scope) as connection:
+    assert list(connection.execute(select(client_pods.c.id))) == []
+    assert list(connection.execute(select(exclusivity_locks.c.candidate_id))) == []
+  assert read(database, scope, "notes") == set()
+  assert directory(database, scope) == {"cand_carbon": (False, None)}
+
+
 def test_a_candidate_above_clearance_is_hidden_everywhere(
   stand_ins: Postgres, database: Database
 ) -> None:
