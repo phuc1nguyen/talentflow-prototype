@@ -83,8 +83,9 @@ type = "layers"
 containers = ["talentflow.core"]
 layers = [
     "intake | screening | sharing",
-    "tenancy | telemetry",
     "identity",
+    "tenancy",
+    "telemetry",
 ]
 exhaustive = true
 
