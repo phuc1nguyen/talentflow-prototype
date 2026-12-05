@@ -43,7 +43,7 @@ fmt-check:
 lint:
     uv run ruff check .
     uv run lint-imports
-    uv run codespell src tests scripts .github README.md GLOSSARY.md
+    uv run codespell src tests scripts migrations .github README.md GLOSSARY.md
 
 # strict type-check
 check:
