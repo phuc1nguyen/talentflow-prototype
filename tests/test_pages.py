@@ -1,16 +1,22 @@
 """Pages, checked against the modules found by walking `talentflow.adapters.http`."""
 
+import jinja2
 import pytest
 from fastapi.testclient import TestClient
 
 from talentflow.adapters.http.app import create_app
-from talentflow.adapters.http.pages import NavItem, RecruiterPages, discover, nav
+from talentflow.adapters.http.pages import GuestPages, NavItem, Pages, RecruiterPages, discover, nav
 
 client = TestClient(create_app())
+GUEST_REVIEW = "/guest/sharing/a-guest-review-link-token"
 
 
-def test_the_walk_finds_the_recruiter_modules() -> None:
-  assert {"intake", "screening", "sharing"} <= {pages.module for pages in discover()}
+def test_the_walk_finds_the_modules_and_the_guest_review_page() -> None:
+  recruiter = {pages.module for pages in discover() if isinstance(pages, RecruiterPages)}
+  guest = {pages.module for pages in discover() if isinstance(pages, GuestPages)}
+
+  assert {"intake", "screening", "sharing"} <= recruiter
+  assert "sharing" in guest
 
 
 @pytest.mark.parametrize("item", nav(), ids=lambda item: item.label)
@@ -30,18 +36,47 @@ def test_the_root_redirects_to_the_first_module() -> None:
   assert response.headers["location"] == nav()[0].href
 
 
-@pytest.mark.parametrize("pages", discover(), ids=lambda pages: pages.module)
-def test_every_page_environment_escapes_what_it_renders(pages: RecruiterPages) -> None:
+def test_the_guest_review_page_renders_without_navigation_or_other_modules() -> None:
+  response = client.get(GUEST_REVIEW)
+
+  assert response.status_code == 200
+  assert "<nav>" not in response.text
+  assert not any(item.label in response.text for item in nav())
+  assert "a-guest-review-link-token" not in response.text
+  assert '<meta name="robots" content="noindex">' in response.text
+
+
+def test_the_guest_review_page_keeps_its_link_out_of_referrers_and_caches() -> None:
+  response = client.get(GUEST_REVIEW)
+
+  assert response.headers["referrer-policy"] == "no-referrer"
+  assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("pages", discover(), ids=lambda pages: pages.router.prefix)
+def test_every_page_environment_escapes_what_it_renders(pages: Pages) -> None:
   rendered = pages.templates.env.from_string("{{ value }}").render(value="<script>x</script>")
 
   assert rendered == "&lt;script&gt;x&lt;/script&gt;"
 
 
+@pytest.mark.parametrize(
+  "pages",
+  [pages for pages in discover() if isinstance(pages, GuestPages)],
+  ids=lambda pages: pages.router.prefix,
+)
+def test_a_guest_template_cannot_borrow_the_recruiter_layout(pages: GuestPages) -> None:
+  template = pages.templates.env.from_string('{% extends "recruiter.html" %}')
+
+  with pytest.raises(jinja2.UndefinedError):
+    template.render()
+
+
 def test_every_page_links_the_vendored_htmx() -> None:
-  page = client.get(nav()[0].href)
+  pages = [client.get(nav()[0].href), client.get(GUEST_REVIEW)]
   script = client.get("/static/htmx.min.js")
 
-  assert '<script src="/static/htmx.min.js"' in page.text
+  assert all('<script src="/static/htmx.min.js"' in page.text for page in pages)
   assert script.status_code == 200
   assert "javascript" in script.headers["content-type"]
 

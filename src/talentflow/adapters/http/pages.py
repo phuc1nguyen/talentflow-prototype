@@ -3,6 +3,7 @@
 A module declares its pages in `adapters/http/<module>/__init__.py` and keeps its templates in
 `<module>/templates/`. `create_app()` mounts every router `discover()` finds, and the recruiter
 navigation lists every module that declares `RecruiterPages`, so no list names the modules.
+`GuestPages` serves the Guest Review Link from a separate environment that never sees `nav`.
 """
 
 import importlib
@@ -56,18 +57,48 @@ class RecruiterPages:
     return self.templates.TemplateResponse(request, template, context)
 
 
+class GuestPages:
+  """A module's pages for a Reviewer holding a Guest Review Link: router at `/guest/<module>`,
+  templates in `<module>/templates/guest/`.
+
+  No context processor feeds this environment, so a guest template sees only what its handler
+  passes, and one that extends `recruiter.html` fails to render for want of `nav`.
+  """
+
+  def __init__(self, package: str) -> None:
+    self.module = package.rsplit(".", 1)[-1]
+    self.router = APIRouter(prefix=f"/guest/{self.module}", include_in_schema=False)
+    self.templates = Jinja2Templates(
+      env=_environment(Path(str(files(package))) / "templates" / "guest")
+    )
+
+  def render(self, request: Request, template: str, **context: Any) -> HTMLResponse:
+    # The URL carries the link's token: keep it out of Referer headers and shared caches.
+    headers = {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+    return self.templates.TemplateResponse(request, template, context, headers=headers)
+
+
+type Pages = RecruiterPages | GuestPages
+
+
 @cache
-def discover() -> tuple[RecruiterPages, ...]:
+def discover() -> tuple[Pages, ...]:
   """Every pages object a subpackage of `talentflow.adapters.http` declares, by module name."""
-  found: list[RecruiterPages] = []
+  found: list[Pages] = []
   for info in sorted(pkgutil.iter_modules([str(HERE)]), key=lambda info: info.name):
     if info.ispkg:
       module = importlib.import_module(f"{__package__}.{info.name}")
-      found.extend(value for value in vars(module).values() if isinstance(value, RecruiterPages))
+      found.extend(
+        value for value in vars(module).values() if isinstance(value, RecruiterPages | GuestPages)
+      )
   return tuple(found)
 
 
 @cache
 def nav() -> tuple[NavItem, ...]:
   """One entry per recruiter module, in module name order; each module's home is `/<module>/`."""
-  return tuple(NavItem(pages.label, f"/{pages.module}/") for pages in discover())
+  return tuple(
+    NavItem(pages.label, f"/{pages.module}/")
+    for pages in discover()
+    if isinstance(pages, RecruiterPages)
+  )
