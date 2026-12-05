@@ -2,14 +2,26 @@
 has its roles, and undoes itself."""
 
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 import sqlalchemy
-from sqlalchemy import Connection
+from sqlalchemy import Connection, Insert, insert
 from sqlalchemy.exc import DBAPIError, IntegrityError
-from support import APP_LOGIN, OWNER, Cluster, Postgres, autocommit, downgrade, migrate, recruiter
+from support import (
+  APP_LOGIN,
+  OWNER,
+  SILICO_PODS,
+  Cluster,
+  Postgres,
+  autocommit,
+  downgrade,
+  migrate,
+  recruiter,
+)
 
 from talentflow.adapters.postgres import Database
+from talentflow.adapters.postgres.tenancy.tables import client_pods, exclusivity_locks, metadata
 from talentflow.core.tenancy import TenantId
 
 
@@ -79,38 +91,33 @@ def test_both_tenants_are_seeded_with_ids_a_ref_accepts(postgres: Postgres) -> N
 @pytest.mark.parametrize(
   "statement",
   [
-    "INSERT INTO client_pods (id, tenant_id, name) VALUES ('ten_x', 'ten_silico', 'X')",
-    "INSERT INTO exclusivity_locks (tenant_id, candidate_id, client_pod_id)"
-    " VALUES ('ten_silico', 'pod_x', 'pod_alpha')",
+    insert(client_pods).values(id="ten_x", tenant_id="ten_silico", name="X"),
+    insert(exclusivity_locks).values(
+      tenant_id="ten_silico", candidate_id="pod_x", client_pod_id="pod_alpha"
+    ),
   ],
+  ids=["pod_id", "candidate_id"],
 )
-def test_a_stored_id_of_the_wrong_kind_is_refused(postgres: Postgres, statement: str) -> None:
+def test_a_stored_id_of_the_wrong_kind_is_refused(postgres: Postgres, statement: Insert) -> None:
   with postgres.superuser() as superuser:
-    superuser.execute(
-      sqlalchemy.text(
-        "INSERT INTO client_pods (id, tenant_id, name) VALUES ('pod_alpha', 'ten_silico', 'Alpha')"
-      )
-    )
+    superuser.execute(insert(client_pods), SILICO_PODS)
+
     with pytest.raises(IntegrityError, match="violates check constraint"):
-      superuser.execute(sqlalchemy.text(statement))
+      superuser.execute(statement)
 
 
 def test_a_candidate_has_at_most_one_active_lock(postgres: Postgres) -> None:
-  lock = sqlalchemy.text(
-    "INSERT INTO exclusivity_locks (tenant_id, candidate_id, client_pod_id, taken_at)"
-    " VALUES ('ten_silico', 'cand_one', :pod, :taken_at)"
-  )
+  lock = insert(exclusivity_locks).values(tenant_id="ten_silico", candidate_id="cand_one")
   with postgres.superuser() as superuser:
+    superuser.execute(insert(client_pods), SILICO_PODS)
     superuser.execute(
-      sqlalchemy.text(
-        "INSERT INTO client_pods (id, tenant_id, name)"
-        " VALUES ('pod_alpha', 'ten_silico', 'Alpha'), ('pod_beta', 'ten_silico', 'Beta')"
-      )
+      lock.values(client_pod_id="pod_alpha", taken_at=datetime(2026, 12, 1, tzinfo=UTC))
     )
-    superuser.execute(lock, {"pod": "pod_alpha", "taken_at": "2026-12-01"})
 
     with pytest.raises(IntegrityError, match="exclusivity_locks_one_holder"):
-      superuser.execute(lock, {"pod": "pod_beta", "taken_at": "2026-12-02"})
+      superuser.execute(
+        lock.values(client_pod_id="pod_beta", taken_at=datetime(2026, 12, 2, tzinfo=UTC))
+      )
 
 
 def test_an_app_role_that_bypasses_row_level_security_stops_the_migration(
@@ -128,3 +135,14 @@ def test_an_app_role_that_bypasses_row_level_security_stops_the_migration(
   finally:
     with autocommit(cluster.superuser_url) as superuser:
       superuser.execute(sqlalchemy.text("ALTER ROLE talentflow_app NOBYPASSRLS"))
+
+
+def test_the_tables_module_matches_the_migrated_schema(postgres: Postgres) -> None:
+  with postgres.superuser() as superuser:
+    inspector = sqlalchemy.inspect(superuser)
+    migrated = {
+      table: {column["name"] for column in inspector.get_columns(table)}
+      for table in metadata.tables
+    }
+
+  assert migrated == {table.name: set(table.columns.keys()) for table in metadata.tables.values()}

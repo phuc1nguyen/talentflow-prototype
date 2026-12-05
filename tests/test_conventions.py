@@ -135,6 +135,10 @@ def test_every_enum_value_is_lowercase_snake_case() -> None:
   assert offending == []
 
 
+def test_the_graph_finds_a_tables_module() -> None:
+  assert any(TABLES.fullmatch(name) for name in grimp.build_graph("talentflow").modules)
+
+
 def test_a_modules_tables_are_imported_only_by_that_module() -> None:
   graph = grimp.build_graph("talentflow")
 

@@ -97,6 +97,10 @@ SILICO = TenantId("ten_silico")
 CARBON_BANK = TenantId("ten_carbon_bank")
 ALPHA = ClientPodId("pod_alpha")
 BETA = ClientPodId("pod_beta")
+SILICO_PODS = [
+  {"id": ALPHA.value, "tenant_id": SILICO.value, "name": "Alpha"},
+  {"id": BETA.value, "tenant_id": SILICO.value, "name": "Beta"},
+]
 
 
 def recruiter(
