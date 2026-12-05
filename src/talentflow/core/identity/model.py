@@ -11,7 +11,7 @@ GUEST_REVIEW_LINK_LIFETIME_MAX = timedelta(hours=72)
 
 
 class GuestReviewLinkId(TypedId):
-  """The guest token's `jti`. Sharing records it when issuing and checks it when revoking."""
+  """The guest token's `jti`."""
 
   kind = RefKind.guest_review_link
 

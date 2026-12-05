@@ -1,24 +1,4 @@
-"""The test-only tables that stand in for Candidates: the pattern intake (#10) copies.
-
-Row-level security filters rows, not columns, so a Candidate is two rows in two tables:
-
-- `stand_in_candidates` holds what every Recruiter within Clearance may see, locked or not: id,
-  tier, skills, seniority. Its read policy checks Tenant and Clearance only.
-- `stand_in_candidate_details` holds everything else (name, contact, later the CV). Its read
-  policy adds that no other Client Pod holds an Exclusivity Lock, and reaches the tier through the
-  first table, so Clearance is checked in one place.
-- `stand_in_candidate_directory` is the view search reads: every row of the first table plus the
-  foreign lock date and a `locked` flag. `security_invoker` runs it as the app role, under the
-  policies above, instead of as its owner.
-- `stand_in_notes` is the pod-private pattern: a note is visible to the pods it belongs to.
-
-Writes follow #12: a Recruiter writes only a Candidate no other pod has locked, and the tier
-after the write must be within their Clearance. The UPDATE policy's USING clause checks the tier
-before the write too, so lowering a tier needs Clearance at or above the current one.
-
-A Candidate's page reads `stand_in_candidates` joined to `stand_in_candidate_details`; a
-locked Candidate's details row is simply absent.
-"""
+"""The test-only tables that stand in for Candidates: the pattern intake (#10) copies."""
 
 STAND_IN_SQL = """
   CREATE TABLE stand_in_candidates (

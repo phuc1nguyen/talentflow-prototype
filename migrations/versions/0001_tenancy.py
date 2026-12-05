@@ -1,8 +1,4 @@
-"""Tenancy: Tenants, Client Pods, Exclusivity Locks, the app roles and the shared policy functions.
-
-Revision ID: 0001
-Revises:
-"""
+"""Tenancy: Tenants, Client Pods, Exclusivity Locks, the app roles and shared policy functions."""
 
 from alembic import op
 
@@ -28,7 +24,7 @@ def upgrade() -> None:
       $$
     """)
   # A role that existed before this migration is checked, not repaired: repairing it needs a
-  # superuser, and an operator may have made talentflow_app the app's login role on purpose.
+  # superuser.
   op.execute(f"""
     DO $$
     DECLARE
@@ -45,7 +41,7 @@ def upgrade() -> None:
     $$
   """)
 
-  # A role that creates a table owns it and skips its policies; the app must own nothing.
+  # A table's owner can turn its row-level security off; the app must own nothing.
   op.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
 
   op.execute("CREATE SCHEMA app")
@@ -61,7 +57,6 @@ def upgrade() -> None:
       LANGUAGE sql STABLE PARALLEL SAFE
       RETURN coalesce(string_to_array(nullif(current_setting('app.pod_ids', true), ''), ','), '{}')
   """)
-  # Anything but 1, 2 or 3 reads as no Clearance, never as a cast error that aborts the query.
   op.execute("""
     CREATE FUNCTION app.clearance() RETURNS smallint
       LANGUAGE sql STABLE PARALLEL SAFE
@@ -135,15 +130,11 @@ def upgrade() -> None:
     CREATE POLICY own_pods ON exclusivity_locks FOR SELECT TO talentflow_app
       USING (tenant_id = app.tenant_id() AND client_pod_id = ANY (app.pod_ids()))
   """)
-  # Bound to the lock reader by name: a policy bound to the function's owner through CURRENT_USER
-  # would follow an ownership change and could end up naming a role that skips row-level security.
   op.execute("""
     CREATE POLICY current_tenant ON exclusivity_locks FOR SELECT TO talentflow_lock_reader
       USING (tenant_id = app.tenant_id())
   """)
 
-  # The app role never reads another pod's lock row, which would name the pod. It asks this
-  # function, which runs as the lock reader and returns only the date a foreign lock was taken.
   op.execute("""
     CREATE FUNCTION app.foreign_lock_taken_at(candidate_id text) RETURNS timestamptz
       LANGUAGE sql STABLE SECURITY DEFINER

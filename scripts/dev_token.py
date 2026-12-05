@@ -5,8 +5,7 @@
   just token keys recruiter     # the JWKS `just dev` passes as RECRUITER_TOKEN_KEYS
 
 Each prints one line on stdout, so `TOKEN=$(just token ...)` works. Running it again reuses the
-keys, so earlier tokens keep verifying. Signing goes through the adapter that verifies, so a dev
-token cannot drift from what the app accepts.
+keys, so earlier tokens keep verifying.
 """
 
 import argparse
@@ -42,7 +41,6 @@ RECRUITER_LIFETIME = timedelta(hours=8)
 
 
 def signing_key(keys: Path, kind: str) -> SigningKey:
-  """`<keys>/<kind>.pem`, created readable by the owner only if it is missing."""
   path = keys / f"{kind}.pem"
   if not path.exists():
     keys.mkdir(mode=0o700, exist_ok=True)
@@ -67,7 +65,6 @@ def recruiter_token(keys: Path, tenant: str, pods: Sequence[str], clearance: int
 
 
 def guest_token(keys: Path, tenant: str, shortlist: str, hours: float) -> str:
-  """A fresh `grl_` link id each call. Sharing never recorded it, so it cannot be revoked."""
   link = GuestReviewLinkId(f"grl_{secrets.token_hex(8)}")
   scope = ShortlistScope(tenant=TenantId(tenant), shortlist=ShortlistId(shortlist))
   return sign_guest(signing_key(keys, "guest"), link, scope, lifetime=timedelta(hours=hours))

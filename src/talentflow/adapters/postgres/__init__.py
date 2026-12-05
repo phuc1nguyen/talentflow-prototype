@@ -33,7 +33,6 @@ BYPASSES_ROW_LEVEL_SECURITY = sqlalchemy.text(
 
 
 def sqlalchemy_url(database_url: str) -> str:
-  """`postgres://` or `postgresql://` as SQLAlchemy's psycopg 3 URL."""
   scheme, separator, rest = database_url.partition("://")
   if not separator or scheme not in SCHEMES:
     raise ValueError(f"A database URL starts with postgres:// or postgresql://, got {scheme!r}")
@@ -41,11 +40,6 @@ def sqlalchemy_url(database_url: str) -> str:
 
 
 def context_settings(scope: Scope) -> Mapping[str, str]:
-  """The four `app.*` settings for a Scope; a setting the Scope does not grant is `''`.
-
-  `''` and an unset setting read the same to the policies: nothing. Pods are comma-joined, sorted
-  so equal Scopes set equal strings; a stored id never contains a comma.
-  """
   match scope:
     case RecruiterScope(tenant=tenant, pods=pods, clearance=clearance):
       return {
@@ -64,8 +58,6 @@ def context_settings(scope: Scope) -> Mapping[str, str]:
 
 
 class Database:
-  """The engine behind a private attribute; `transaction` is the whole public surface."""
-
   def __init__(self, database_url: str) -> None:
     """`database_url` logs in as a member of `talentflow_app`, never as the schema owner.
 

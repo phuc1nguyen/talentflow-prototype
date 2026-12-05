@@ -19,7 +19,6 @@ ROOT = Path(__file__).parents[1]
 SNAKE_CASE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 TABLES = re.compile(r"talentflow\.adapters\.postgres\.(?P<module>\w+)\.tables")
 SEAM = ROOT / "src" / "talentflow" / "adapters" / "postgres" / "__init__.py"
-# Any of these names outside the seam is a second way to reach Postgres without a Scope.
 CONNECTING = frozenset(
   {"create_engine", "create_async_engine", "engine_from_config", "connect", "raw_connection"}
 )
@@ -102,8 +101,6 @@ def imported_modules(file: Path) -> set[str]:
 
 
 def connection_openers(file: Path) -> list[str]:
-  """`file:line name` for each name or attribute in CONNECTING, and each string literal that
-  writes or reads a context setting."""
   found: list[str] = []
   for node in ast.walk(ast.parse(file.read_text())):
     match node:
@@ -207,7 +204,6 @@ def test_the_walk_finds_the_seams_own_engine() -> None:
 
 
 def test_only_the_database_seam_opens_a_connection_or_sets_context() -> None:
-  """Take a `Database` and call `transaction(scope)`; the context settings are the seam's."""
   offending = [
     found
     for file in (ROOT / "src" / "talentflow").rglob("*.py")

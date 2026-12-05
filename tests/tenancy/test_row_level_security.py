@@ -1,10 +1,4 @@
-"""What row-level security guarantees a module owner, proved as the app role.
-
-The stand-in tables play Candidates (see `stand_in.py`). Fixtures: Silico with pods `pod_alpha`
-and `pod_beta`; Candidates at tiers 1, 2 and 3; `cand_locked_beta` (tier 1) and
-`cand_locked_exec` (tier 3) locked by `pod_beta`; one Carbon Bank Candidate; one note by
-`pod_beta`.
-"""
+"""What row-level security guarantees a module owner, proved as the app role."""
 
 from datetime import UTC, datetime
 
@@ -415,8 +409,6 @@ def test_the_app_role_writes_nothing_in_the_tenancy_tables(
 
 
 def test_every_relation_the_app_can_reach_forces_row_level_security(stand_ins: Postgres) -> None:
-  """Each table has ENABLE and FORCE, each view is security_invoker. Every later migration is
-  held to this with no new test."""
   with stand_ins.superuser() as superuser:
     reachable = set(superuser.execute(REACHABLE_RELATIONS).scalars())
     assert unprotected(superuser) == set()

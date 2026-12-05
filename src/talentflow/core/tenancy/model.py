@@ -33,8 +33,6 @@ class TypedId:
 
 
 class TenantId(TypedId):
-  """`ten_carbon_bank` (integrated) or `ten_silico` (standalone), seeded by the first migration."""
-
   kind = RefKind.tenant
 
 
@@ -43,8 +41,6 @@ class ClientPodId(TypedId):
 
 
 class ShortlistId(TypedId):
-  """Sharing owns the Shortlist; the kernel names its id because a Reviewer's Scope is one."""
-
   kind = RefKind.shortlist
 
 

@@ -1,12 +1,7 @@
 """Recruiter and guest tokens: Ed25519 JWTs, one key set and one audience per kind.
 
 This module is the only place that knows the wire format, both ways: `JwtTokenVerifier` reads it,
-and `sign_recruiter` and `sign_guest` write it for `just token`, the tests and, later, sharing's
-link issuer. The app holds the guest private key to issue links, so recruiter tokens verify
-against a different key set: no bug in link issuing can mint a recruiter token.
-
-Claim names match the database settings they become: `tenant_id`, `pod_ids`, `clearance`,
-`shortlist_id`.
+and `sign_recruiter` and `sign_guest` write it.
 """
 
 import base64
@@ -64,7 +59,6 @@ def thumbprint(x: str) -> str:
 
 
 def public_key_x(x: str) -> str:
-  """`x` if it is the canonical unpadded base64url of 32 bytes, else `ValueError`."""
   try:
     raw = base64url_decode(x)
   except binascii.Error as error:
@@ -97,7 +91,7 @@ class PublicKey(BaseModel):
 
 
 class KeySet(BaseModel):
-  """A JWKS: one key, or two during a rotation. Settings parse it from the environment."""
+  """A JWKS: one key, or two during a rotation."""
 
   model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -112,8 +106,6 @@ class KeySet(BaseModel):
 
 @dataclass(frozen=True)
 class SigningKey:
-  """A private key and the JWKS that verifies it. Per test run, or under `.keys/` for dev."""
-
   private: Ed25519PrivateKey = field(default_factory=Ed25519PrivateKey.generate)
 
   @property
@@ -153,8 +145,8 @@ def sign_guest(
   *,
   lifetime: timedelta = GUEST_REVIEW_LINK_LIFETIME_MAX,
 ) -> str:
-  """A guest token for `link`; `ValueError` past the 72h cap, so no issuer can write a token the
-  verifier would refuse."""
+  """`ValueError` past `GUEST_REVIEW_LINK_LIFETIME_MAX`, so no issuer can write a token the verifier
+  would refuse."""
   if lifetime > GUEST_REVIEW_LINK_LIFETIME_MAX:
     hours = GUEST_REVIEW_LINK_LIFETIME_MAX / timedelta(hours=1)
     raise ValueError(f"A guest token lives at most {hours:g} hours, got {lifetime}")
@@ -174,7 +166,7 @@ def sign_guest(
 
 
 def sign_claims(key: SigningKey, claims: Mapping[str, object]) -> str:
-  """Signs anything, valid or not. Tests use it to forge the tokens the verifier must refuse."""
+  """Signs anything, valid or not."""
   return jwt.encode(dict(claims), key.private, algorithm=ALGORITHM, headers={"kid": key.kid})
 
 
@@ -203,8 +195,6 @@ class GuestClaims(BaseModel):
 
 
 class JwtTokenVerifier:
-  """The `TokenVerifier` port over PyJWT. The audience and key set are fixed per method."""
-
   def __init__(self, *, recruiter_keys: KeySet, guest_keys: KeySet) -> None:
     self.recruiter_keys: Mapping[str, Ed25519PublicKey] = {
       key.kid: key.verification_key() for key in recruiter_keys.keys
@@ -253,10 +243,6 @@ class JwtTokenVerifier:
     audience: Audience,
     required: tuple[str, ...],
   ) -> Mapping[str, object] | Rejection:
-    """Header `kid` picks the key, then PyJWT checks the signature, `aud`, `iss`, `exp`, an
-    `iat` no later than now, and that every `required` claim is present. A token from the other
-    kind's key set is `unknown_key`; one signed by the right key with the other audience is
-    `wrong_audience`."""
     try:
       kid = jwt.get_unverified_header(token).get("kid")
     except jwt.InvalidTokenError:

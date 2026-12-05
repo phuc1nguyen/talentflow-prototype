@@ -1,9 +1,4 @@
-"""Alembic runs every migration against `MIGRATION_DATABASE_URL`, online only.
-
-That URL logs in as the role that owns the schema, never as a member of `talentflow_app`. It needs
-CREATEROLE the first time, to create the app roles; it need not be a superuser. The app's own URL
-is a different setting.
-"""
+"""Alembic runs every migration against `MIGRATION_DATABASE_URL`, online only."""
 
 import os
 

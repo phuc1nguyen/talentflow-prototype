@@ -1,8 +1,4 @@
-"""The tenancy tables, as migration 0001 creates them, for SQLAlchemy Core queries.
-
-Only tenancy's adapters import this module; another module reads Tenants, Client Pods or
-Exclusivity Locks through the policy functions, never through these tables.
-"""
+"""The tenancy tables, as migration 0001 creates them, for SQLAlchemy Core queries."""
 
 from sqlalchemy import Column, DateTime, ForeignKeyConstraint, MetaData, Table, Text, func
 

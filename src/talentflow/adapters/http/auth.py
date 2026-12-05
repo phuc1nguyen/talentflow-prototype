@@ -25,8 +25,6 @@ logger = logging.getLogger(__name__)
 
 
 class RefuseAllTokens:
-  """A `TokenVerifier` that accepts nothing: the app with no token keys configured."""
-
   def recruiter(self, token: str) -> RecruiterScope | Rejection:
     return Rejection.unknown_key
 
@@ -35,7 +33,6 @@ class RefuseAllTokens:
 
 
 def verifier(request: Request) -> TokenVerifier:
-  """The verifier `create_app` stored on the application."""
   tokens: TokenVerifier = request.app.state.tokens
   return tokens
 
