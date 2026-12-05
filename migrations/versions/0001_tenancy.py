@@ -130,6 +130,9 @@ def upgrade() -> None:
     CREATE POLICY own_pods ON exclusivity_locks FOR SELECT TO talentflow_app
       USING (tenant_id = app.tenant_id() AND client_pod_id = ANY (app.pod_ids()))
   """)
+  # The lock function runs as its own role, bound here by name. Owned by the migrator under a
+  # `TO CURRENT_USER` policy, it would read no locks after an owner change and every lock would
+  # vanish, failing open.
   op.execute("""
     CREATE POLICY current_tenant ON exclusivity_locks FOR SELECT TO talentflow_lock_reader
       USING (tenant_id = app.tenant_id())

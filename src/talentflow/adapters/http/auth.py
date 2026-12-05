@@ -3,7 +3,8 @@
 A recruiter request carries its token in `Authorization: Bearer`; a Guest Review Link carries it
 in the URL path, `/guest/<module>/{token}`. A refused recruiter token gets 401. A refused guest
 token gets 410 when the link expired and 404 for every other reason, with one body, so a forged
-or revoked link learns nothing. The reason is logged; the token never is.
+or tampered link learns nothing. Revocation is sharing's check, not this one. The reason is
+logged; the token never is.
 
     @pages.router.get("/candidates")
     def candidates(request: Request, recruiter: RecruiterAuth) -> HTMLResponse: ...
