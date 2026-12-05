@@ -47,7 +47,7 @@ def test_a_superuser_login_is_refused(postgres: Postgres) -> None:
 
 
 def test_a_login_with_bypassrls_is_refused(postgres: Postgres) -> None:
-  with postgres.superuser() as superuser:
+  with postgres.bypassing_rls() as superuser:
     superuser.execute(
       sqlalchemy.text(f"CREATE ROLE talentflow_bypasser LOGIN BYPASSRLS PASSWORD '{PASSWORD}'")
     )

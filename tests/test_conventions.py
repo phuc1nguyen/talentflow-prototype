@@ -100,7 +100,7 @@ def imported_modules(file: Path) -> set[str]:
   return found
 
 
-def connection_openers(file: Path) -> list[str]:
+def seam_bypasses(file: Path) -> list[str]:
   found: list[str] = []
   for node in ast.walk(ast.parse(file.read_text())):
     match node:
@@ -200,7 +200,7 @@ def test_a_file_that_imports_a_module_sits_in_that_modules_folder() -> None:
 
 
 def test_the_walk_finds_the_seams_own_engine() -> None:
-  assert any(found.endswith(" create_engine") for found in connection_openers(SEAM))
+  assert any(found.endswith(" create_engine") for found in seam_bypasses(SEAM))
 
 
 def test_only_the_database_seam_opens_a_connection_or_sets_context() -> None:
@@ -208,7 +208,10 @@ def test_only_the_database_seam_opens_a_connection_or_sets_context() -> None:
     found
     for file in (ROOT / "src" / "talentflow").rglob("*.py")
     if file != SEAM
-    for found in connection_openers(file)
+    for found in seam_bypasses(file)
   ]
 
-  assert offending == []
+  assert offending == [], (
+    "Take a `Database` and call `transaction(scope)`: only adapters/postgres/__init__.py opens a"
+    " connection or names a context setting"
+  )

@@ -57,13 +57,13 @@ class Postgres:
   owner_url: str
   app_url: str
 
-  def superuser(self) -> AbstractContextManager[Connection]:
+  def bypassing_rls(self) -> AbstractContextManager[Connection]:
     return autocommit(self.superuser_url)
 
   def owner(self) -> AbstractContextManager[Connection]:
     return autocommit(self.owner_url)
 
-  def app(self) -> AbstractContextManager[Connection]:
+  def app_without_scope(self) -> AbstractContextManager[Connection]:
     return autocommit(self.app_url)
 
 

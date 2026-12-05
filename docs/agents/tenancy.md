@@ -104,5 +104,5 @@ INHERIT, so the owner never picks up the reader's policy.
 
 `tests/conftest.py` starts `postgres:16` once per run, migrates a template database as the
 non-superuser `talentflow_owner`, and copies it for each test. The `database` fixture is the real
-`Database`, logged in as a member of `talentflow_app`. `postgres.superuser()` loads fixtures; never
+`Database`, logged in as a member of `talentflow_app`. `postgres.bypassing_rls()` loads fixtures; never
 assert visibility through it.

@@ -30,7 +30,7 @@ def tenant_ids(connection: Connection) -> set[str]:
 
 
 def test_the_migrator_is_not_a_superuser(postgres: Postgres) -> None:
-  with postgres.superuser() as superuser:
+  with postgres.bypassing_rls() as superuser:
     role = superuser.execute(
       sqlalchemy.text(
         "SELECT rolsuper, rolbypassrls, rolcreaterole FROM pg_roles WHERE rolname = :role"
@@ -58,7 +58,7 @@ def test_a_second_database_in_the_same_cluster_migrates(cluster: Cluster) -> Non
 def test_downgrade_then_upgrade_returns_to_head(postgres: Postgres) -> None:
   downgrade(postgres.owner_url)
 
-  with postgres.superuser() as superuser:
+  with postgres.bypassing_rls() as superuser:
     gone = superuser.execute(
       sqlalchemy.text("SELECT to_regclass('public.tenants'), to_regnamespace('app')")
     ).one()
@@ -73,12 +73,12 @@ def test_downgrade_then_upgrade_returns_to_head(postgres: Postgres) -> None:
 
   migrate(postgres.owner_url)
 
-  with postgres.superuser() as superuser:
+  with postgres.bypassing_rls() as superuser:
     assert tenant_ids(superuser) == {"ten_carbon_bank", "ten_silico"}
 
 
 def test_both_tenants_are_seeded_with_ids_a_ref_accepts(postgres: Postgres) -> None:
-  with postgres.superuser() as superuser:
+  with postgres.bypassing_rls() as superuser:
     tenants = superuser.execute(sqlalchemy.text("SELECT id, kind FROM tenants ORDER BY id")).all()
 
   assert [tuple(row) for row in tenants] == [
@@ -99,7 +99,7 @@ def test_both_tenants_are_seeded_with_ids_a_ref_accepts(postgres: Postgres) -> N
   ids=["pod_id", "candidate_id"],
 )
 def test_a_stored_id_of_the_wrong_kind_is_refused(postgres: Postgres, statement: Insert) -> None:
-  with postgres.superuser() as superuser:
+  with postgres.bypassing_rls() as superuser:
     superuser.execute(insert(client_pods), SILICO_PODS)
 
     with pytest.raises(IntegrityError, match="violates check constraint"):
@@ -108,7 +108,7 @@ def test_a_stored_id_of_the_wrong_kind_is_refused(postgres: Postgres, statement:
 
 def test_a_candidate_has_at_most_one_active_lock(postgres: Postgres) -> None:
   lock = insert(exclusivity_locks).values(tenant_id="ten_silico", candidate_id="cand_one")
-  with postgres.superuser() as superuser:
+  with postgres.bypassing_rls() as superuser:
     superuser.execute(insert(client_pods), SILICO_PODS)
     superuser.execute(
       lock.values(client_pod_id="pod_alpha", taken_at=datetime(2026, 12, 1, tzinfo=UTC))
@@ -140,7 +140,7 @@ def test_an_app_role_that_bypasses_row_level_security_stops_the_migration(
 
 
 def test_the_tables_module_matches_the_migrated_schema(postgres: Postgres) -> None:
-  with postgres.superuser() as superuser:
+  with postgres.bypassing_rls() as superuser:
     inspector = sqlalchemy.inspect(superuser)
     migrated = {
       table: {column["name"] for column in inspector.get_columns(table)}

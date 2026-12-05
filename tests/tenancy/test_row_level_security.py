@@ -69,7 +69,7 @@ def directory(database: Database, scope: Scope) -> dict[str, tuple[bool, datetim
 
 
 def tier(postgres: Postgres, candidate: str) -> int:
-  with postgres.superuser() as superuser:
+  with postgres.bypassing_rls() as superuser:
     return superuser.execute(
       sqlalchemy.text("SELECT tier FROM stand_in_candidates WHERE id = :id"), {"id": candidate}
     ).scalar_one()
@@ -83,7 +83,7 @@ def unprotected(connection: Connection) -> set[str]:
 def stand_ins(postgres: Postgres) -> Postgres:
   with postgres.owner() as owner:
     owner.execute(sqlalchemy.text(STAND_IN_SQL))
-  with postgres.superuser() as superuser:
+  with postgres.bypassing_rls() as superuser:
     superuser.execute(insert(client_pods), SILICO_PODS)
     for row in CANDIDATES:
       superuser.execute(
@@ -127,7 +127,7 @@ def stand_ins(postgres: Postgres) -> Postgres:
 
 
 def test_a_connection_without_context_sees_nothing(stand_ins: Postgres) -> None:
-  with stand_ins.app() as connection:
+  with stand_ins.app_without_scope() as connection:
     relations = set(connection.execute(REACHABLE_RELATIONS).scalars())
     counts = {
       relation: connection.execute(sqlalchemy.text(f"SELECT count(*) FROM {relation}")).scalar_one()
@@ -204,7 +204,7 @@ def test_the_pod_holding_the_lock_reads_the_full_record(
 
 
 def test_a_released_lock_hides_nothing(stand_ins: Postgres, database: Database) -> None:
-  with stand_ins.superuser() as superuser:
+  with stand_ins.bypassing_rls() as superuser:
     superuser.execute(
       update(exclusivity_locks)
       .where(exclusivity_locks.c.candidate_id == "cand_locked_beta")
@@ -269,7 +269,7 @@ def test_a_reviewer_reads_no_candidate(stand_ins: Postgres, database: Database) 
 def test_a_malformed_clearance_reads_as_none(
   stand_ins: Postgres, setting: str, clearance: int | None, visible: int
 ) -> None:
-  with stand_ins.app() as connection:
+  with stand_ins.app_without_scope() as connection:
     connection.execute(
       sqlalchemy.text(
         "SELECT set_config('app.tenant_id', 'ten_silico', false),"
@@ -364,7 +364,7 @@ def test_adding_a_candidate_outside_ones_reach_is_refused(
 
 
 def test_details_are_added_only_within_clearance(stand_ins: Postgres, database: Database) -> None:
-  with stand_ins.superuser() as superuser:
+  with stand_ins.bypassing_rls() as superuser:
     superuser.execute(
       sqlalchemy.text(
         "INSERT INTO stand_in_candidates (id, tenant_id, tier, skills, seniority)"
@@ -409,7 +409,7 @@ def test_the_app_role_writes_nothing_in_the_tenancy_tables(
 
 
 def test_every_relation_the_app_can_reach_forces_row_level_security(stand_ins: Postgres) -> None:
-  with stand_ins.superuser() as superuser:
+  with stand_ins.bypassing_rls() as superuser:
     reachable = set(superuser.execute(REACHABLE_RELATIONS).scalars())
     assert unprotected(superuser) == set()
 
