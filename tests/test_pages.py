@@ -72,6 +72,15 @@ def test_a_guest_template_cannot_borrow_the_recruiter_layout(pages: GuestPages) 
     template.render()
 
 
+@pytest.mark.parametrize("path", [*(item.href for item in nav()), GUEST_REVIEW])
+def test_every_page_allows_only_same_origin_scripts_and_styles(path: str) -> None:
+  response = client.get(path)
+
+  assert response.headers["content-security-policy"] == (
+    "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+  )
+
+
 def test_every_page_links_the_vendored_htmx() -> None:
   pages = [client.get(nav()[0].href), client.get(GUEST_REVIEW)]
   script = client.get("/static/htmx.min.js")

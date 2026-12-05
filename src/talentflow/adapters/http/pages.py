@@ -23,6 +23,12 @@ HERE = Path(__file__).parent
 LAYOUTS = HERE / "layouts"
 STATIC = HERE / "static"
 
+PAGE_HEADERS = {
+  "Content-Security-Policy": (
+    "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+  )
+}
+
 
 @dataclass(frozen=True)
 class NavItem:
@@ -54,7 +60,7 @@ class RecruiterPages:
     )
 
   def render(self, request: Request, template: str, **context: Any) -> HTMLResponse:
-    return self.templates.TemplateResponse(request, template, context)
+    return self.templates.TemplateResponse(request, template, context, headers=PAGE_HEADERS)
 
 
 class GuestPages:
@@ -74,7 +80,7 @@ class GuestPages:
 
   def render(self, request: Request, template: str, **context: Any) -> HTMLResponse:
     # The URL carries the link's token: keep it out of Referer headers and shared caches.
-    headers = {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+    headers = {**PAGE_HEADERS, "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
     return self.templates.TemplateResponse(request, template, context, headers=headers)
 
 
