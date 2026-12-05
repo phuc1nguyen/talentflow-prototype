@@ -1,6 +1,7 @@
 """Check what a pull request's squash commit on main is made of.
 
-The title becomes the subject, and the branch's commit messages (read from stdin) become the body.
+The title becomes the whole commit; the squash body is blank. The branch's commit messages (read
+from stdin) stay visible on the pull request, so they still must not carry attribution.
 """
 
 import os

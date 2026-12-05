@@ -22,7 +22,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.6"
-      - name: Check the title and commit messages that become the squash commit
+      - name: Check the title that becomes the squash commit
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           BASE: ${{ github.event.pull_request.base.sha }}
