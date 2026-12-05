@@ -109,3 +109,4 @@ forbidden_modules = [
 
 [tool.codespell]
 builtin = "clear,rare,en-GB_to_en-US"
+skip = "*.min.js"
