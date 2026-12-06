@@ -1,5 +1,5 @@
 {% extends "reviewer.html" if reviewer else "recruiter.html" %}
-{% from "_responses.html" import responses %}
+{% from "_responses.html" import responses, rubric_anchors %}
 {% block title %}{{ review.candidate_label }} · Scorecards{% endblock %}
 {% block content %}
 <h1>{{ review.candidate_label }}</h1>
@@ -23,7 +23,7 @@
 {% if own %}
 <section>
   <h2>Your submitted scorecard</h2>
-  {{ responses(review, own) }}
+  {{ responses(review, own, include_anchors=true) }}
 </section>
 {% elif csrf %}
 <section>
@@ -35,11 +35,7 @@
     {% for criterion in review.criteria %}
     <fieldset>
       <legend>{{ criterion.label }}</legend>
-      <ul id="{{ criterion.key }}-anchors">
-        <li>1 · {{ criterion.anchors[0] }}</li>
-        <li>3 · {{ criterion.anchors[1] }}</li>
-        <li>5 · {{ criterion.anchors[2] }}</li>
-      </ul>
+      {{ rubric_anchors(criterion, criterion.key ~ "-anchors") }}
       <p>
         <label for="{{ criterion.key }}-rating">Rating</label>
         <select id="{{ criterion.key }}-rating" name="{{ criterion.key }}_rating"

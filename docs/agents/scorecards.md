@@ -7,9 +7,9 @@ status: active
 
 # Scorecards
 
-The Course listener serves Scorecards at `/scorecards/`. Open the assigned completed interview to
+The course listener serves Scorecards at `/scorecards/`. Open the assigned completed interview to
 see the synthetic dossier and the rubric. Each reviewer supplies a rating of 1–5 and a brief
-reason for each of the two criteria. An assigned reviewer can see their own submitted answers.
+reason for each of the two criteria. An assigned reviewer can see the rubric and their own submitted answers.
 An exact retry returns the stored submission. Changed answers or a different rubric revision
 conflict. A correction requires a fresh authorized panel cycle.
 
@@ -17,6 +17,9 @@ Results open once all frozen assignments are complete. The configured debrief Re
 completion progress while the panel is pending. After reveal, the assigned reviewers and the
 configured Recruiter can open both scores and reasons. The Recruiter can then save one debrief.
 An exact retry returns the saved decision. Debrief changes conflict.
+
+**Assumed** for the local prototype. The dossier text is synthetic, reasons are capped at 500
+characters, and the debrief also offers “Hold for more evidence” and “Do not advance.”
 
 ## Local replay
 
@@ -31,8 +34,9 @@ An exact retry returns the saved decision. Debrief changes conflict.
    Stage 07 access. A signed-in `CB_UNASSIGNED` can also check the assignment boundary.
 
 The Stage 07 seed preserves any saved scorecards and debrief on repeat. Use a fresh synthetic
-profile to rehearse the reveal again. The panel has its own candidate and requisition references
-and no Stage 04 prerequisites. The [[docs/agents/sharing|Sharing guide]] describes the Stage 05 control.
+profile to rehearse the reveal again. The panel and the Stage 05 control share the pinned
+Candidate and Requisition references. They use separate access rules. The panel is independent
+of Stage 04. The [[docs/agents/sharing|Sharing guide]] describes the Stage 05 control.
 
 ## Persistence and scope
 

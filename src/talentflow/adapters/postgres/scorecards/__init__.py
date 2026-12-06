@@ -43,7 +43,7 @@ REVIEW = text("""
   ORDER BY s.submitted_at, s.id
 """)
 PANEL_KEY = text("""
-  SELECT candidate_id, rubric_id, rubric_revision, revealed_at
+  SELECT candidate_id, rubric_id, rubric_revision, debrief_actor_id, revealed_at
   FROM scorecard_panels WHERE tenant_id = :tenant AND id = :panel
 """)
 SUBMIT = text("""
@@ -191,7 +191,7 @@ class PostgresScorecards:
     tenant, panel = scope.tenant.value, panel_id.value
     with self._database.transaction(scope, debrief_actor=actor) as connection:
       key = _panel_key(connection, tenant, panel)
-      if key["revealed_at"] is None:
+      if key["debrief_actor_id"] != actor.value or key["revealed_at"] is None:
         raise ReviewUnavailable
       reason = clean_reason(reason)
       identity = {"tenant": tenant, "panel": panel}

@@ -194,6 +194,9 @@ def test_blind_scorecards_reveal_and_debrief_survive_listener_restart(demo: Demo
     assert first_save.headers["location"] == PANEL
     own = a.get(PANEL)
     assert "Your submitted scorecard" in own.text
+    assert "Example and corroborating check" in own.text
+    assert "Risk, mitigation and follow-up check" in own.text
+    assert "1 of 2 scorecards submitted" in own.text
     assert all(reason in own.text for reason in A_REASONS)
     assert _submit(a, A_ANSWERS, nonce_path="/sign-out").status_code == 303
     changed = A_ANSWERS | {"risk_rating": "3"}

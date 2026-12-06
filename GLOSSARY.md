@@ -81,7 +81,8 @@ A time-limited link that lets a reviewer without a seat open one shortlist.
 _Avoid_: Share link, packet link, guest URL
 
 **Reviewer**:
-A person outside the recruiting team who assesses a shortlist, such as Carbon Bank's risk committee or a Silico client's hiring manager.
+A person outside the recruiting team who assesses a Shortlist or serves on an assigned interview
+panel, such as Carbon Bank’s risk committee or a Silico client’s hiring manager.
 _Avoid_: Guest, client, approver
 
 

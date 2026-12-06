@@ -61,7 +61,9 @@ def _create_tables() -> None:
       rubric_id text NOT NULL CHECK (rubric_id ~ '^rub_[a-z0-9][a-z0-9_]{0,63}$'),
       rubric_revision integer NOT NULL CHECK (rubric_revision > 0),
       criteria jsonb NOT NULL CHECK (
-        CASE WHEN jsonb_typeof(criteria) = 'array' THEN jsonb_array_length(criteria) = 2
+        CASE WHEN jsonb_typeof(criteria) = 'array' THEN
+          jsonb_array_length(criteria) = 2
+          AND criteria @> '[{"key":"evidence"},{"key":"risk"}]'::jsonb
         ELSE false END
       ),
       tier smallint NOT NULL CHECK (tier BETWEEN 1 AND 3),
