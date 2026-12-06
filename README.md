@@ -81,6 +81,13 @@ control. The database survives stops and restarts. `just db-reset replay-live` e
 named synthetic profile's container and data volume. Keep credentials files and signing keys
 local. See [the local database script](scripts/local_demo_db.py).
 
+For the Carbon Bank panel, run `just seed-stage07` after migration and open **Scorecards** in the
+course listener. Use separate browser profiles for `CB_REVIEWER_A`, `CB_REVIEWER_B` and
+`CB_DEBRIEF`. Each reviewer submits both criterion ratings and reasons. When both submit, open
+the panel results and record a debrief as `CB_DEBRIEF`. To rehearse the permissions check, also
+run `just seed-stage05-carbon` and open that publication's Guest Review Link in a separate
+profile. See [the Scorecards guide](docs/agents/scorecards.md) for test and replay details.
+
 ## Who reviews what
 
 `main` takes squash merges only, after three checks pass: `quality` (`just ci`), `squash-message` (the PR title and one-line commits that become the squash commit) and `owner-review`.

@@ -48,6 +48,10 @@ seed-stage05-replacement:
 seed-stage05-carbon:
     uv run --locked python scripts/local_demo_db.py seed-stage05 --carbon-control
 
+# install the completed Carbon Bank interview and its two fixed assignments
+seed-stage07:
+    uv run --locked python scripts/local_demo_db.py seed-stage07
+
 # serve the opt-in loopback demo; sign-in codes are written to the local key directory
 demo:
     #!/usr/bin/env bash

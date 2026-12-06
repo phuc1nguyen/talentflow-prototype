@@ -1,0 +1,64 @@
+{% extends "reviewer.html" if reviewer else "recruiter.html" %}
+{% from "_responses.html" import responses %}
+{% block title %}{{ review.candidate_label }} · Scorecards{% endblock %}
+{% block content %}
+<h1>{{ review.candidate_label }}</h1>
+<p>Interview completed <time datetime="{{ review.completed_at.isoformat() }}">{{ review.completed_at.strftime("%B %d, %Y at %H:%M %Z") }}</time></p>
+<p>Requisition {{ review.requisition_id.value }}</p>
+{% if reviewer %}
+<section>
+  <h2>Interview dossier</h2>
+  <p>{{ review.dossier }}</p>
+</section>
+{% endif %}
+<section>
+  <h2>Panel progress</h2>
+  <p>{{ review.submitted_count }} of {{ review.required_count }} scorecards submitted</p>
+  {% if review.revealed_at %}
+  <p><a href="/scorecards/{{ review.panel_id.value }}/results">View panel results</a></p>
+  {% else %}
+  <p>Panel results open after all assigned reviewers submit.</p>
+  {% endif %}
+</section>
+{% if own %}
+<section>
+  <h2>Your submitted scorecard</h2>
+  {{ responses(review, own) }}
+</section>
+{% elif csrf %}
+<section>
+  <h2>Interview rubric</h2>
+  <p>Rate both criteria and give a brief reason for each rating. Your answers are final once submitted.</p>
+  <form method="post" action="/scorecards/{{ review.panel_id.value }}/submit">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="rubric_revision" value="{{ review.rubric_revision }}">
+    {% for criterion in review.criteria %}
+    <fieldset>
+      <legend>{{ criterion.label }}</legend>
+      <ul id="{{ criterion.key }}-anchors">
+        <li>1 · {{ criterion.anchors[0] }}</li>
+        <li>3 · {{ criterion.anchors[1] }}</li>
+        <li>5 · {{ criterion.anchors[2] }}</li>
+      </ul>
+      <p>
+        <label for="{{ criterion.key }}-rating">Rating</label>
+        <select id="{{ criterion.key }}-rating" name="{{ criterion.key }}_rating"
+                aria-describedby="{{ criterion.key }}-anchors" required>
+          <option value="">Choose a rating</option>
+          {% for rating in range(1, 6) %}
+          <option value="{{ rating }}">{{ rating }}</option>
+          {% endfor %}
+        </select>
+      </p>
+      <p>
+        <label for="{{ criterion.key }}-reason">Reason</label><br>
+        <textarea id="{{ criterion.key }}-reason" name="{{ criterion.key }}_reason"
+                  rows="3" cols="38" maxlength="{{ max_reason_length }}" required></textarea>
+      </p>
+    </fieldset>
+    {% endfor %}
+    <p><button type="submit">Submit scorecard</button></p>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

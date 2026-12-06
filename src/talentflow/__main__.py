@@ -16,10 +16,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from talentflow.adapters.http.app import create_app
 from talentflow.adapters.http.auth import RefuseAllTokens
 from talentflow.adapters.http.course_security import CourseBrowser
+from talentflow.adapters.http.scorecards import configure_scorecards
 from talentflow.adapters.http.sharing import configure_sharing
 from talentflow.adapters.identity.course import CourseSessions
 from talentflow.adapters.identity.tokens import JwtTokenVerifier, KeySet, SigningKey
 from talentflow.adapters.postgres import Database
+from talentflow.adapters.postgres.scorecards import PostgresScorecards
 from talentflow.adapters.postgres.sharing import SharingStore
 from talentflow.adapters.postgres.shortlists import PostgresApprovedShortlists
 from talentflow.config import Settings
@@ -85,6 +87,7 @@ def build_app(settings: Settings, *, local_keys: Path = LOCAL_KEYS) -> FastAPI:
     app = create_app(
       tokens=tokens, course=CourseBrowser(f"http://{authority}", sessions), lifespan=lifespan
     )
+    configure_scorecards(app, PostgresScorecards(database))
     configure_sharing(
       app,
       shortlists=PostgresApprovedShortlists(database),

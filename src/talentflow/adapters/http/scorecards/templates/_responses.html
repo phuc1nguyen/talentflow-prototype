@@ -1,0 +1,9 @@
+{% macro responses(review, submission) %}
+<dl>
+  {% for criterion in review.criteria %}
+  {% set answer = submission.responses | attr(criterion.key) %}
+  <dt>{{ criterion.label }}</dt>
+  <dd><strong>{{ answer.rating }} / 5</strong> · {{ answer.reason }}</dd>
+  {% endfor %}
+</dl>
+{% endmacro %}

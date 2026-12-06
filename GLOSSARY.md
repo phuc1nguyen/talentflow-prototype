@@ -83,3 +83,22 @@ _Avoid_: Share link, packet link, guest URL
 **Reviewer**:
 A person outside the recruiting team who assesses a shortlist, such as Carbon Bank's risk committee or a Silico client's hiring manager.
 _Avoid_: Guest, client, approver
+
+
+## Scorecards
+
+**Panel**:
+The fixed assignments for reviewers to assess one Candidate after a completed interview.
+
+**Rubric**:
+A versioned set of criteria with anchored ratings and a required reason for each criterion.
+
+**Scorecard**:
+One Reviewer's immutable submitted responses for their assignment and rubric revision.
+
+**Reveal**:
+The persisted transition that makes the Panel's submitted Scorecards visible to authorized actors
+once every fixed assignment has a submission.
+
+**Debrief**:
+The authorized Recruiter's saved decision and reason after the Panel's Scorecards are revealed.

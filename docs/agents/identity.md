@@ -91,7 +91,6 @@ browser cookie. A copy of the old cookie remains usable until its original expir
 recruiter bearer and guest invitation authorities retain their existing interfaces.
 
 `CourseRecruiterAuth` provides the verified actor and recruiter scope.
-`CourseReviewerAuth` provides the reviewer actor scope for later assignment checks. The
-dedicated Carbon Bank debrief actor will still need an explicit panel assignment when scorecards
-land. See [the HTTP auth dependencies](../../src/talentflow/adapters/http/auth.py) and
+`CourseReviewerAuth` provides the reviewer actor scope for exact assignment checks. The
+Scorecards adapter uses the verified Recruiter actor and the Panel's configured debrief authority. See [the HTTP auth dependencies](../../src/talentflow/adapters/http/auth.py) and
 [the tenancy guide](tenancy.md).

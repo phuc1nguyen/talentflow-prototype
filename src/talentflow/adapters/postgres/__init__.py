@@ -13,7 +13,13 @@ from contextlib import contextmanager
 import sqlalchemy
 from sqlalchemy import Connection
 
-from talentflow.core.tenancy import RecruiterScope, ReviewerActorScope, Scope, ShortlistScope
+from talentflow.core.tenancy import (
+  ActorId,
+  RecruiterScope,
+  ReviewerActorScope,
+  Scope,
+  ShortlistScope,
+)
 
 DRIVER = "postgresql+psycopg"
 SCHEMES = ("postgres", "postgresql")
@@ -27,6 +33,7 @@ SET_CONTEXT = sqlalchemy.text(
   " set_config('app.clearance', :clearance, true),"
   " set_config('app.shortlist_id', :shortlist_id, true),"
   " set_config('app.actor_id', :actor_id, true),"
+  " set_config('app.debrief_actor_id', :debrief_actor_id, true),"
   " set_config('app.redeeming_grant_id', :redeeming_grant_id, true)"
 )
 LOGIN_PERMISSIONS = sqlalchemy.text(
@@ -44,7 +51,8 @@ LOGIN_PERMISSIONS = sqlalchemy.text(
     )
     AND NOT EXISTS (
       SELECT FROM pg_roles AS role
-      WHERE (role.rolsuper OR role.rolbypassrls OR role.rolcreaterole OR role.rolcreatedb)
+      WHERE (role.rolsuper OR role.rolbypassrls OR role.rolcreaterole OR role.rolcreatedb
+             OR role.rolname = 'talentflow_scorecard_reveal')
         AND pg_has_role(role.oid, 'MEMBER')
     ) AS is_app_login
   FROM pg_roles CROSS JOIN pg_database
@@ -60,19 +68,22 @@ def sqlalchemy_url(database_url: str) -> str:
   return f"{DRIVER}://{rest}"
 
 
-def context_settings(scope: Scope) -> Mapping[str, str]:
+def context_settings(scope: Scope, *, debrief_actor: ActorId | None = None) -> Mapping[str, str]:
   settings = {
     "tenant_id": scope.tenant.value,
     "pod_ids": "",
     "clearance": "",
     "shortlist_id": "",
     "actor_id": "",
+    "debrief_actor_id": "",
     "redeeming_grant_id": "",
   }
   match scope:
     case RecruiterScope(pods=pods, clearance=clearance):
       settings["pod_ids"] = ",".join(sorted(pod.value for pod in pods))
       settings["clearance"] = str(clearance.value)
+      if debrief_actor is not None:
+        settings["debrief_actor_id"] = debrief_actor.value
     case ShortlistScope(shortlist=shortlist, redeeming_grant=grant):
       settings["shortlist_id"] = shortlist.value
       if grant is not None:
@@ -91,6 +102,7 @@ class Database:
     self._engine = sqlalchemy.create_engine(
       sqlalchemy_url(database_url),
       pool_pre_ping=True,
+      isolation_level="READ COMMITTED",
       hide_parameters=True,
       connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS},
     )
@@ -109,14 +121,17 @@ class Database:
       raise
 
   @contextmanager
-  def transaction(self, scope: Scope) -> Generator[Connection]:
+  def transaction(
+    self, scope: Scope, *, debrief_actor: ActorId | None = None
+  ) -> Generator[Connection]:
     """One transaction with `scope`'s context set; commits on exit, rolls back on error.
 
     SQLAlchemy refuses any statement after an explicit `commit()` inside the block, so no
-    statement can run once the context is gone.
+    statement can run once the context is gone. The panel debrief adapter supplies the verified
+    Recruiter actor separately; all other scopes clear this setting.
     """
     with self._engine.begin() as connection:
-      connection.execute(SET_CONTEXT, dict(context_settings(scope)))
+      connection.execute(SET_CONTEXT, dict(context_settings(scope, debrief_actor=debrief_actor)))
       yield connection
 
   def dispose(self) -> None:
