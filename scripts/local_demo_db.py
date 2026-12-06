@@ -21,6 +21,7 @@ import psycopg
 from alembic import command
 from alembic.config import Config
 from psycopg import sql
+from psycopg.types.json import Jsonb
 from sqlalchemy.exc import SQLAlchemyError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -230,8 +231,23 @@ def migrate() -> None:
   Database(app_url).dispose()
 
 
-def seed_demo() -> str:
-  owner_url, app_url, _ = _selected()
+_SCREENING_REQUISITIONS = (
+  ("ten_silico", "req_2c7hn5q8", "pod_7p2m", "Silico case systems specialist"),
+  ("ten_silico", "req_9k2mz7r6", "pod_8v6n", "Silico operations analyst"),
+  ("ten_silico", "req_3p7mx6d9", "pod_7p2m", "Silico data quality specialist"),
+  ("ten_carbon_bank", "req_4d7yr5v2", None, "Carbon Bank reconciliation analyst"),
+)
+_SCREENING_POLICY_VERSION = "bp02-criteria-v1"
+_SCREENING_CRITERIA = (
+  {"key": "sql", "points": 25, "span": "SQL joins for case reconciliation"},
+  {"key": "queue", "points": 35, "span": "Hàng đợi bất đồng bộ / async job queue"},
+  {"key": "audit", "points": 25, "span": "Đối soát nhật ký / audit trail reconciliation"},
+  {"key": "continuity", "points": 15, "span": "Disaster-recovery rehearsal"},
+)
+
+
+def install_demo_fixtures(owner_url: str) -> None:
+  """Seed synthetic prerequisite rows under a migrated schema owner."""
   with psycopg.connect(owner_url) as connection:
     # The schema owner installs the synthetic parent rows. The table lock keeps this
     # transaction's temporary owner exemption invisible to concurrent connections.
@@ -248,6 +264,30 @@ def seed_demo() -> str:
     if parent_count != (2,):
       raise ValueError("The synthetic Client Pod IDs conflict with the existing data")
     connection.execute("ALTER TABLE client_pods FORCE ROW LEVEL SECURITY")
+    connection.execute("ALTER TABLE intake_requisitions NO FORCE ROW LEVEL SECURITY")
+    for tenant, ref, pod, title in _SCREENING_REQUISITIONS:
+      connection.execute(
+        """
+        INSERT INTO intake_requisitions (tenant_id, id, pod_id, title, policy_version, criteria)
+        VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (tenant_id, id) DO NOTHING
+        """,
+        (tenant, ref, pod, title, _SCREENING_POLICY_VERSION, Jsonb(_SCREENING_CRITERIA)),
+      )
+      persisted = connection.execute(
+        """
+        SELECT pod_id, title, policy_version, criteria
+        FROM intake_requisitions WHERE tenant_id = %s AND id = %s
+        """,
+        (tenant, ref),
+      ).fetchone()
+      if persisted != (pod, title, _SCREENING_POLICY_VERSION, list(_SCREENING_CRITERIA)):
+        raise ValueError("A synthetic Screening Requisition conflicts with the existing data")
+    connection.execute("ALTER TABLE intake_requisitions FORCE ROW LEVEL SECURITY")
+
+
+def seed_demo() -> str:
+  owner_url, app_url, _ = _selected()
+  install_demo_fixtures(owner_url)
   return app_url
 
 

@@ -34,6 +34,10 @@ _Avoid_: User, agent, hiring manager
 A request to fill one role, carrying the job description text.
 _Avoid_: JD, job, opening, req
 
+**Screening Job**:
+A scoped, durable request to evaluate one consented CV under a fixed Requisition policy.
+Its states are queued, running, completed, and manual triage.
+
 **Candidate**:
 A person who may be matched to requisitions, held once per tenant.
 _Avoid_: Applicant, profile, resume

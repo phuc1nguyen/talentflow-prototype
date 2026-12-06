@@ -58,6 +58,10 @@ demo:
     export GUEST_SIGNING_KEY_PATH="${GUEST_SIGNING_KEY_PATH:-.keys/guest.pem}"
     exec uv run --locked talentflow
 
+# poll one or more explicit synthetic Stage 04 worker scopes with the app login
+worker *args:
+    uv run --locked talentflow --worker {{args}}
+
 # print the OpenAPI contract
 openapi:
     @uv run talentflow --dump-openapi

@@ -1,0 +1,19 @@
+# Intake
+
+Intake owns the Requisition, the CV bytes and filename, and the consented upload. The local
+course app accepts one PDF in a multipart request from a signed recruiter session. The form
+uses the shared origin and nonce guard. Consent is an explicit timestamp with an offset.
+Structured names are normalized and have accent-free variants for redaction. Intake keeps
+the original file bytes upstream and only queues after validating the request.
+
+One scoped database transaction selects the Requisition, reserves an operation receipt, records
+the CV and freezes the Requisition policy, then enqueues through the screening adapter on the same
+connection. The operation key is unique to a Tenant and verified actor. Its fingerprint covers
+the Requisition, policy version, file bytes, filename, normalized name, tier and consent instant.
+An exact retry returns the existing job. An authorized change returns a conflict, and a retry
+whose prior receipt is outside current scope fails closed. The database enforces Tenant, Client
+Pod and Clearance on each persisted row. Each distinct operation has its own CV row.
+
+The intake adapter implements screening's consented input read port. It loads the input and the
+frozen policy under the requester scope and leaves the original filename in intake.
+See [[screening]] and [[../coursework/week3/evaluation-mock]].

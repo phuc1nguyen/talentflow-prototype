@@ -13,13 +13,17 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from fastapi import FastAPI
 from sqlalchemy.exc import SQLAlchemyError
 
+from talentflow.adapters.cli.screening.worker import run_worker, worker_options
 from talentflow.adapters.http.app import create_app
 from talentflow.adapters.http.auth import RefuseAllTokens
 from talentflow.adapters.http.course_security import CourseBrowser
+from talentflow.adapters.http.intake import configure_intake
 from talentflow.adapters.http.sharing import configure_sharing
 from talentflow.adapters.identity.course import CourseSessions
 from talentflow.adapters.identity.tokens import JwtTokenVerifier, KeySet, SigningKey
 from talentflow.adapters.postgres import Database
+from talentflow.adapters.postgres.intake.store import IntakeStore
+from talentflow.adapters.postgres.screening import PostgresJobQueue
 from talentflow.adapters.postgres.sharing import SharingStore
 from talentflow.adapters.postgres.shortlists import PostgresApprovedShortlists
 from talentflow.config import Settings
@@ -85,6 +89,8 @@ def build_app(settings: Settings, *, local_keys: Path = LOCAL_KEYS) -> FastAPI:
     app = create_app(
       tokens=tokens, course=CourseBrowser(f"http://{authority}", sessions), lifespan=lifespan
     )
+    queue = PostgresJobQueue(database)
+    configure_intake(app, store=IntakeStore(database, queue), queue=queue)
     configure_sharing(
       app,
       shortlists=PostgresApprovedShortlists(database),
@@ -104,12 +110,29 @@ def main() -> None:
 
   try:
     settings = Settings()
+    if sys.argv[1:2] == ["--worker"]:
+      sys.exit(_run_screening_worker(settings, sys.argv[2:]))
     if settings.local_demo_mode:
       run_course_listener(settings)
     else:
       uvicorn.run(build_app(settings), host=settings.host, port=settings.port)
   except ValueError as error:
     sys.exit(str(error))
+
+
+def _run_screening_worker(settings: Settings, argv: list[str]) -> int:
+  options = worker_options(argv)
+  if settings.database_url is None:
+    raise ValueError("The worker requires DATABASE_URL for the migrated application login")
+  try:
+    database = Database(settings.database_url.get_secret_value())
+  except ValueError, SQLAlchemyError:
+    raise ValueError("The worker requires the migrated application login") from None
+  queue = PostgresJobQueue(database)
+  try:
+    return run_worker(queue, IntakeStore(database, queue), options)
+  finally:
+    database.dispose()
 
 
 def run_course_listener(settings: Settings) -> None:

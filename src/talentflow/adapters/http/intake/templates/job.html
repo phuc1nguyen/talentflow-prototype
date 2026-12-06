@@ -1,0 +1,10 @@
+{% extends "recruiter.html" %}
+{% block title %}CV job status{% endblock %}
+{% block content %}
+<h1>CV job status</h1>
+<p>{{ job.status.value | capitalize }}</p>
+{% if job.triage_reason %}
+<p>{{ job.triage_reason.value | replace("_", " ") | capitalize }}. Review the CV manually.</p>
+{% endif %}
+<p><a href="/intake/">Back to intake</a></p>
+{% endblock %}

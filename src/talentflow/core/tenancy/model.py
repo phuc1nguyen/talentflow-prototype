@@ -56,6 +56,10 @@ class GuestReviewLinkId(TypedId):
   kind = RefKind.guest_review_link
 
 
+class JobId(TypedId):
+  kind = RefKind.job
+
+
 class RequisitionId(TypedId):
   kind = RefKind.requisition
 
