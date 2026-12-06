@@ -12,12 +12,15 @@ from pydantic import ValidationError
 from support import TokenKeys
 
 from talentflow.adapters.identity.tokens import (
+  GuestContinuation,
   JwtTokenVerifier,
   KeySet,
   SigningKey,
   sign_claims,
   sign_guest,
+  sign_guest_session,
   sign_recruiter,
+  verify_guest_session,
 )
 from talentflow.core.identity import GuestReviewLinkId, Rejection, Reviewer
 from talentflow.core.tenancy import (
@@ -36,6 +39,7 @@ SCOPE = RecruiterScope(
 )
 SHORTLIST = ShortlistScope(tenant=TenantId("ten_silico"), shortlist=ShortlistId("shl_demo"))
 LINK = GuestReviewLinkId("grl_demo")
+CONTINUATION = GuestContinuation(SHORTLIST, "s" * 43)
 HOUR = 3600
 
 
@@ -62,6 +66,20 @@ def guest_claims(**override: object) -> dict[str, object]:
     "jti": "grl_demo",
     "tenant_id": "ten_silico",
     "shortlist_id": "shl_demo",
+  } | override
+
+
+def continuation_claims(**override: object) -> dict[str, object]:
+  now = int(time.time())
+  return {
+    "iss": "talentflow",
+    "aud": "talentflow-guest-session",
+    "iat": now - 5,
+    "exp": now + 60,
+    "purpose": "guest_continuation",
+    "tenant_id": "ten_silico",
+    "shortlist_id": "shl_demo",
+    "sid": CONTINUATION.handle,
   } | override
 
 
@@ -94,6 +112,127 @@ def test_a_guest_token_yields_its_reviewer(
   assert isinstance(reviewer, Reviewer)
   assert (reviewer.link, reviewer.scope) == (LINK, SHORTLIST)
   assert abs(reviewer.expires_at - (datetime.now(UTC) + timedelta(hours=24))) < timedelta(seconds=5)
+
+
+def test_a_guest_invitation_uses_supplied_issuance_time(
+  verifier: JwtTokenVerifier, token_keys: TokenKeys
+) -> None:
+  issued_at = datetime.now(UTC).replace(microsecond=250_000) - timedelta(hours=1)
+  token = sign_guest(
+    token_keys.guest, LINK, SHORTLIST, lifetime=timedelta(hours=24), issued_at=issued_at
+  )
+  reviewer = verifier.reviewer(token)
+
+  assert isinstance(reviewer, Reviewer)
+  assert reviewer.expires_at == issued_at.replace(microsecond=0) + timedelta(hours=24)
+
+
+def test_a_guest_continuation_yields_its_scope_and_handle(token_keys: TokenKeys) -> None:
+  now = datetime.now(UTC)
+  token = sign_guest_session(
+    token_keys.guest, CONTINUATION, issued_at=now, expires_at=now + timedelta(minutes=15)
+  )
+
+  result = verify_guest_session(token_keys.guest, token)
+  assert result == CONTINUATION
+
+
+def test_a_guest_continuation_expires_without_invitation_leeway(token_keys: TokenKeys) -> None:
+  now = datetime.now(UTC)
+  token = sign_guest_session(
+    token_keys.guest,
+    CONTINUATION,
+    issued_at=now - timedelta(minutes=1),
+    expires_at=now - timedelta(seconds=1),
+  )
+
+  result = verify_guest_session(token_keys.guest, token)
+  assert result is Rejection.expired
+
+
+def test_invitation_and_continuation_audiences_are_distinct(
+  verifier: JwtTokenVerifier, token_keys: TokenKeys
+) -> None:
+  invitation = sign_guest(token_keys.guest, LINK, SHORTLIST)
+  continuation = sign_claims(token_keys.guest, continuation_claims())
+  # Each real token is missing claims required by the other verifier.
+  invitation_as_session = verify_guest_session(token_keys.guest, invitation)
+  session_as_invitation = verifier.reviewer(continuation)
+  assert isinstance(invitation_as_session, Rejection)
+  assert isinstance(session_as_invitation, Rejection)
+
+  guest_with_continuation_audience = sign_claims(
+    token_keys.guest, guest_claims(aud="talentflow-guest-session")
+  )
+  continuation_with_guest_audience = sign_claims(
+    token_keys.guest, continuation_claims(aud="talentflow-guest")
+  )
+  invite_result = verifier.reviewer(guest_with_continuation_audience)
+  continuation_result = verify_guest_session(token_keys.guest, continuation_with_guest_audience)
+
+  assert invite_result is Rejection.wrong_audience
+  assert continuation_result is Rejection.wrong_audience
+
+
+def test_a_guest_continuation_requires_the_local_guest_key(token_keys: TokenKeys) -> None:
+  token = sign_claims(token_keys.recruiter, continuation_claims())
+
+  result = verify_guest_session(token_keys.guest, token)
+  assert result is Rejection.unknown_key
+
+
+@pytest.mark.parametrize(
+  "override",
+  [
+    pytest.param({"purpose": "invitation"}, id="purpose"),
+    pytest.param({"sid": "too-short"}, id="short-handle"),
+    pytest.param({"sid": "s" * 42 + "+"}, id="handle-alphabet"),
+    pytest.param({"iss": "elsewhere"}, id="issuer"),
+    pytest.param({"tenant_id": "pod_alpha"}, id="tenant"),
+    pytest.param({"shortlist_id": "cand_one"}, id="publication"),
+    pytest.param({"clearance": 3}, id="extra-claim"),
+  ],
+)
+def test_guest_continuation_claims_of_the_wrong_shape_are_refused(
+  token_keys: TokenKeys, override: dict[str, object]
+) -> None:
+  token = sign_claims(token_keys.guest, continuation_claims(**override))
+
+  result = verify_guest_session(token_keys.guest, token)
+  assert result is Rejection.bad_claims
+
+
+@pytest.mark.parametrize(
+  "missing", ["iss", "aud", "iat", "exp", "purpose", "tenant_id", "shortlist_id", "sid"]
+)
+def test_a_guest_continuation_missing_a_required_claim_is_refused(
+  token_keys: TokenKeys, missing: str
+) -> None:
+  claims = continuation_claims()
+  del claims[missing]
+  token = sign_claims(token_keys.guest, claims)
+
+  result = verify_guest_session(token_keys.guest, token)
+  assert result is Rejection.bad_claims
+
+
+@pytest.mark.parametrize(
+  ("issued_offset", "expires_offset", "rejection"),
+  [
+    pytest.param(0, 15 * 60 + 1, Rejection.bad_claims, id="over-cap"),
+    pytest.param(60, 60, Rejection.bad_claims, id="zero-duration-future"),
+    pytest.param(-1, -2, Rejection.expired, id="negative-duration-past"),
+  ],
+)
+def test_a_guest_continuation_requires_a_valid_short_interval(
+  token_keys: TokenKeys, issued_offset: int, expires_offset: int, rejection: Rejection
+) -> None:
+  now = int(time.time())
+  claims = continuation_claims(iat=now + issued_offset, exp=now + expires_offset)
+  token = sign_claims(token_keys.guest, claims)
+
+  result = verify_guest_session(token_keys.guest, token)
+  assert result is rejection
 
 
 def test_a_guest_token_is_refused_as_a_recruiter_token(

@@ -9,10 +9,10 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 from support import Postgres
 
-from talentflow.adapters.identity.course import DEMO_ACTORS
+from talentflow.adapters.identity.course import DEMO_ACTORS, OTHER_POD
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.sharing import BoundSharingStore, SharingStore
-from talentflow.adapters.postgres.shortlists import BoundApprovedShortlists
+from talentflow.adapters.postgres.shortlists import BoundApprovedShortlists, ProjectionWriter
 from talentflow.adapters.postgres.shortlists.seed import (
   CARBON_SCOPE,
   REFERENCE_SCOPE,
@@ -20,7 +20,9 @@ from talentflow.adapters.postgres.shortlists.seed import (
   seed_carbon_control,
   seed_stage05,
 )
+from talentflow.core.identity import Reviewer
 from talentflow.core.sharing.projection import ApprovedShortlist
+from talentflow.core.sharing.workflow import RedeemFailure
 from talentflow.core.tenancy import (
   ActorId,
   ConfidentialityTier,
@@ -53,6 +55,15 @@ OPERATIONS = text(
 SHARING_COUNTS = text("""
   SELECT (SELECT count(*) FROM sharing_publications),
     (SELECT count(*) FROM sharing_grants), (SELECT count(*) FROM sharing_operations)
+""")
+MARK_REPLACED = text("""
+  UPDATE sharing_publications SET replaced_at = :replaced_at
+  WHERE tenant_id = :tenant AND id = :publication
+  RETURNING replaced_at
+""")
+REPLACEMENT_MARKER = text("""
+  SELECT replaced_at FROM sharing_publications
+  WHERE tenant_id = :tenant AND id = :publication
 """)
 
 
@@ -415,6 +426,117 @@ def test_storage_rejects_publication_from_a_withdrawn_revision(
     assert tuple(connection.execute(SHARING_COUNTS).one()) == (0, 0, 0)
 
 
+@pytest.mark.parametrize(
+  "scope",
+  [
+    replace(REFERENCE_SCOPE, pods=frozenset({OTHER_POD})),
+    replace(REFERENCE_SCOPE, pods=frozenset()),
+  ],
+  ids=["wrong_pod", "no_pod"],
+)
+def test_replacement_marker_requires_the_publications_pod(
+  scope: RecruiterScope, silico_published: None, database: Database
+) -> None:
+  target = {"tenant": REFERENCE_SCOPE.tenant.value, "publication": SILICO_PUBLICATION.value}
+  with database.transaction(scope) as connection:
+    assert (
+      connection.execute(
+        MARK_REPLACED, {**target, "replaced_at": transaction_time(connection)}
+      ).all()
+      == []
+    )
+  with database.transaction(REFERENCE_SCOPE) as connection:
+    assert connection.execute(REPLACEMENT_MARKER, target).scalar_one() is None
+
+
+@pytest.mark.parametrize(
+  "scope",
+  [replace(CARBON_SCOPE, clearance=ConfidentialityTier.standard), GUEST],
+  ids=["lower_clearance", "publication_guest"],
+)
+def test_replacement_marker_requires_recruiter_clearance(
+  scope: RecruiterScope | ShortlistScope, published: datetime, database: Database
+) -> None:
+  target = {"tenant": CARBON_SCOPE.tenant.value, "publication": PUBLICATION.value}
+  with database.transaction(scope) as connection:
+    visible = connection.execute(REPLACEMENT_MARKER, target).all()
+    assert visible == ([(None,)] if isinstance(scope, ShortlistScope) else [])
+    assert (
+      connection.execute(
+        MARK_REPLACED, {**target, "replaced_at": transaction_time(connection)}
+      ).all()
+      == []
+    )
+  with database.transaction(CARBON_SCOPE) as connection:
+    assert connection.execute(REPLACEMENT_MARKER, target).scalar_one() is None
+
+
+def test_scoped_recruiter_can_mark_a_publication_replaced_once(
+  published: datetime, database: Database
+) -> None:
+  target = {"tenant": CARBON_SCOPE.tenant.value, "publication": PUBLICATION.value}
+  with database.transaction(CARBON_SCOPE) as connection:
+    replaced_at = transaction_time(connection)
+    assert (
+      connection.execute(MARK_REPLACED, {**target, "replaced_at": replaced_at}).scalar_one()
+      == replaced_at
+    )
+  with database.transaction(CARBON_SCOPE) as connection:
+    assert (
+      connection.execute(
+        MARK_REPLACED, {**target, "replaced_at": replaced_at + timedelta(minutes=1)}
+      ).all()
+      == []
+    )
+  with database.transaction(CARBON_SCOPE) as connection:
+    assert connection.execute(REPLACEMENT_MARKER, target).scalar_one() == replaced_at
+
+
+@pytest.mark.parametrize("lifecycle", ["replaced", "withdrawn"])
+def test_grant_issuance_requires_an_active_publication_and_projection(
+  lifecycle: str, published: datetime, database: Database
+) -> None:
+  tenant = CARBON_SCOPE.tenant
+  new_grant = GuestReviewLinkId("grl_inactive_publication")
+  with database.transaction(CARBON_SCOPE) as connection:
+    store = BoundSharingStore(connection)
+    original = store.get_grant(tenant, PUBLICATION, GRANT)
+    assert original is not None and original.revoked_at is None
+    store.revoke_grants(tenant, PUBLICATION, GRANT)
+    if lifecycle == "replaced":
+      store.mark_replaced(tenant, PUBLICATION)
+    else:
+      assert ProjectionWriter(connection).withdraw(
+        SOURCE, 1, withdrawn_at=transaction_time(connection)
+      )
+
+  with database.transaction(CARBON_SCOPE) as connection:
+    store = BoundSharingStore(connection)
+    # The original grant stays visible but revoked, so uniqueness cannot cause this denial.
+    retired = store.get_grant(tenant, PUBLICATION, GRANT)
+    assert retired is not None and retired.revoked_at is not None
+    [publication] = store.list_publications(tenant)
+    assert publication.replaced is (lifecycle == "replaced")
+    approved = BoundApprovedShortlists(connection).get(SOURCE, 1)
+    assert (approved is not None) is (lifecycle == "replaced")
+
+  with (
+    pytest.raises(ProgrammingError, match=r"row-level security.*sharing_grants"),
+    database.transaction(CARBON_SCOPE) as connection,
+  ):
+    issued_at = transaction_time(connection)
+    BoundSharingStore(connection).add_grant(
+      tenant, PUBLICATION, new_grant, issued_at=issued_at, expires_at=issued_at + timedelta(days=1)
+    )
+
+  with database.transaction(CARBON_SCOPE) as connection:
+    store = BoundSharingStore(connection)
+    assert store.list_publications(tenant) == (publication,)
+    assert store.get_grant(tenant, PUBLICATION, GRANT) == retired
+    assert store.get_grant(tenant, PUBLICATION, new_grant) is None
+    assert tuple(connection.execute(SHARING_COUNTS).one()) == (1, 1, 0)
+
+
 def test_exact_guest_cannot_redeem_a_past_expired_grant(
   carbon_publication: None, database: Database
 ) -> None:
@@ -432,6 +554,30 @@ def test_exact_guest_cannot_redeem_a_past_expired_grant(
       text("SELECT expires_at < CURRENT_TIMESTAMP FROM sharing_grants")
     ).scalar_one()
     assert connection.execute(REDEEM).scalar_one_or_none() is None
+    grant = BoundSharingStore(connection).get_grant(GUEST.tenant, PUBLICATION, GRANT)
+    assert grant is not None and grant.redeemed_at is None
+
+
+def test_a_grant_with_less_than_one_second_left_stays_unspent(
+  carbon_publication: None, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+  with database.transaction(CARBON_SCOPE) as connection:
+    issued_at = transaction_time(connection)
+    expires_at = issued_at.replace(microsecond=0) + timedelta(minutes=1)
+    BoundSharingStore(connection).add_grant(
+      GUEST.tenant, PUBLICATION, GRANT, issued_at=issued_at, expires_at=expires_at
+    )
+
+  # Set the sampled clock just across the rounding case without a wall-clock sleep.
+  def sampled_time(_store: BoundSharingStore) -> datetime:
+    return expires_at - timedelta(milliseconds=500)
+
+  monkeypatch.setattr(BoundSharingStore, "now", sampled_time)
+
+  result = SharingStore(database).redeem(Reviewer(GRANT, GUEST, expires_at), "s" * 43)
+
+  assert result is RedeemFailure.expired
+  with database.transaction(CARBON_SCOPE) as connection:
     grant = BoundSharingStore(connection).get_grant(GUEST.tenant, PUBLICATION, GRANT)
     assert grant is not None and grant.redeemed_at is None
 

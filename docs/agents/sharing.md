@@ -34,6 +34,8 @@ the scoped transaction consumes the verified grant and stores the hash of a fres
 handle atomically. The redirect goes to `/guest/sharing/view` and sets a signed HTTP-only
 cookie. The continuation read checks the exact session and active grant against the database
 clock in the same scoped query that reads the immutable packet.
+An invitation with less than one second left stays unspent so the exchange cannot set
+a continuation cookie that expires immediately.
 
 The course issuer sets invitation expiry 24 hours after the scoped transaction's Postgres
 `CURRENT_TIMESTAMP`. Signing uses those database timestamps. The general invitation maximum

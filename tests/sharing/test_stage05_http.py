@@ -33,6 +33,7 @@ from talentflow.adapters.identity.tokens import (
   JwtTokenVerifier,
   sign_claims,
   sign_guest,
+  sign_guest_session,
   verify_guest_session,
 )
 from talentflow.adapters.postgres import Database
@@ -438,6 +439,54 @@ def test_publish_requires_verified_role_pod_and_current_approval(
   assert guest.get(VIEW).status_code == 200
 
 
+@pytest.mark.parametrize("alias", ["CB_T2", "SI_RECRUITER_OTHER_POD"])
+def test_publication_management_rejects_foreign_scope_without_changes(
+  demo: Demo, database: Database, postgres: Postgres, token_keys: TokenKeys, alias: str
+) -> None:
+  app = demo.app()
+  authorized = demo.browser(app, alias="SI_RECRUITER")
+  invitation = _invitation(_mutate(authorized, "publish", _form(authorized)))
+  published = _reviewer(invitation, token_keys)
+  approve_fixture_replacement(database)
+  guest = demo.browser(app)
+  assert _exchange(guest, invitation).status_code == 303
+
+  other = demo.browser(app, alias=alias)
+  picker = other.get("/sharing/")
+  for action in ("reissue", "replace", "revoke", "withdraw"):
+    form = {
+      "csrf": _nonce(picker),
+      "operation_key": uuid4().hex,
+      "source": REFERENCE,
+      "revision": "2" if action == "replace" else "1",
+      "prior_publication": published.scope.shortlist.value,
+    }
+    if action == "revoke":
+      form["grant"] = published.link.value
+    response = _mutate(other, action, form)
+    assert response.status_code == 404, action
+    _assert_absent(contents=response.text, forbidden=(SAFE_LINE, 'name="invitation"'))
+
+  with postgres.bypassing_rls() as connection:
+    assert tuple(connection.execute(COUNTS).one()) == (1, 1, 1, 1)
+  with database.transaction(REFERENCE_SCOPE) as connection:
+    assert (
+      connection.execute(text("SELECT replaced_at FROM sharing_publications")).scalar_one() is None
+    )
+    assert connection.execute(text("SELECT revoked_at FROM sharing_grants")).scalar_one() is None
+    assert (
+      connection.execute(
+        text("""
+        SELECT withdrawn_at FROM approved_shortlist_revisions
+        WHERE source_shortlist_id = :source AND revision = 1
+      """),
+        {"source": REFERENCE},
+      ).scalar_one()
+      is None
+    )
+  assert guest.get(VIEW).status_code == 200
+
+
 def test_reissue_revoke_and_replace_stop_existing_guest_sessions(
   demo: Demo, database: Database, token_keys: TokenKeys
 ) -> None:
@@ -475,6 +524,8 @@ def test_reissue_revoke_and_replace_stop_existing_guest_sessions(
   )
   third_claims = _reviewer(replacement, token_keys)
   assert third_claims.scope.shortlist.value != published
+  retired = _form(recruiter) | {"prior_publication": published}
+  assert _mutate(recruiter, "reissue", retired).status_code == 404
   assert second_guest.get(VIEW).status_code == 404
   assert _exchange(demo.browser(app), second).status_code == 404
   third_guest = demo.browser(app)
@@ -504,7 +555,7 @@ def test_reissue_revoke_and_replace_stop_existing_guest_sessions(
 
 
 def test_withdrawal_disables_active_session_and_future_release(
-  demo: Demo, token_keys: TokenKeys
+  demo: Demo, postgres: Postgres, token_keys: TokenKeys
 ) -> None:
   app = demo.app()
   recruiter = demo.browser(app, alias="SI_RECRUITER")
@@ -521,6 +572,10 @@ def test_withdrawal_disables_active_session_and_future_release(
   assert _exchange(demo.browser(app), invitation).status_code == 404
   assert 'data-source-shortlist="ssl_9q4pn2s5"' not in recruiter.get("/sharing/").text
   assert _mutate(recruiter, "publish", _form(recruiter, source=WITHDRAWAL)).status_code == 404
+  withdrawn = _form(recruiter, source=WITHDRAWAL) | {"prior_publication": publication}
+  assert _mutate(recruiter, "reissue", withdrawn).status_code == 404
+  with postgres.bypassing_rls() as connection:
+    assert tuple(connection.execute(COUNTS).one()) == (1, 1, 2, 1)
 
 
 def test_higher_approval_can_replace_a_withdrawn_publication(
@@ -652,6 +707,39 @@ def test_confirmation_is_safe_and_only_exact_grant_can_be_redeemed(
   assert other.get(VIEW).status_code == 404
   assert _exchange(other, _guest_path(guest.cookies[COOKIE])).status_code == 404
   assert _exchange(other, invitation).status_code == 404
+
+
+def test_expired_signed_continuation_cannot_read_a_still_active_session(
+  demo: Demo, token_keys: TokenKeys
+) -> None:
+  app = demo.app()
+  recruiter = demo.browser(app, alias="SI_RECRUITER")
+  invitation = _invitation(_mutate(recruiter, "publish", _form(recruiter)))
+  guest = demo.browser(app)
+  assert _exchange(guest, invitation).status_code == 303
+  assert guest.get(VIEW).status_code == 200
+
+  session = verify_guest_session(token_keys.guest, guest.cookies[COOKIE])
+  if not isinstance(session, GuestContinuation):
+    pytest.fail("The active test session did not verify")
+  now = datetime.now(UTC)
+  expired = sign_guest_session(
+    token_keys.guest,
+    session,
+    issued_at=now - timedelta(minutes=5),
+    expires_at=now - timedelta(minutes=2),
+  )
+  expired_browser = demo.browser(app)
+  expired_browser.cookies.set(COOKIE, expired)
+  response = expired_browser.get(VIEW)
+  assert response.status_code == 410
+  _assert_guest_headers(response)
+  _assert_absent(
+    contents=response.text, forbidden=(expired, session.handle, "Candidate A", SAFE_LINE)
+  )
+
+  # The original credential still reads the same durable session and grant.
+  assert guest.get(VIEW).status_code == 200
 
 
 def test_concurrent_confirmation_spends_exactly_one_grant_and_creates_one_session(

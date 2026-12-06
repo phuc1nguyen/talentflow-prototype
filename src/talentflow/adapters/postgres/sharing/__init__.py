@@ -134,16 +134,16 @@ class SharingStore:
     with self._database.transaction(scope) as connection:
       store = BoundSharingStore(connection)
       now = store.now()
-      # Signed continuation times are whole seconds. Leave nearly expired grants unspent.
-      next_second = now.replace(microsecond=0) + timedelta(seconds=1)
-      grant_expires_at = store.consume_grant(scope, reviewer.link, usable_until=next_second)
+      # A continuation cookie needs at least one full second of remaining lifetime.
+      minimum_expiry = now + timedelta(seconds=1)
+      grant_expires_at = store.consume_grant(scope, reviewer.link, usable_until=minimum_expiry)
       if grant_expires_at is None:
         grant = store.get_grant(scope.tenant, scope.shortlist, reviewer.link)
         if (
           grant is not None
           and grant.revoked_at is None
           and grant.redeemed_at is None
-          and grant.expires_at < next_second
+          and grant.expires_at < minimum_expiry
         ):
           return RedeemFailure.expired
         return RedeemFailure.unavailable
