@@ -80,13 +80,17 @@ candidate internally before admission and preserve the original verdict.
 1. Complete BP01 and BP02 as private planning packets. Verify the exact document versions and
    record their admission in the evidence ledger. Include the sanitized decision record and
    coursework artifacts in BP10.
-2. Give each implementation packet its own local branch. Record the base and candidate Git SHAs
-   and the packet's check results in the evidence ledger.
+2. Give each implementation packet its own local branch and use isolated checkouts for parallel
+   work. Record the base and candidate Git SHAs and the packet's check results in the evidence ledger.
 3. Merge each admitted code packet into local `homework/week3-solo` before a dependent packet
    starts. Integrate parallel branches one at a time. Reconcile shared changes, run the affected
    checks on the resulting commit and record its SHA. Prefer a fast-forward to a verified
    candidate and keep a single Alembic migration head.
-4. Keep packet branches and review materials local through BP10. Commit the release contents,
+4. Notify the organizing chat when a packet is ready for independent review or finishes remediation
+   and verification. Include the exact candidate or receipt, review outcome, checks, open findings
+   and any recorded integration SHA. The organizing chat verifies admission and local integration,
+   then launches eligible dependent packets under the standing authorization in the private ledger.
+5. Keep packet branches and review materials local through BP10. Commit the release contents,
    audit the unpublished history and run full `just ci` and workflow replays on the frozen
    release commit. BP12 publishes that admitted commit and verifies the remote SHA and reader
    access.
