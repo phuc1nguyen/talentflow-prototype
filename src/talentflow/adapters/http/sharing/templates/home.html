@@ -2,5 +2,23 @@
 {% block title %}Sharing{% endblock %}
 {% block content %}
 <h1>Sharing</h1>
+{% if revisions is none %}
 <p>Shortlists and their Guest Review Links will appear here.</p>
+{% elif revisions %}
+<h2>Approved Shortlists</h2>
+{% for revision in revisions %}
+<details data-source-shortlist="{{ revision.source_shortlist_id.value }}">
+  <summary>{{ revision.requisition_id.value }} · {{ revision.source_shortlist_id.value }} · Revision {{ revision.revision }}</summary>
+  {% for candidate in revision.candidates %}
+  <h3>{{ candidate.label }}</h3>
+  {% for page in candidate.pages %}
+  <h4>Page {{ page.page_number }}</h4>
+  <pre>{{ page.text }}</pre>
+  {% endfor %}
+  {% endfor %}
+</details>
+{% endfor %}
+{% else %}
+<p>No approved Shortlists are available.</p>
+{% endif %}
 {% endblock %}

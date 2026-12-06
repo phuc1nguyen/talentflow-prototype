@@ -51,6 +51,36 @@ uv run talentflow   # serve the app on port 8090 (GET /health)
 
 `just` with no arguments lists every recipe.
 
+### Run the local coursework demo
+
+Use Docker Desktop with the repository's Python, `uv` and `just` toolchain.
+
+```sh
+just sync
+just db-up
+source .keys/demo.env
+just migrate
+just seed-stage05
+just demo
+```
+
+Open `http://127.0.0.1:8090/sign-in`. Use the `SI_RECRUITER` code from the ignored
+`.keys/course-credentials.json` file and open **Sharing**. The picker shows approved guest-redacted
+revisions for the signed-in Recruiter. `CB_T2` sees the separate Carbon Bank control. Each code
+works once, and the actor session lasts 15 minutes. Restart `just demo` to generate new codes.
+One listener per checkout holds the credentials file for that checkout. See
+[[docs/agents/identity]] and [[docs/agents/sharing]].
+
+Choose a separate name such as `just db-up replay-live` for an isolated database with its own
+volume and loopback port. Source `.keys/demo.env` again after selecting a profile, or source
+`.keys/demo-replay-live.env` to select it from another shell. `just seed-demo` prepares the base
+fixture Client Pods on a fresh profile and leaves the approved projection empty. Use
+`just seed-stage05` for the initial approved fixtures, `just seed-stage05-replacement` to approve
+the replacement fixture explicitly, or `just seed-stage05-carbon` for the standalone Carbon Bank
+control. The database survives stops and restarts. `just db-reset replay-live` erases only that
+named synthetic profile's container and data volume. Keep credentials files and signing keys
+local. See [[scripts/local_demo_db.py]].
+
 ## Who reviews what
 
 `main` takes squash merges only, after three checks pass: `quality` (`just ci`), `squash-message` (the PR title and one-line commits that become the squash commit) and `owner-review`.

@@ -34,6 +34,12 @@ class RefKind(StrEnum):
   shortlist = "shl"
   guest_review_link = "grl"
   job = "job"
+  actor = "act"
+  source_shortlist = "ssl"
+  panel = "pan"
+  rubric = "rub"
+  interview = "int"
+  scorecard = "scd"
 
 
 @dataclass(frozen=True)

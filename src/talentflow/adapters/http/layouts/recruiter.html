@@ -5,5 +5,14 @@
   <a href="{{ item.href }}"{% if request.url.path.startswith(item.href) %} aria-current="page"{% endif %}>{{ item.label }}</a>
   {% endfor %}
 </nav>
-<main>{% block content %}{% endblock %}</main>
+<main>
+  {% if course_status | default("") == "signed_in" %}
+  <p><a href="/sign-out">Sign out</a></p>
+  {% elif course_status | default("") == "anonymous" %}
+  <p><a href="/sign-in">Sign in</a> to view protected data.</p>
+  {% elif course_status | default("") == "unavailable" %}
+  <p>Sign in to view protected data.</p>
+  {% endif %}
+  {% block content %}{% endblock %}
+</main>
 {% endblock %}

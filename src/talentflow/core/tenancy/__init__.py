@@ -5,23 +5,35 @@ runs in. Row-level security in Postgres enforces the Scope; this package only na
 """
 
 from talentflow.core.tenancy.model import (
+  ActorId,
+  CandidateId,
   ClientPodId,
   ConfidentialityTier,
+  GuestReviewLinkId,
   RecruiterScope,
+  RequisitionId,
+  ReviewerActorScope,
   Scope,
   ShortlistId,
   ShortlistScope,
+  SourceShortlistId,
   TenantId,
   TypedId,
 )
 
 __all__ = [
+  "ActorId",
+  "CandidateId",
   "ClientPodId",
   "ConfidentialityTier",
+  "GuestReviewLinkId",
   "RecruiterScope",
+  "RequisitionId",
+  "ReviewerActorScope",
   "Scope",
   "ShortlistId",
   "ShortlistScope",
+  "SourceShortlistId",
   "TenantId",
   "TypedId",
 ]

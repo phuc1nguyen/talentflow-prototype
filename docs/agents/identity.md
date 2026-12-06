@@ -67,3 +67,21 @@ prints the JWKS for a kind. Keys live in `.keys/`, which is gitignored, and are 
 The `token_keys` fixture makes fresh Ed25519 keys per run, one per kind, and tests sign with the
 same adapter functions. `sign_claims` signs any claims, valid or not, to forge the tokens the
 verifier must refuse.
+
+## Local course actors
+
+`just demo` installs a separate localhost sign-in for the synthetic registry in
+[[src/talentflow/adapters/identity/course.py]]. The ignored `.keys/course-credentials.json` file
+holds one short bootstrap code per actor and is replaced at startup with mode `0600`. Each code
+is consumed once per running process. Use a separate browser profile for each session.
+
+A signed course cookie expires after 15 minutes. The app resolves its actor and tenant against
+the current registry, which supplies the Recruiter or Reviewer scope. Keep the recruiter PEM
+and corresponding JWKS fixed to preserve an unexpired cookie across a restart. Logout clears the
+browser cookie. A copy of the old cookie remains usable until its original expiry. The existing
+recruiter bearer and guest invitation authorities retain their existing interfaces.
+
+`CourseRecruiterAuth` provides the verified actor and recruiter scope.
+`CourseReviewerAuth` provides the reviewer actor scope for later assignment checks. The
+dedicated Carbon Bank debrief actor will still need an explicit panel assignment when scorecards
+land. See [[src/talentflow/adapters/http/auth.py]] and [[docs/agents/tenancy.md]].

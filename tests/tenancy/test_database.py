@@ -6,6 +6,7 @@ from sqlalchemy.exc import InvalidRequestError
 from support import CARBON_BANK, PASSWORD, Postgres, recruiter
 
 from talentflow.adapters.postgres import Database
+from talentflow.core.tenancy import ActorId, ReviewerActorScope, ShortlistId, ShortlistScope
 
 TENANTS = sqlalchemy.text("SELECT id FROM tenants")
 
@@ -39,6 +40,24 @@ def test_a_statement_after_commit_is_refused(database: Database) -> None:
     connection.commit()
     with pytest.raises(InvalidRequestError):
       connection.execute(TENANTS)
+
+
+def test_an_actor_scope_clears_other_fields_and_does_not_persist(database: Database) -> None:
+  context = sqlalchemy.text("""
+    SELECT app.actor_id(), app.shortlist_id(), app.clearance(), app.pod_ids()
+  """)
+  scope = ReviewerActorScope(CARBON_BANK, ActorId("act_reviewer"))
+  with database.transaction(scope) as connection:
+    assert tuple(connection.execute(context).one()) == ("act_reviewer", None, None, [])
+  with database.transaction(ShortlistScope(CARBON_BANK, ShortlistId("shl_packet"))) as connection:
+    assert tuple(connection.execute(context).one()) == (None, "shl_packet", None, [])
+  with database.transaction(recruiter(tenant=CARBON_BANK)) as connection:
+    assert tuple(connection.execute(context).one()) == (None, None, 3, [])
+
+
+def test_a_schema_owner_login_is_refused(postgres: Postgres) -> None:
+  with pytest.raises(ValueError, match="non-owner member"):
+    Database(postgres.owner_url)
 
 
 def test_a_superuser_login_is_refused(postgres: Postgres) -> None:

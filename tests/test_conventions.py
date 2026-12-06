@@ -29,6 +29,8 @@ CONTEXT_SQL = (
   "app.pod_ids",
   "app.clearance",
   "app.shortlist_id",
+  "app.actor_id",
+  "app.redeeming_grant_id",
 )
 
 
@@ -161,7 +163,7 @@ def test_every_core_and_lib_package_has_code_owners() -> None:
 
 
 def test_the_walk_finds_the_owned_modules() -> None:
-  assert {"intake", "screening", "sharing", "redaction"} <= owned_modules().keys()
+  assert {"intake", "screening", "sharing", "scorecards", "redaction"} <= owned_modules().keys()
 
 
 def test_every_owned_module_owns_its_adapter_and_test_folders() -> None:

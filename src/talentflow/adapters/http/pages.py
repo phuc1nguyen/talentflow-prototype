@@ -19,6 +19,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
+from talentflow.adapters.http.course_security import course_session
+
 HERE = Path(__file__).parent
 LAYOUTS = HERE / "layouts"
 STATIC = HERE / "static"
@@ -62,7 +64,12 @@ class RecruiterPages:
     )
 
   def render(self, request: Request, template: str, **context: Any) -> HTMLResponse:
-    return self.templates.TemplateResponse(request, template, context, headers=PAGE_HEADERS)
+    course_enabled = getattr(request.app.state, "course_browser", None) is not None
+    context["course_status"] = (
+      "signed_in" if course_session(request) else "anonymous" if course_enabled else "unavailable"
+    )
+    headers = PAGE_HEADERS | ({"Cache-Control": "no-store"} if course_enabled else {})
+    return self.templates.TemplateResponse(request, template, context, headers=headers)
 
 
 class GuestPages:

@@ -21,6 +21,10 @@ SCOPE = RecruiterScope(
 def no_token_keys(monkeypatch: pytest.MonkeyPatch) -> None:
   monkeypatch.delenv("RECRUITER_TOKEN_KEYS", raising=False)
   monkeypatch.delenv("GUEST_TOKEN_KEYS", raising=False)
+  monkeypatch.delenv("HOST", raising=False)
+  monkeypatch.delenv("DATABASE_URL", raising=False)
+  monkeypatch.delenv("GUEST_SIGNING_KEY_PATH", raising=False)
+  monkeypatch.delenv("LOCAL_DEMO_MODE", raising=False)
 
 
 def test_without_token_keys_every_token_is_refused(token_keys: TokenKeys) -> None:
@@ -47,3 +51,22 @@ def test_one_key_set_without_the_other_stops_startup(
 
   with pytest.raises(ValidationError, match="together, or neither"):
     Settings()
+
+
+def test_default_settings_leave_the_course_runtime_disabled() -> None:
+  settings = Settings()
+
+  assert not settings.local_demo_mode
+  assert settings.host == "0.0.0.0"
+  assert settings.database_url is None
+  assert settings.guest_signing_key_path is None
+
+
+def test_course_runtime_requires_the_literal_loopback_listener() -> None:
+  with pytest.raises(ValidationError, match=r"HOST=127\.0\.0\.1"):
+    Settings(local_demo_mode=True, host="localhost")
+
+
+def test_course_runtime_requires_paired_keys_and_database() -> None:
+  with pytest.raises(ValidationError, match="database URL and both signing key families"):
+    Settings(local_demo_mode=True, host="127.0.0.1")

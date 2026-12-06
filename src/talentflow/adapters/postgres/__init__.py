@@ -1,6 +1,6 @@
 """Postgres: the one way any adapter reaches the database, a transaction scoped to a `Scope`.
 
-`Database.transaction(scope)` sets all four context settings with `set_config(..., true)` before
+`Database.transaction(scope)` sets every context setting with `set_config(..., true)` before
 yielding, so they vanish at commit or rollback and a pooled connection carries nothing over. A
 module's store takes a `Database` and opens one transaction per port method; it never sees the
 engine. `tests/test_conventions.py` fails when code outside this file opens a connection or names
@@ -13,7 +13,7 @@ from contextlib import contextmanager
 import sqlalchemy
 from sqlalchemy import Connection
 
-from talentflow.core.tenancy import RecruiterScope, Scope, ShortlistScope
+from talentflow.core.tenancy import RecruiterScope, ReviewerActorScope, Scope, ShortlistScope
 
 DRIVER = "postgresql+psycopg"
 SCHEMES = ("postgres", "postgresql")
@@ -25,10 +25,31 @@ SET_CONTEXT = sqlalchemy.text(
   "SELECT set_config('app.tenant_id', :tenant_id, true),"
   " set_config('app.pod_ids', :pod_ids, true),"
   " set_config('app.clearance', :clearance, true),"
-  " set_config('app.shortlist_id', :shortlist_id, true)"
+  " set_config('app.shortlist_id', :shortlist_id, true),"
+  " set_config('app.actor_id', :actor_id, true),"
+  " set_config('app.redeeming_grant_id', :redeeming_grant_id, true)"
 )
-BYPASSES_ROW_LEVEL_SECURITY = sqlalchemy.text(
-  "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
+LOGIN_PERMISSIONS = sqlalchemy.text(
+  """
+  SELECT rolsuper OR rolbypassrls AS bypasses_rls,
+    rolcanlogin AND NOT rolcreaterole AND NOT rolcreatedb AND EXISTS (
+      SELECT FROM pg_roles AS app_role
+      WHERE app_role.rolname = 'talentflow_app' AND pg_has_role(app_role.oid, 'USAGE')
+    ) AND NOT pg_has_role(datdba, 'MEMBER')
+    AND NOT EXISTS (
+      SELECT FROM pg_class AS relation
+      JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+      WHERE namespace.nspname IN ('public', 'app')
+        AND pg_has_role(relation.relowner, 'MEMBER')
+    )
+    AND NOT EXISTS (
+      SELECT FROM pg_roles AS role
+      WHERE (role.rolsuper OR role.rolbypassrls OR role.rolcreaterole OR role.rolcreatedb)
+        AND pg_has_role(role.oid, 'MEMBER')
+    ) AS is_app_login
+  FROM pg_roles CROSS JOIN pg_database
+  WHERE rolname = current_user AND datname = current_database()
+  """
 )
 
 
@@ -40,21 +61,25 @@ def sqlalchemy_url(database_url: str) -> str:
 
 
 def context_settings(scope: Scope) -> Mapping[str, str]:
+  settings = {
+    "tenant_id": scope.tenant.value,
+    "pod_ids": "",
+    "clearance": "",
+    "shortlist_id": "",
+    "actor_id": "",
+    "redeeming_grant_id": "",
+  }
   match scope:
-    case RecruiterScope(tenant=tenant, pods=pods, clearance=clearance):
-      return {
-        "tenant_id": tenant.value,
-        "pod_ids": ",".join(sorted(pod.value for pod in pods)),
-        "clearance": str(clearance.value),
-        "shortlist_id": "",
-      }
-    case ShortlistScope(tenant=tenant, shortlist=shortlist):
-      return {
-        "tenant_id": tenant.value,
-        "pod_ids": "",
-        "clearance": "",
-        "shortlist_id": shortlist.value,
-      }
+    case RecruiterScope(pods=pods, clearance=clearance):
+      settings["pod_ids"] = ",".join(sorted(pod.value for pod in pods))
+      settings["clearance"] = str(clearance.value)
+    case ShortlistScope(shortlist=shortlist, redeeming_grant=grant):
+      settings["shortlist_id"] = shortlist.value
+      if grant is not None:
+        settings["redeeming_grant_id"] = grant.value
+    case ReviewerActorScope(actor=actor):
+      settings["actor_id"] = actor.value
+  return settings
 
 
 class Database:
@@ -66,16 +91,22 @@ class Database:
     self._engine = sqlalchemy.create_engine(
       sqlalchemy_url(database_url),
       pool_pre_ping=True,
+      hide_parameters=True,
       connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS},
     )
-    with self._engine.connect() as connection:
-      bypasses = connection.execute(BYPASSES_ROW_LEVEL_SECURITY).scalar_one()
-    if bypasses:
+    try:
+      with self._engine.connect() as connection:
+        bypasses, is_app_login = connection.execute(LOGIN_PERMISSIONS).one()
+      if bypasses:
+        raise ValueError(
+          "The database login is a superuser or has BYPASSRLS, so row-level security would not"
+          " apply; log in as a member of talentflow_app"
+        )
+      if not is_app_login:
+        raise ValueError("The database login must be a non-owner member of talentflow_app")
+    except Exception:
       self._engine.dispose()
-      raise ValueError(
-        "The database login is a superuser or has BYPASSRLS, so row-level security would not"
-        " apply; log in as a member of talentflow_app"
-      )
+      raise
 
   @contextmanager
   def transaction(self, scope: Scope) -> Generator[Connection]:
