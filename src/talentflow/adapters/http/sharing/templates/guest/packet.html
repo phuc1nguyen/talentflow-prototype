@@ -1,0 +1,14 @@
+{% extends "guest.html" %}
+{% block title %}Shared Shortlist{% endblock %}
+{% block content %}
+<h1>Shared Shortlist</h1>
+{% for candidate in candidates %}
+<section class="shortlist-card">
+  <h2>{{ candidate.label }}</h2>
+  {% for page in candidate.pages %}
+  <h3>Page {{ page.page_number }}</h3>
+  <pre class="shortlist-page">{{ page.text }}</pre>
+  {% endfor %}
+</section>
+{% endfor %}
+{% endblock %}

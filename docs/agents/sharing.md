@@ -22,14 +22,43 @@ guest pages. The app login can insert only the packet matching the current proje
 row holds the exact opaque link ID and timestamps. The URL credential never enters storage.
 See [the Sharing migration](../../migrations/bp03_sharing.py).
 
-For BP04, use the scoped transaction's Postgres `CURRENT_TIMESTAMP` for live grant issuance,
-revocation and redemption. Derive grant expiry from the database-issued `issued_at`. This keeps
-the persisted timestamps and database policy on the same clock. Tests can supply explicit
-timestamps for expired grants.
+The course recruiter opens `/sharing/` to preview approved revisions and manage saved
+publications. Publish returns a copyable link once. Retrying the same action with its original
+operation key returns the saved result. A reused key with changed inputs returns 409. Reissue
+creates a fresh grant for the same packet. Replacement publishes a newer approved revision
+and retires the old packet. Withdrawal removes the approved revision from the picker. Reissue,
+replacement, revocation and withdrawal invalidate the affected links and guest sessions.
 
-During redemption, use the verified tenant, publication and grant together. The grant update
-and hashed session insert belong in the same transaction. Cap continuation expiry at the
-earlier of 15 minutes from that transaction's `CURRENT_TIMESTAMP` or the grant's expiry. On
-every continuation read, check the hashed session and active grant against the database clock
-before reading the packet on the same scoped connection. Revoking a grant removes its sessions
-from the active read policy.
+The confirmation GET is read-only and shows no packet data. On the guest's explicit POST,
+the scoped transaction consumes the verified grant and stores the hash of a fresh session
+handle atomically. The redirect goes to `/guest/sharing/view` and sets a signed HTTP-only
+cookie. The continuation read checks the exact session and active grant against the database
+clock in the same scoped query that reads the immutable packet.
+
+The course issuer sets invitation expiry 24 hours after the scoped transaction's Postgres
+`CURRENT_TIMESTAMP`. Signing uses those database timestamps. The general invitation maximum
+is 72 hours. A guest session expires at the earlier of 15 minutes after the redemption
+transaction's clock or the grant's expiry. Revocation uses the transaction clock with a floor
+at the grant's existing issuance or redemption time when requests overlap.
+
+## Replay locally
+
+Use the synthetic demo setup in the checkout. Give each rehearsal its own database profile.
+
+```sh
+just db-up stage05-demo
+source .keys/demo-stage05-demo.env
+just migrate
+just seed-stage05
+just demo
+```
+
+Sign in with the synthetic recruiter code from the local credentials file. Publish the approved
+revision and open its copied link in a separate browser profile. Confirm the exchange and refresh
+the resulting clean view. Restart the listener with the same profile and signing keys to check
+persistence. To exercise replacement, run `just seed-stage05-replacement` with the same profile
+environment, then publish the newer approved revision using the replacement action.
+
+For a separate Carbon Bank Stage 05 control, use a fresh profile and
+`just seed-stage05-carbon` instead of `just seed-stage05`. Publish using the Carbon Bank
+tier-2 recruiter and redeem in a separate no-seat guest profile.

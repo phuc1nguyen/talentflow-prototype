@@ -1,24 +1,73 @@
 {% extends "recruiter.html" %}
 {% block title %}Sharing{% endblock %}
+{% macro action_form(action, label, source, revision, prior=none, grant=none) %}
+<form method="post" action="/sharing/{{ action }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="operation_key" value="{{ new_operation_key() }}">
+  <input type="hidden" name="source" value="{{ source.value }}">
+  <input type="hidden" name="revision" value="{{ revision }}">
+  {% if prior %}<input type="hidden" name="prior_publication" value="{{ prior.value }}">{% endif %}
+  {% if grant %}<input type="hidden" name="grant" value="{{ grant.value }}">{% endif %}
+  <button type="submit">{{ label }}</button>
+</form>
+{% endmacro %}
 {% block content %}
 <h1>Sharing</h1>
 {% if revisions is none %}
 <p>Shortlists and their Guest Review Links will appear here.</p>
-{% elif revisions %}
+{% else %}
+{% if notice %}<p role="status">{{ notice }}</p>{% endif %}
+{% if invitation %}
+<section class="shortlist-card">
+  <label for="invitation">Guest Review Link</label>
+  <input class="invitation-url" id="invitation" name="invitation" type="text" value="{{ invitation }}" readonly>
+  <p>Copy this link now. A guest can open it once within 24 hours.</p>
+</section>
+{% endif %}
+{% if revisions %}
 <h2>Approved Shortlists</h2>
 {% for revision in revisions %}
-<details data-source-shortlist="{{ revision.source_shortlist_id.value }}">
-  <summary>{{ revision.requisition_id.value }} · {{ revision.source_shortlist_id.value }} · Revision {{ revision.revision }}</summary>
+{% set source = revision.source_shortlist_id %}
+{% set previous = current.get(source) %}
+<details class="shortlist-card" data-source-shortlist="{{ source.value }}">
+  <summary>{{ revision.requisition_id.value }} · {{ source.value }} · Revision {{ revision.revision }}</summary>
   {% for candidate in revision.candidates %}
   <h3>{{ candidate.label }}</h3>
   {% for page in candidate.pages %}
   <h4>Page {{ page.page_number }}</h4>
-  <pre>{{ page.text }}</pre>
+  <pre class="shortlist-page">{{ page.text }}</pre>
   {% endfor %}
   {% endfor %}
+  {% if (source, revision.revision) not in published %}
+    {% if previous is none %}
+    {{ action_form("publish", "Publish Shortlist", source, revision.revision) }}
+    {% elif previous.revision < revision.revision %}
+    {{ action_form("replace", "Publish as replacement", source, revision.revision, previous.publication) }}
+    {% endif %}
+  {% endif %}
 </details>
 {% endfor %}
 {% else %}
 <p>No approved Shortlists are available.</p>
+{% endif %}
+{% if publications %}
+<h2>Saved publications</h2>
+{% set labels = {"ready": "Link ready", "redeemed": "Link redeemed", "expired": "Link expired", "revoked": "Link revoked", "withdrawn": "Withdrawn", "replaced": "Replaced"} %}
+{% for item in publications %}
+<section class="shortlist-card" data-publication="{{ item.publication.value }}" data-grant="{{ item.grant.value if item.grant else '' }}">
+  <h3>{{ item.source.value }} · Revision {{ item.revision }}</h3>
+  <p>{{ labels[item.status] }}</p>
+  {% if item.status not in ["withdrawn", "replaced"] %}
+  <div class="sharing-actions">
+    {{ action_form("reissue", "Reissue link", item.source, item.revision, item.publication) }}
+    {% if item.grant %}
+    {{ action_form("revoke", "Revoke link", item.source, item.revision, item.publication, item.grant) }}
+    {% endif %}
+    {{ action_form("withdraw", "Withdraw Shortlist", item.source, item.revision, item.publication) }}
+  </div>
+  {% endif %}
+</section>
+{% endfor %}
+{% endif %}
 {% endif %}
 {% endblock %}

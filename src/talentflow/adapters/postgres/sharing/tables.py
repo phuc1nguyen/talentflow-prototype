@@ -1,4 +1,4 @@
-"""Sharing's publication and grant rows."""
+"""Sharing's publication, grant, session and operation rows."""
 
 from sqlalchemy import Column, DateTime, Integer, MetaData, SmallInteger, Table, Text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -16,6 +16,7 @@ publications = Table(
   Column("confidentiality_tier", SmallInteger, nullable=False),
   Column("published_by_actor_id", Text, nullable=False),
   Column("published_at", DateTime(timezone=True), nullable=False),
+  Column("replaced_at", DateTime(timezone=True)),
   Column("packet", JSONB, nullable=False),
 )
 
@@ -29,4 +30,25 @@ grants = Table(
   Column("expires_at", DateTime(timezone=True), nullable=False),
   Column("redeemed_at", DateTime(timezone=True)),
   Column("revoked_at", DateTime(timezone=True)),
+)
+
+sessions = Table(
+  "sharing_read_sessions",
+  metadata,
+  Column("tenant_id", Text, primary_key=True),
+  Column("publication_id", Text, primary_key=True),
+  Column("handle_hash", Text, primary_key=True),
+  Column("grant_id", Text, nullable=False),
+  Column("expires_at", DateTime(timezone=True), nullable=False),
+)
+
+operations = Table(
+  "sharing_operations",
+  metadata,
+  Column("tenant_id", Text, primary_key=True),
+  Column("actor_id", Text, primary_key=True),
+  Column("operation_key_hash", Text, primary_key=True),
+  Column("publication_id", Text, nullable=False),
+  Column("grant_id", Text, nullable=False),
+  Column("fingerprint", Text, nullable=False),
 )

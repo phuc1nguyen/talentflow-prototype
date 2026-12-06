@@ -12,7 +12,7 @@ from talentflow.adapters.http.course_security import (
   FormPurpose,
   course_session,
 )
-from talentflow.adapters.http.pages import LAYOUTS, PAGE_HEADERS, nav
+from talentflow.adapters.http.pages import GUEST_HEADERS, LAYOUTS, PAGE_HEADERS, nav
 from talentflow.adapters.identity.course import COURSE_SESSION_TTL
 
 TEMPLATES = Jinja2Templates(directory=LAYOUTS)
@@ -29,7 +29,10 @@ def configure_course(app: FastAPI, browser: CourseBrowser) -> None:
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
   ) -> Response:
     if not browser.allows(request):
-      return Response(status_code=status.HTTP_403_FORBIDDEN, headers=AUTH_HEADERS)
+      headers = (
+        PAGE_HEADERS | GUEST_HEADERS if request.url.path.startswith("/guest/") else AUTH_HEADERS
+      )
+      return Response(status_code=status.HTTP_403_FORBIDDEN, headers=headers)
     cookie = request.cookies.get(COURSE_COOKIE)
     if cookie:
       request.state.course_session = browser.sessions.verify(cookie)
