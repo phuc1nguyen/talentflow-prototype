@@ -75,7 +75,8 @@ The course app installs sign-in and logout on the exact configured loopback orig
 require both the exact Origin and a short-lived nonce matched against a host-only cookie. A
 protected actor form binds its nonce to the verified course session ID. The separately purposed
 guest check can accept browser-supplied `Origin: null` with `Sec-Fetch-Site: same-origin` and the
-matching guest nonce and cookie. See [[src/talentflow/adapters/http/course_security.py]].
+matching guest nonce and cookie.
+See [the local browser guards](../../src/talentflow/adapters/http/course_security.py).
 
 Course cookies are HttpOnly and SameSite Strict. HTTPS uses Secure cookies. The HTTP demo binds
 to `127.0.0.1`, requires a loopback peer and exact request Host, and runs without proxy-header

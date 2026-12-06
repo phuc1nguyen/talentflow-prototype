@@ -26,9 +26,10 @@ separate concern.
 A property value is a number, a boolean, a `StrEnum` member or a `Ref`. A plain string raises
 `TypeError` when the event is built, so a name, email, phone number or CV passage cannot reach a
 sink. A `Ref` is a lowercase id whose prefix is a `RefKind` (`ten_`, `pod_`, `req_`, `cand_`,
-`run_`, `eval_`, `shl_`, `grl_`, `job_`). Its shape is checked, not its meaning: build it from a
-stored id, never from a person's data. Add a kind to `RefKind` when a new id appears; never rename
-one.
+`run_`, `eval_`, `shl_`, `grl_`, `job_`, `act_`, `ssl_`, `pan_`, `rub_`, `int_`, `scd_`).
+Build a Ref from an opaque stored ID. Validation checks the identifier's shape. Add a kind to
+[`RefKind`](../../src/talentflow/core/telemetry/model.py) when a new ID appears and preserve
+existing names.
 
 ## Units ride in the name
 

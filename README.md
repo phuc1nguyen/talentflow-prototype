@@ -69,7 +69,7 @@ Open `http://127.0.0.1:8090/sign-in`. Use the `SI_RECRUITER` code from the ignor
 revisions for the signed-in Recruiter. `CB_T2` sees the separate Carbon Bank control. Each code
 works once, and the actor session lasts 15 minutes. Restart `just demo` to generate new codes.
 One listener per checkout holds the credentials file for that checkout. See
-[[docs/agents/identity]] and [[docs/agents/sharing]].
+[the identity guide](docs/agents/identity.md) and [the Sharing guide](docs/agents/sharing.md).
 
 Choose a separate name such as `just db-up replay-live` for an isolated database with its own
 volume and loopback port. Source `.keys/demo.env` again after selecting a profile, or source
@@ -79,7 +79,7 @@ fixture Client Pods on a fresh profile and leaves the approved projection empty.
 the replacement fixture explicitly, or `just seed-stage05-carbon` for the standalone Carbon Bank
 control. The database survives stops and restarts. `just db-reset replay-live` erases only that
 named synthetic profile's container and data volume. Keep credentials files and signing keys
-local. See [[scripts/local_demo_db.py]].
+local. See [the local database script](scripts/local_demo_db.py).
 
 ## Who reviews what
 

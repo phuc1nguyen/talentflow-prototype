@@ -75,7 +75,7 @@ policy built from them sees nothing without context.
 app role can reach, at head, with no edit for a new table.
 For row scopes with an optional pod, `app.recruiter_can_access(tenant, pod, tier)` checks clearance
 and requires an integrated Tenant for null pods or the current pod for standalone Tenants. See
-[[migrations/versions/0002_sharing_foundation.py]].
+[migration 0002](../../migrations/versions/0002_sharing_foundation.py).
 
 ## Locked Candidates
 
@@ -107,7 +107,8 @@ INHERIT, so the owner never picks up the reader's policy.
 
 The local profile creates a separate `talentflow_demo` login after migration. `just seed-demo`
 installs the synthetic Client Pods as the schema owner in one transaction. Normal application
-reads and projection seeding then use the app login. See [[scripts/local_demo_db.py]].
+reads and projection seeding then use the app login.
+See [the local database script](../../scripts/local_demo_db.py).
 
 ## Tests
 

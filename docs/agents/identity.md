@@ -8,10 +8,11 @@ status: active
 # Identity
 
 `core/identity`, `adapters/identity/` and `adapters/http/auth.py` are joint: both owners review
-changes to them. A token says who is acting. There is no login flow; issuing and revoking Guest
-Review Links stays in sharing.
+changes to them. Default authentication verifies recruiter bearer and guest invitation tokens.
+The opt-in course demo adds local actor sign-in. Sharing owns issuance and revocation of Guest
+Review Links.
 
-## Two token kinds
+## Default token kinds
 
 | Kind | Audience | Claims | Becomes |
 |---|---|---|---|
@@ -70,10 +71,10 @@ verifier must refuse.
 
 ## Local course actors
 
-`just demo` installs a separate localhost sign-in for the synthetic registry in
-[[src/talentflow/adapters/identity/course.py]]. The ignored `.keys/course-credentials.json` file
-holds one short bootstrap code per actor and is replaced at startup with mode `0600`. Each code
-is consumed once per running process. Use a separate browser profile for each session.
+`just demo` installs localhost sign-in for synthetic actors. It replaces the ignored
+`.keys/course-credentials.json` file at startup with mode `0600` and one bootstrap code per
+actor. Each code is consumed once per running process. Use a separate browser profile for
+each session. See [the actor registry](../../src/talentflow/adapters/identity/course.py).
 
 A signed course cookie expires after 15 minutes. The app resolves its actor and tenant against
 the current registry, which supplies the Recruiter or Reviewer scope. Keep the recruiter PEM
@@ -84,4 +85,5 @@ recruiter bearer and guest invitation authorities retain their existing interfac
 `CourseRecruiterAuth` provides the verified actor and recruiter scope.
 `CourseReviewerAuth` provides the reviewer actor scope for later assignment checks. The
 dedicated Carbon Bank debrief actor will still need an explicit panel assignment when scorecards
-land. See [[src/talentflow/adapters/http/auth.py]] and [[docs/agents/tenancy.md]].
+land. See [the HTTP auth dependencies](../../src/talentflow/adapters/http/auth.py) and
+[the tenancy guide](tenancy.md).

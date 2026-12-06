@@ -3,6 +3,8 @@
 import json
 import os
 import sys
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
@@ -70,15 +72,28 @@ def build_app(settings: Settings, *, local_keys: Path = LOCAL_KEYS) -> FastAPI:
       "The local database URL must connect as the migrated application login"
     ) from None
 
-  authority = settings.host if settings.port == 80 else f"{settings.host}:{settings.port}"
-  sessions = CourseSessions(recruiter_key, local_keys / "course-credentials.json")
-  app = create_app(tokens=tokens, course=CourseBrowser(f"http://{authority}", sessions))
-  configure_sharing(
-    app,
-    shortlists=PostgresApprovedShortlists(database),
-    store=SharingStore(database),
-    guest_key=guest_key,
-  )
+  @asynccontextmanager
+  async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+    try:
+      yield
+    finally:
+      database.dispose()
+
+  try:
+    authority = settings.host if settings.port == 80 else f"{settings.host}:{settings.port}"
+    sessions = CourseSessions(recruiter_key, local_keys / "course-credentials.json")
+    app = create_app(
+      tokens=tokens, course=CourseBrowser(f"http://{authority}", sessions), lifespan=lifespan
+    )
+    configure_sharing(
+      app,
+      shortlists=PostgresApprovedShortlists(database),
+      store=SharingStore(database),
+      guest_key=guest_key,
+    )
+  except BaseException:
+    database.dispose()
+    raise
   return app
 
 

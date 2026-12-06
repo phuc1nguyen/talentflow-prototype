@@ -1,5 +1,7 @@
 """HTTP inbound adapter: the FastAPI application."""
 
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from typing import Literal
 
 from fastapi import FastAPI
@@ -21,10 +23,13 @@ class HealthResponse(BaseModel):
 
 
 def create_app(
-  *, tokens: TokenVerifier | None = None, course: CourseBrowser | None = None
+  *,
+  tokens: TokenVerifier | None = None,
+  course: CourseBrowser | None = None,
+  lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
 ) -> FastAPI:
   """`tokens` backs `RecruiterAuth` and `ReviewerAuth`; without it every token is refused."""
-  app = FastAPI(title="TalentFlow", version=VERSION)
+  app = FastAPI(title="TalentFlow", version=VERSION, lifespan=lifespan)
   app.state.tokens = tokens or RefuseAllTokens()
   if course is not None:
     configure_course(app, course)

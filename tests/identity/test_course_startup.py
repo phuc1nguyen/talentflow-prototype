@@ -1,16 +1,19 @@
 """Course composition checks with locally generated Ed25519 key pairs."""
 
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from support import TokenKeys
 
 from talentflow.__main__ import build_app, main
 from talentflow.adapters.http.app import create_app
 from talentflow.adapters.identity.tokens import SigningKey
+from talentflow.adapters.postgres import Database
 from talentflow.config import Settings
 
 
@@ -85,3 +88,47 @@ def test_course_listener_never_uses_forwarded_peer_or_access_logs(
       "access_log": False,
     }
   ]
+
+
+@pytest.fixture
+def database_pool(monkeypatch: pytest.MonkeyPatch) -> Mock:
+  pool = Mock(spec=Database)
+  constructor = Mock(return_value=pool)
+  monkeypatch.setattr("talentflow.__main__.Database", constructor)
+  return constructor
+
+
+def test_demo_lifespan_disposes_the_pool_on_shutdown(
+  local_settings: Settings, tmp_path: Path, database_pool: Mock
+) -> None:
+  app = build_app(local_settings, local_keys=tmp_path)
+
+  with TestClient(app, base_url="http://127.0.0.1:8090", client=("127.0.0.1", 40001)) as client:
+    assert client.get("/health").status_code == 200
+    database_pool.return_value.dispose.assert_not_called()
+
+  database_pool.return_value.dispose.assert_called_once_with()
+
+
+def test_demo_disposes_the_pool_when_app_wiring_fails(
+  local_settings: Settings,
+  tmp_path: Path,
+  database_pool: Mock,
+  monkeypatch: pytest.MonkeyPatch,
+) -> None:
+  monkeypatch.setattr(
+    "talentflow.__main__.configure_sharing", Mock(side_effect=RuntimeError("cannot wire sharing"))
+  )
+
+  with pytest.raises(RuntimeError, match="cannot wire sharing"):
+    build_app(local_settings, local_keys=tmp_path)
+
+  database_pool.return_value.dispose.assert_called_once_with()
+
+
+def test_default_app_needs_no_pool(tmp_path: Path, database_pool: Mock) -> None:
+  with TestClient(build_app(Settings(local_demo_mode=False), local_keys=tmp_path)) as client:
+    assert client.get("/health").status_code == 200
+
+  database_pool.assert_not_called()
+  assert not (tmp_path / "course-credentials.json").exists()
