@@ -298,6 +298,7 @@ def main() -> None:
   commands.add_parser("reset").add_argument("profile")
   commands.add_parser("migrate")
   commands.add_parser("seed-demo")
+  commands.add_parser("seed-stage07")
   stage05 = commands.add_parser("seed-stage05")
   variants = stage05.add_mutually_exclusive_group()
   variants.add_argument("--replacement", action="store_true")
@@ -313,7 +314,16 @@ def main() -> None:
       case "migrate":
         migrate()
       case "seed-demo":
-        seed_demo()
+        from seed_stage07 import install_stage07
+
+        owner_url, _, _ = _selected()
+        install_demo_fixtures(owner_url)
+        install_stage07(owner_url)
+      case "seed-stage07":
+        from seed_stage07 import install_stage07
+
+        owner_url, _, _ = _selected()
+        install_stage07(owner_url)
       case "seed-stage05":
         from talentflow.adapters.postgres import Database
         from talentflow.adapters.postgres.shortlists.seed import (

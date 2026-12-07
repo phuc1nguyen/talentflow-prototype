@@ -74,12 +74,20 @@ One listener per checkout holds the credentials file for that checkout. See
 Choose a separate name such as `just db-up replay-live` for an isolated database with its own
 volume and loopback port. Source `.keys/demo.env` again after selecting a profile, or source
 `.keys/demo-replay-live.env` to select it from another shell. `just seed-demo` prepares the base
-fixture Client Pods on a fresh profile and leaves the approved projection empty. Use
+Client Pods, Screening Requisitions and assigned Carbon Bank panel on a fresh profile.
+The approved projection starts empty. Use
 `just seed-stage05` for the initial approved fixtures, `just seed-stage05-replacement` to approve
 the replacement fixture explicitly, or `just seed-stage05-carbon` for the standalone Carbon Bank
 control. The database survives stops and restarts. `just db-reset replay-live` erases only that
 named synthetic profile's container and data volume. Keep credentials files and signing keys
 local. See [the local database script](scripts/local_demo_db.py).
+
+For the Carbon Bank panel, run `just seed-stage07` after migration and open **Scorecards** in the
+course listener. Use separate browser profiles for `CB_REVIEWER_A`, `CB_REVIEWER_B` and
+`CB_DEBRIEF`. Each reviewer submits both criterion ratings and reasons. When both submit, open
+the panel results and record a debrief as `CB_DEBRIEF`. To rehearse the permissions check, also
+run `just seed-stage05-carbon` and open that publication's Guest Review Link in a separate
+profile. See [the Scorecards guide](docs/agents/scorecards.md) for test and replay details.
 
 ## Who reviews what
 

@@ -1,0 +1,20 @@
+{% macro rubric_anchors(criterion, list_id=none) %}
+<ul{% if list_id %} id="{{ list_id }}"{% endif %}>
+  <li>1 · {{ criterion.anchors[0] }}</li>
+  <li>3 · {{ criterion.anchors[1] }}</li>
+  <li>5 · {{ criterion.anchors[2] }}</li>
+</ul>
+{% endmacro %}
+
+{% macro responses(review, submission, include_anchors=false) %}
+<dl>
+  {% for criterion in review.criteria %}
+  {% set answer = submission.responses | attr(criterion.key) %}
+  <dt>{{ criterion.label }}</dt>
+  <dd>
+    <strong>{{ answer.rating }} / 5</strong> · {{ answer.reason }}
+    {% if include_anchors %}{{ rubric_anchors(criterion) }}{% endif %}
+  </dd>
+  {% endfor %}
+</dl>
+{% endmacro %}
