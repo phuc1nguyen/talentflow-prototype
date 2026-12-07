@@ -34,3 +34,26 @@ evaluations = Table(
   Column("confidentiality_tier", SmallInteger, nullable=False),
   Column("result", JSONB, nullable=False),
 )
+
+dispositions = Table(
+  "screening_dispositions",
+  metadata,
+  Column("tenant_id", Text, primary_key=True),
+  Column("job_id", Text, primary_key=True),
+  Column("revision", Integer, primary_key=True),
+  Column("decision", Text, nullable=False),
+  Column("rationale", Text, nullable=False),
+  Column("actor_id", Text, nullable=False),
+  Column("recorded_at", DateTime(timezone=True), nullable=False),
+)
+
+approvals = Table(
+  "screening_approvals",
+  metadata,
+  Column("tenant_id", Text, primary_key=True),
+  Column("job_id", Text, primary_key=True),
+  Column("revision", Integer, primary_key=True),
+  Column("rationale", Text, nullable=False),
+  Column("actor_id", Text, nullable=False),
+  Column("approved_at", DateTime(timezone=True), nullable=False),
+)

@@ -1,6 +1,6 @@
 # Deterministic Evaluation mock
 
-BP05 supplies a local, in-process mock for synthetic Stage 04 input. It has no model service,
+The local, in-process mock evaluates model-safe pages for Stage 04. It has no model service,
 API key, network call, or database requirement. It returns an advisory Evaluation for human
 review. A valid low-fit CV can receive a `triage` band.
 
@@ -83,19 +83,65 @@ Use `--once` to poll each selected scope once, or omit it to keep polling.
 ```sh
 source .keys/demo-screening-demo.env
 just worker --scope silico-reference --once
-# Other supported scopes: silico-other and carbon-bank.
+# Other scopes: silico-other, carbon-bank-tier2 and carbon-bank.
 ```
 
 The worker calls the same `run_once` used by tests. A claim leases one job for 60 seconds.
 An expired lease can be retried up to three attempts total. An exhausted job goes to manual
-triage. The starter text-layer path routes unreadable, encrypted, blank or redaction-refused
-input to triage with no Evaluation. On valid input it calls the in-process mock and persists
+triage. The text-layer PDF path routes unreadable, encrypted, blank or redaction-refused
+input to manual triage with no Evaluation. On valid input it calls the in-process mock and persists
 one advisory Evaluation, fenced by the active lease. Job status exposes the state without
 returning CV content, the original filename, or Evaluation evidence.
 
-BP06 covers the full PDF processing and human review replay, including changes to actual
-later-page content. The contract demonstrates deterministic behavior on synthetic fixtures.
-Provider quality, production throughput, and hiring outcomes remain unmeasured.
+## Four-page CV and human review replay
 
-[Glossary](../../../GLOSSARY.md#hiring) · [Redaction guide](../../agents/redaction.md) ·
+Open `/sign-in` on the demo listener. Local one-time actor codes are in
+`.keys/course-credentials.json`. Sign in as `SI_RECRUITER` and upload the
+[high-fit PDF](../../../tests/screening/fixtures/fixture-s04-si-high-cv.pdf) to the Silico case
+systems specialist Requisition. Set family name to **Đắc**, middle name to **Vân**, given name to
+**Lam**, tier to **1**, and consent to **2026-12-01T09:00:00Z**. Open the status page and confirm
+it is queued. Run the worker for `silico-reference`, then follow **Open screening review**.
+
+| PDF content | Advisory result | Matched PDF pages | Missing qualifications |
+| --- | --- | --- | --- |
+| [High](../../../tests/screening/fixtures/fixture-s04-si-high-cv.pdf) | 0.85, Shortlist | SQL on 1, queue on 2, audit on 3 | Continuity |
+| [Later-page change](../../../tests/screening/fixtures/fixture-s04-si-changed-cv.pdf) | 0.60, Review | SQL on 1, queue on 4 | Audit, continuity |
+| [Mid](../../../tests/screening/fixtures/fixture-s04-si-mid-cv.pdf) | 0.60, Review | SQL on 1, queue on 2 | Audit, continuity |
+| [Low](../../../tests/screening/fixtures/fixture-s04-si-low-cv.pdf) | 0.25, Triage | SQL on 1 | Queue, audit, continuity |
+
+The workbench labels the excerpts as model-safe text. The high-fit CV cites
+“Đối soát nhật ký / audit trail reconciliation” on PDF page 3 at `[9, 54)` in that text.
+The changed CV removes that evidence and moves “Hàng đợi bất đồng bộ / async job queue” from page 2 at `[78, 116)` to page 4 at `[74, 112)`.
+The replay tests submit the two sets of bytes to equivalent fresh databases with the same
+actor, Requisition, policy, original filename, name, tier and consent. Both decisive spans lie
+beyond character 4,096 of the joined redacted text. Scoring only that prefix gives 0.60 for
+the original CV and 0.25 for the changed CV.
+
+Choose **Shortlist**, enter a rationale and save the Disposition. The page shows the source
+Shortlist and revision plus the Recruiter and time. Enter an approval rationale and select
+**Approve revision 1**. A later Disposition creates a new revision that requires its own
+approval. The low-fit CV remains available for human review after completion. The worker
+records only the advisory result. This prototype has no rejection notification path.
+
+Replay the high-fit CV as `CB_T3` in the Carbon Bank reconciliation analyst Requisition
+with tier **3** and `just worker --scope carbon-bank --once`. A Carbon Bank Recruiter with
+clearance 2 can process a separate tier-2 upload through the same Requisition and the
+`carbon-bank-tier2` poll. Review and approval are scoped to the Recruiter's tenant, Client Pod
+where required, and clearance. The same workbench puts unreadable and
+[redaction-refused](../../../tests/screening/fixtures/fixture-s04-model-refused-cv.pdf)
+CVs in manual triage without an Evaluation.
+
+Run the [PDF replay](../../../tests/screening/test_pdf_replay.py) and
+[review tests](../../../tests/screening/test_review.py) with Docker running.
+
+```sh
+uv run --locked pytest tests/screening/test_pdf_replay.py tests/screening/test_review.py
+```
+
+This demonstration uses single-Candidate Shortlists, text-layer PDFs and literal matching
+against four fictional Requisition criteria. Approval is recorded in Screening. Delivery
+through the guest redaction and publication workflow is a separate integration. Model quality,
+OCR, hiring outcomes and batch capacity above 25 CVs remain unmeasured.
+
+[Glossary](../../../GLOSSARY.md#screening) · [Redaction guide](../../agents/redaction.md) ·
 [Postgres queue ADR](../../adr/0002-postgres-job-queue.md).

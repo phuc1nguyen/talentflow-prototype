@@ -60,7 +60,7 @@ class Demo:
       sign_in = browser.post(
         "/sign-in",
         headers=FORM_HEADERS,
-        data={"csrf": _nonce(browser.get("/sign-in")), "credential": credentials[alias]},
+        data={"csrf": form_nonce(browser.get("/sign-in")), "credential": credentials[alias]},
         follow_redirects=False,
       )
       assert sign_in.status_code == 303
@@ -87,15 +87,15 @@ def demo(postgres: Postgres, token_keys: TokenKeys, tmp_path: Path) -> Iterator[
     yield Demo(build_app(settings, local_keys=tmp_path), settings, tmp_path, stack)
 
 
-def _nonce(page: Response) -> str:
+def form_nonce(page: Response) -> str:
   nonce = CSRF.search(page.text)
   assert page.status_code == 200 and nonce is not None
   return nonce[1]
 
 
-def _fields(browser: TestClient) -> dict[str, str]:
+def upload_fields(browser: TestClient) -> dict[str, str]:
   return {
-    "csrf": _nonce(browser.get("/intake/")),
+    "csrf": form_nonce(browser.get("/intake/")),
     "operation_key": OPERATION,
     "family_name": CANDIDATE_NAME,
     "middle_name": "Vân",
@@ -114,7 +114,7 @@ def _pdf(pages: int = 1) -> bytes:
   return buffer.getvalue()
 
 
-def _upload(
+def upload_cv(
   browser: TestClient,
   requisition: str,
   fields: dict[str, str],
@@ -131,7 +131,7 @@ def _upload(
   )
 
 
-def _location(response: Response) -> str:
+def job_location(response: Response) -> str:
   assert response.status_code == 202
   assert response.headers["cache-control"] == "no-store"
   assert set(response.json()) == {"job_id", "status_url"}
@@ -147,12 +147,12 @@ def _counts(postgres: Postgres) -> tuple[int, ...]:
 
 def test_upload_persists_queued_result_without_evaluation(demo: Demo, postgres: Postgres) -> None:
   browser = demo.browser("SI_RECRUITER")
-  fields = _fields(browser)
+  fields = upload_fields(browser)
   assert f"/intake/requisitions/{SI_SHARE}/uploads" in browser.get("/intake/").text
   assert f"/intake/requisitions/{SI_OTHER}/uploads" not in browser.get("/intake/").text
-  first = _upload(browser, SI_SHARE, fields)
-  location = _location(first)
-  assert _location(_upload(browser, SI_SHARE, fields)) == location
+  first = upload_cv(browser, SI_SHARE, fields)
+  location = job_location(first)
+  assert job_location(upload_cv(browser, SI_SHARE, fields)) == location
   state = browser.get(location)
   assert state.status_code == 200
   assert state.headers["cache-control"] == "no-store"
@@ -168,7 +168,7 @@ def test_upload_persists_queued_result_without_evaluation(demo: Demo, postgres: 
   restarted = build_app(demo.settings, local_keys=demo.keys_path)
   reconnected = demo.browser("SI_RECRUITER", app=restarted)
   assert reconnected.get(location).json() == state.json()
-  assert _location(_upload(reconnected, SI_SHARE, _fields(reconnected))) == location
+  assert job_location(upload_cv(reconnected, SI_SHARE, upload_fields(reconnected))) == location
   assert _counts(postgres) == (1, 1, 1, 0)
 
 
@@ -176,50 +176,50 @@ def test_changed_authorized_fingerprint_conflicts_without_side_effects(
   demo: Demo, postgres: Postgres
 ) -> None:
   browser = demo.browser("SI_RECRUITER")
-  fields = _fields(browser)
-  original = _location(_upload(browser, SI_SHARE, fields))
+  fields = upload_fields(browser)
+  original = job_location(upload_cv(browser, SI_SHARE, fields))
   for changed in (
-    _upload(browser, SI_FINGERPRINT, fields),
-    _upload(browser, SI_SHARE, fields, content=_pdf(2)),
-    _upload(browser, SI_SHARE, fields, filename="renamed.pdf"),
-    _upload(browser, SI_SHARE, fields | {"family_name": "Nguyễn"}),
-    _upload(browser, SI_SHARE, fields | {"confidentiality_tier": "2"}),
-    _upload(browser, SI_SHARE, fields | {"pdpa_consent_ts": "2026-12-01T09:01:00Z"}),
+    upload_cv(browser, SI_FINGERPRINT, fields),
+    upload_cv(browser, SI_SHARE, fields, content=_pdf(2)),
+    upload_cv(browser, SI_SHARE, fields, filename="renamed.pdf"),
+    upload_cv(browser, SI_SHARE, fields | {"family_name": "Nguyễn"}),
+    upload_cv(browser, SI_SHARE, fields | {"confidentiality_tier": "2"}),
+    upload_cv(browser, SI_SHARE, fields | {"pdpa_consent_ts": "2026-12-01T09:01:00Z"}),
   ):
     assert changed.status_code == 409
     assert "location" not in changed.headers
-  assert _location(_upload(browser, SI_SHARE, fields)) == original
+  assert job_location(upload_cv(browser, SI_SHARE, fields)) == original
   assert _counts(postgres) == (1, 1, 1, 0)
 
 
 def test_concurrent_retries_share_one_job(demo: Demo, postgres: Postgres) -> None:
   browser = demo.browser("SI_RECRUITER")
-  fields = _fields(browser)
+  fields = upload_fields(browser)
   with ThreadPoolExecutor(max_workers=2) as pool:
-    requests = [pool.submit(_upload, browser, SI_SHARE, fields) for _ in range(2)]
-    locations = [_location(request.result()) for request in requests]
+    requests = [pool.submit(upload_cv, browser, SI_SHARE, fields) for _ in range(2)]
+    locations = [job_location(request.result()) for request in requests]
   assert locations[0] == locations[1]
   assert _counts(postgres) == (1, 1, 1, 0)
 
 
 def test_consent_and_pdf_validation_precede_persistence(demo: Demo, postgres: Postgres) -> None:
   browser = demo.browser("SI_RECRUITER")
-  fields = _fields(browser)
+  fields = upload_fields(browser)
   no_consent = {name: value for name, value in fields.items() if name != "pdpa_consent_ts"}
-  assert _upload(browser, SI_SHARE, no_consent).status_code == 422
-  assert _upload(browser, SI_SHARE, fields | {"pdpa_consent_ts": "2026-12-01"}).status_code == 422
-  overflow = _upload(browser, SI_SHARE, fields | {"pdpa_consent_ts": "0001-01-01T00:00:00+01:00"})
+  assert upload_cv(browser, SI_SHARE, no_consent).status_code == 422
+  assert upload_cv(browser, SI_SHARE, fields | {"pdpa_consent_ts": "2026-12-01"}).status_code == 422
+  overflow = upload_cv(browser, SI_SHARE, fields | {"pdpa_consent_ts": "0001-01-01T00:00:00+01:00"})
   assert overflow.status_code == 422
-  bad_pdf = _upload(browser, SI_SHARE, fields, content=b"This is not a PDF.")
+  bad_pdf = upload_cv(browser, SI_SHARE, fields, content=b"This is not a PDF.")
   assert bad_pdf.status_code == 422
   assert CANDIDATE_NAME not in bad_pdf.text and FILENAME not in bad_pdf.text
   assert _counts(postgres) == (0, 0, 0, 0)
-  assert _upload(browser, SI_SHARE, fields).status_code == 202
+  assert upload_cv(browser, SI_SHARE, fields).status_code == 202
 
 
 def test_malformed_and_oversized_multipart_are_rejected(demo: Demo, postgres: Postgres) -> None:
   recruiter = demo.browser("SI_RECRUITER")
-  fields = _fields(recruiter)
+  fields = upload_fields(recruiter)
   url = f"/intake/requisitions/{SI_SHARE}/uploads"
   encoded = recruiter.build_request(
     "POST", url, data=fields, files={"cv": (FILENAME, _pdf(), "application/pdf")}
@@ -245,9 +245,9 @@ def test_malformed_and_oversized_multipart_are_rejected(demo: Demo, postgres: Po
 
 def test_browser_receipt_links_to_job_status(demo: Demo) -> None:
   recruiter = demo.browser("SI_RECRUITER")
-  fields = _fields(recruiter)
+  fields = upload_fields(recruiter)
   accept = {"Accept": "text/html"}
-  accepted = _upload(recruiter, SI_SHARE, fields, headers=FORM_HEADERS | accept)
+  accepted = upload_cv(recruiter, SI_SHARE, fields, headers=FORM_HEADERS | accept)
   assert accepted.status_code == 202
   assert accepted.headers["cache-control"] == "no-store"
   location = accepted.headers["location"]
@@ -260,46 +260,50 @@ def test_browser_receipt_links_to_job_status(demo: Demo) -> None:
 
 def test_course_recruiter_authorization_and_csrf(demo: Demo, postgres: Postgres) -> None:
   recruiter = demo.browser("SI_RECRUITER")
-  fields = _fields(recruiter)
+  fields = upload_fields(recruiter)
   anonymous = demo.browser()
   reviewer = demo.browser("CB_REVIEWER_A")
-  assert _upload(anonymous, SI_SHARE, fields).status_code == 401
-  assert _upload(reviewer, SI_SHARE, fields).status_code == 403
-  assert _upload(recruiter, SI_SHARE, fields, headers={}).status_code == 403
-  assert _upload(recruiter, SI_SHARE, fields | {"csrf": ""}).status_code == 403
+  assert upload_cv(anonymous, SI_SHARE, fields).status_code == 401
+  assert upload_cv(reviewer, SI_SHARE, fields).status_code == 403
+  assert upload_cv(recruiter, SI_SHARE, fields, headers={}).status_code == 403
+  assert upload_cv(recruiter, SI_SHARE, fields | {"csrf": ""}).status_code == 403
   assert _counts(postgres) == (0, 0, 0, 0)
-  location = _location(_upload(recruiter, SI_SHARE, fields))
+  location = job_location(upload_cv(recruiter, SI_SHARE, fields))
   assert anonymous.get(location).status_code == 401
   assert reviewer.get(location).status_code == 403
 
 
 def test_scope_controls_hide_jobs_and_revalidate_retries(demo: Demo, postgres: Postgres) -> None:
   silico = demo.browser("SI_RECRUITER")
-  silico_fields = _fields(silico)
-  silico_job = _location(_upload(silico, SI_SHARE, silico_fields))
+  silico_fields = upload_fields(silico)
+  silico_job = job_location(upload_cv(silico, SI_SHARE, silico_fields))
   other = demo.browser("SI_RECRUITER_OTHER_POD")
   assert other.get(silico_job).status_code == 404
-  assert _upload(other, SI_SHARE, _fields(other)).status_code == 404
-  other_job = _location(_upload(other, SI_OTHER, _fields(other)))
+  assert upload_cv(other, SI_SHARE, upload_fields(other)).status_code == 404
+  other_job = job_location(upload_cv(other, SI_OTHER, upload_fields(other)))
   assert other.get(other_job).status_code == 200
   assert silico.get(other_job).status_code == 404
-  assert _upload(silico, SI_OTHER, silico_fields).status_code == 404
+  assert upload_cv(silico, SI_OTHER, silico_fields).status_code == 404
 
   podless = demo.browser("SI_NO_POD")
   assert podless.get(silico_job).status_code == 404
-  no_pod_fields = silico_fields | {"csrf": _nonce(podless.get("/sign-out"))}
-  assert _upload(podless, SI_SHARE, no_pod_fields).status_code == 404
+  no_pod_fields = silico_fields | {"csrf": form_nonce(podless.get("/sign-out"))}
+  assert upload_cv(podless, SI_SHARE, no_pod_fields).status_code == 404
 
   carbon = demo.browser("CB_T3")
-  tier3 = _fields(carbon) | {"confidentiality_tier": "3"}
+  tier3 = upload_fields(carbon) | {"confidentiality_tier": "3"}
   assert carbon.get(silico_job).status_code == 404
-  assert _upload(carbon, SI_SHARE, tier3).status_code == 404
-  tier3_job = _location(_upload(carbon, CB_SCREEN, tier3))
+  assert upload_cv(carbon, SI_SHARE, tier3).status_code == 404
+  tier3_job = job_location(upload_cv(carbon, CB_SCREEN, tier3))
   lower = demo.browser("CB_T2")
-  lower_fields = _fields(lower)
+  lower_fields = upload_fields(lower)
   assert lower.get(tier3_job).status_code == 404
-  assert _upload(lower, CB_SCREEN, lower_fields | {"confidentiality_tier": "3"}).status_code == 404
-  tier2_job = _location(_upload(lower, CB_SCREEN, lower_fields | {"confidentiality_tier": "2"}))
+  assert (
+    upload_cv(lower, CB_SCREEN, lower_fields | {"confidentiality_tier": "3"}).status_code == 404
+  )
+  tier2_job = job_location(
+    upload_cv(lower, CB_SCREEN, lower_fields | {"confidentiality_tier": "2"})
+  )
   assert lower.get(tier2_job).status_code == 200
   assert carbon.get(tier2_job).status_code == 200
   assert tier2_job != tier3_job

@@ -82,6 +82,10 @@ control. The database survives stops and restarts. `just db-reset replay-live` e
 named synthetic profile's container and data volume. Keep credentials files and signing keys
 local. See [the local database script](scripts/local_demo_db.py).
 
+For Stage 04, start with `just seed-demo`, upload a synthetic CV through **Intake**, then run
+the worker and open **Screening** to review or approve. See the
+[PDF and recruiter replay](docs/coursework/week3/evaluation-mock.md#four-page-cv-and-human-review-replay).
+
 For the Carbon Bank panel, run `just seed-stage07` after migration and open **Scorecards** in the
 course listener. Use separate browser profiles for `CB_REVIEWER_A`, `CB_REVIEWER_B` and
 `CB_DEBRIEF`. Each reviewer submits both criterion ratings and reasons. When both submit, open
