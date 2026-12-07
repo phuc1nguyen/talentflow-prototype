@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from typing import Protocol
 
 from talentflow.core.screening.inference import Evaluation
 from talentflow.core.screening.queue import JobStatus
@@ -11,6 +12,8 @@ from talentflow.core.tenancy import (
   CandidateId,
   ClientPodId,
   ConfidentialityTier,
+  JobId,
+  RecruiterScope,
   SourceShortlistId,
   TenantId,
 )
@@ -26,6 +29,8 @@ class Decision(StrEnum):
 class ReviewFailure(StrEnum):
   unavailable = "unavailable"
   conflict = "conflict"
+  guest_source_unavailable = "guest_source_unavailable"
+  guest_redaction_refused = "guest_redaction_refused"
 
 
 def review_rationale(value: str) -> str:
@@ -55,6 +60,19 @@ class Approval:
   actor: ActorId
   rationale: str
   approved_at: datetime
+
+
+class ScreeningApprovals(Protocol):
+  """Approve the explicitly selected, in-scope Screening revision."""
+
+  def approve(
+    self,
+    scope: RecruiterScope,
+    actor: ActorId,
+    job_id: JobId,
+    expected_revision: int,
+    rationale: str,
+  ) -> Approval | ReviewFailure: ...
 
 
 @dataclass(frozen=True)

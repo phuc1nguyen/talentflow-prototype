@@ -70,6 +70,9 @@
 {% if decision and decision.decision.value == "shortlist" %}
 <section>
   <h2>Shortlist approval</h2>
+  {% if approval_error %}
+  <p role="alert">{{ approval_error }}</p>
+  {% endif %}
   {% if review.approval %}
   <dl>
     <dt>Approved revision</dt><dd>{{ review.approval.revision }}</dd>

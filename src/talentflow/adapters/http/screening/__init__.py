@@ -1,5 +1,6 @@
 """Scoped workbench, advisory Evaluation and explicit recruiter review."""
 
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
@@ -12,22 +13,45 @@ from talentflow.adapters.http.course import AUTH_HEADERS
 from talentflow.adapters.http.course_security import course_browser, course_session
 from talentflow.adapters.http.pages import RecruiterPages
 from talentflow.adapters.postgres.screening import PostgresScreeningReview
-from talentflow.core.screening.review import MAX_RATIONALE_LENGTH, Decision, ReviewFailure
+from talentflow.core.screening.review import (
+  MAX_RATIONALE_LENGTH,
+  Decision,
+  ReviewFailure,
+  ScreeningApprovals,
+)
 from talentflow.core.tenancy import JobId, RecruiterScope
 
 pages = RecruiterPages(__name__, label="Screening")
+_APPROVAL_ERRORS = {
+  ReviewFailure.guest_redaction_refused: (
+    "Guest redaction could not prepare this CV for sharing. Review the original CV in the "
+    "authorized workspace and upload a corrected CV for approval. Your disposition was saved."
+  ),
+  ReviewFailure.guest_source_unavailable: (
+    "The consented source CV could not be prepared for Guest Review. Check the original CV "
+    "and upload a readable, consented PDF. Your disposition was saved."
+  ),
+}
 
 
-def configure_screening(app: FastAPI, store: PostgresScreeningReview) -> None:
-  app.state.course_screening = store
+@dataclass(frozen=True)
+class _Screening:
+  review: PostgresScreeningReview
+  approvals: ScreeningApprovals
 
 
-def _store(request: Request) -> PostgresScreeningReview | None:
+def configure_screening(
+  app: FastAPI, store: PostgresScreeningReview, *, approvals: ScreeningApprovals
+) -> None:
+  app.state.course_screening = _Screening(store, approvals)
+
+
+def _store(request: Request) -> _Screening | None:
   store = getattr(request.app.state, "course_screening", None)
-  return store if isinstance(store, PostgresScreeningReview) else None
+  return store if isinstance(store, _Screening) else None
 
 
-def _required_store(request: Request) -> PostgresScreeningReview:
+def _required_store(request: Request) -> _Screening:
   store = _store(request)
   if store is None:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=AUTH_HEADERS)
@@ -49,13 +73,23 @@ def home(request: Request) -> HTMLResponse:
   store, session = _store(request), course_session(request)
   jobs = None
   if store is not None and session is not None and isinstance(session.scope, RecruiterScope):
-    jobs = store.workbench(session.scope)
+    jobs = store.review.workbench(session.scope)
   return pages.render(request, "home.html", jobs=jobs)
 
 
 @pages.router.get("/jobs/{job_id}", name="screening_job")
 def detail(request: Request, job_id: JobPath, recruiter: CourseRecruiterAuth) -> HTMLResponse:
-  review = _required_store(request).detail(recruiter.scope, job_id)
+  return _render_detail(request, job_id, recruiter)
+
+
+def _render_detail(
+  request: Request,
+  job_id: JobId,
+  recruiter: CourseRecruiterAuth,
+  *,
+  approval_error: str | None = None,
+) -> HTMLResponse:
+  review = _required_store(request).review.detail(recruiter.scope, job_id)
   if review is None:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=AUTH_HEADERS)
   browser = course_browser(request)
@@ -65,9 +99,16 @@ def detail(request: Request, job_id: JobPath, recruiter: CourseRecruiterAuth) ->
     else None
   )
   response = pages.render(
-    request, "job.html", review=review, csrf=csrf, max_rationale_length=MAX_RATIONALE_LENGTH
+    request,
+    "job.html",
+    review=review,
+    csrf=csrf,
+    max_rationale_length=MAX_RATIONALE_LENGTH,
+    approval_error=approval_error,
   )
   response.headers.update(AUTH_HEADERS)
+  if approval_error is not None:
+    response.status_code = status.HTTP_409_CONFLICT
   if csrf is not None:
     browser.set_form_cookie(response, csrf, purpose="actor_write")
   return response
@@ -131,7 +172,7 @@ async def disposition(
     revision, rationale, decision = await _review_form(request, recruiter.sid, edit=True)
     assert decision is not None
     outcome = await run_in_threadpool(
-      store.save_disposition,
+      store.review.save_disposition,
       recruiter.scope,
       recruiter.actor_id,
       job_id,
@@ -148,15 +189,15 @@ async def disposition(
   return _finish(request, job_id, outcome if isinstance(outcome, ReviewFailure) else None)
 
 
-@pages.router.post("/jobs/{job_id}/approve")
+@pages.router.post("/jobs/{job_id}/approve", response_model=None)
 async def approve(
   request: Request, job_id: JobPath, recruiter: CourseRecruiterAuth
-) -> RedirectResponse:
+) -> HTMLResponse | RedirectResponse:
   store = _required_store(request)
   try:
     revision, rationale, _ = await _review_form(request, recruiter.sid, edit=False)
     outcome = await run_in_threadpool(
-      store.approve, recruiter.scope, recruiter.actor_id, job_id, revision, rationale
+      store.approvals.approve, recruiter.scope, recruiter.actor_id, job_id, revision, rationale
     )
   except ValueError:
     raise HTTPException(
@@ -164,4 +205,9 @@ async def approve(
       detail="Select a shortlist revision and enter a rationale of up to 1,000 characters.",
       headers=AUTH_HEADERS,
     ) from None
+  message = _APPROVAL_ERRORS.get(outcome) if isinstance(outcome, ReviewFailure) else None
+  if message is not None:
+    return await run_in_threadpool(
+      _render_detail, request, job_id, recruiter, approval_error=message
+    )
   return _finish(request, job_id, outcome if isinstance(outcome, ReviewFailure) else None)

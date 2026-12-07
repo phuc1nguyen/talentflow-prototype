@@ -24,6 +24,8 @@ from talentflow.core.tenancy import (
 )
 from talentflow.lib.redaction import CandidateName, Profile, Refused, redact
 
+PROFILE_VERSION = "bp02-guest-baseline-v1"
+
 
 @dataclass(frozen=True)
 class Approval:

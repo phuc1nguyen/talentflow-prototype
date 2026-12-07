@@ -29,4 +29,7 @@ A new Disposition needs fresh approval. Worker completion writes neither record.
 Both mutations lock the same scoped job row before reading the current revision. The Postgres
 adapter exports `BoundScreeningApprovals` for callers that need to share the approval
 transaction. Its result identifies the Candidate, scope, source Shortlist, revision and
-approval provenance. The course app currently commits Screening approval on its own.
+approval provenance. The course app uses the [joint approval adapter](../../src/talentflow/adapters/postgres/shortlists/approval.py)
+to commit that approval and its Guest Review projection together. If the consented source
+cannot be prepared, the approval attempt rolls back and the Recruiter sees an actionable
+message on the review page. The previously saved Disposition remains available.

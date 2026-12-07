@@ -17,13 +17,12 @@ from talentflow.core.tenancy import (
 )
 from talentflow.lib.redaction import CandidateName, Refused
 
-from .preparation import Approval, CandidatePages, prepare_approval
+from .preparation import PROFILE_VERSION, Approval, CandidatePages, prepare_approval
 from .seed_input import BILINGUAL_NAME_PARTS, BILINGUAL_PAGES, OVERLAP_PAGES
 from .store import ProjectionWriter
 
 INITIAL_APPROVED_AT = datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
 INITIAL_WITHDRAWN_AT = datetime(2026, 12, 1, 9, 45, tzinfo=UTC)
-PROFILE_VERSION = "bp02-guest-baseline-v1"
 
 
 # Each authorized synthetic seed binding carries the approving principal separately from its scope.

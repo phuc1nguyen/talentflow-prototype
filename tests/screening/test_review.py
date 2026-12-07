@@ -188,7 +188,7 @@ def test_recruiter_sees_evidence_saves_and_approves_exact_revision(
   assert current.approval is None
   with database.transaction(scope) as conn:
     assert conn.execute(text("SELECT revision FROM screening_approvals")).scalar_one() == 1
-    assert conn.execute(text("SELECT count(*) FROM approved_shortlist_revisions")).scalar_one() == 0
+    assert conn.execute(text("SELECT revision FROM approved_shortlist_revisions")).scalar_one() == 1
   with database.transaction(ShortlistScope(scope.tenant, ShortlistId("shl_unrelated"))) as conn:
     assert conn.execute(text("SELECT count(*) FROM screening_dispositions")).scalar_one() == 0
     assert conn.execute(text("SELECT count(*) FROM screening_approvals")).scalar_one() == 0

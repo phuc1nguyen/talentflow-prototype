@@ -28,7 +28,10 @@ from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.scorecards import PostgresScorecards
 from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
 from talentflow.adapters.postgres.sharing import SharingStore
-from talentflow.adapters.postgres.shortlists import PostgresApprovedShortlists
+from talentflow.adapters.postgres.shortlists import (
+  PostgresApprovedShortlists,
+  PostgresShortlistApprovals,
+)
 from talentflow.config import Settings
 from talentflow.core.identity import TokenVerifier
 
@@ -94,7 +97,9 @@ def build_app(settings: Settings, *, local_keys: Path = LOCAL_KEYS) -> FastAPI:
     )
     queue = PostgresJobQueue(database)
     configure_intake(app, store=IntakeStore(database, queue), queue=queue)
-    configure_screening(app, PostgresScreeningReview(database))
+    configure_screening(
+      app, PostgresScreeningReview(database), approvals=PostgresShortlistApprovals(database)
+    )
     configure_scorecards(app, PostgresScorecards(database))
     configure_sharing(
       app,

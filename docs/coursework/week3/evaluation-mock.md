@@ -138,10 +138,53 @@ Run the [PDF replay](../../../tests/screening/test_pdf_replay.py) and
 uv run --locked pytest tests/screening/test_pdf_replay.py tests/screening/test_review.py
 ```
 
+## Live Screening to Guest Review
+
+Start the local worker replay with a new profile name, such as `screening-sharing-demo`.
+Run `just migrate` and `just seed-demo` on that profile. Before uploading, open `/sharing/`
+as the signed-in Silico Recruiter and verify that no approved Shortlists or saved
+publications are present.
+
+```sh
+just db-up screening-sharing-demo
+source .keys/demo-screening-sharing-demo.env
+just migrate
+just seed-demo
+PORT=8095 just demo
+```
+
+1. Upload the [live Shortlist CV](../../../tests/screening/fixtures/fixture-s05-live-approved-cv.pdf)
+   with the Silico Requisition, CandidateName, tier and consent described above. In another
+   shell, load the same profile with `source .keys/demo-screening-sharing-demo.env` and run
+   `just worker --scope silico-reference --once`.
+2. Open the Screening review, save a **Shortlist** Disposition and approve its exact
+   revision. Approval runs native guest Redaction on the consented source PDF. Screening
+   approval and the guest-safe projection commit together.
+3. In `/sharing/`, find the same source Shortlist and revision in **Approved Shortlists**,
+   preview the packet and select **Publish Shortlist**. Open the one-time Guest Review
+   Link in an independent browser profile without signing in as a Recruiter. Confirm the
+   invitation. The browser continues to `/guest/sharing/view`. Reload it and verify page 3
+   contains the audit evidence and page 4 contains “Live handoff rehearsal alpha.” To
+   check restart persistence, stop the app and repeat `PORT=8095 just demo` with the same
+   profile and demo keys, then reload in the same guest profile.
+4. Separately upload the [guest refusal CV](../../../tests/screening/fixtures/fixture-s05-live-held-cv.pdf)
+   using the same form settings. Process it and confirm it reaches a 0.85 advisory
+   Evaluation. Save a **Shortlist** Disposition and try to approve its revision.
+   Guest Redaction reports a hold in Screening with guidance to correct the source.
+   The saved Disposition remains visible. The refused revision stays unavailable in the
+   Sharing picker and yields no guest packet.
+
+The [joint handoff tests](../../../tests/test_shortlist_handoff.py) also exercise the exact
+revision, out-of-scope access and atomic rollback under the application database login.
+
+```sh
+uv run --locked pytest tests/test_shortlist_handoff.py
+```
+
 This demonstration uses single-Candidate Shortlists, text-layer PDFs and literal matching
-against four fictional Requisition criteria. Approval is recorded in Screening. Delivery
-through the guest redaction and publication workflow is a separate integration. Model quality,
-OCR, hiring outcomes and batch capacity above 25 CVs remain unmeasured.
+against four fictional Requisition criteria. The live guest replay covers Silico. The
+[Sharing guide](../../agents/sharing.md) describes the separate seeded Carbon Bank control.
+Model quality, OCR, hiring outcomes and batch capacity above 25 CVs remain unmeasured.
 
 [Glossary](../../../GLOSSARY.md#screening) · [Redaction guide](../../agents/redaction.md) ·
 [Postgres queue ADR](../../adr/0002-postgres-job-queue.md).

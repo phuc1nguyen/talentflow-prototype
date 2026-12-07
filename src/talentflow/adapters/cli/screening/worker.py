@@ -1,17 +1,13 @@
 """Run the local Stage 04 worker under explicit synthetic poll scopes."""
 
 import argparse
-import logging
 import sys
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from io import BytesIO
-
-from pypdf import PdfReader
-from pypdf.errors import PyPdfError
 
 from talentflow.adapters.identity.course import CARBON_BANK, OTHER_POD, REFERENCE_POD, SILICO
+from talentflow.adapters.pdf import read_text_pages
 from talentflow.core.screening.inference import InvalidEvaluationInput, evaluate
 from talentflow.core.screening.queue import JobOutcome, JobQueue, TriageReason
 from talentflow.core.screening.worker import ScreeningInput, ScreeningInputs, run_once
@@ -31,14 +27,8 @@ _POLL_SCOPES = {
 
 def _process(data: ScreeningInput) -> JobOutcome:
   """A small, text-layer-only PDF adapter for the queue runner."""
-  try:
-    pdf = PdfReader(BytesIO(data.pdf), strict=True)
-    if pdf.is_encrypted:
-      return TriageReason.unreadable_pdf
-    pages = tuple(page.extract_text() for page in pdf.pages)
-  except PyPdfError, ValueError:
-    return TriageReason.unreadable_pdf
-  if not any(page.strip() for page in pages):
+  pages = read_text_pages(data.pdf)
+  if pages is None:
     return TriageReason.unreadable_pdf
 
   safe = redact(pages, name=data.name, profile=Profile.model)
@@ -66,8 +56,6 @@ def worker_options(argv: Sequence[str]) -> WorkerOptions:
 
 
 def run_worker(queue: JobQueue, inputs: ScreeningInputs, options: WorkerOptions) -> int:
-  # Parser diagnostics can contain input. The worker reports only stable status reasons.
-  logging.getLogger("pypdf").setLevel(logging.CRITICAL + 1)
   try:
     while True:
       worked = False

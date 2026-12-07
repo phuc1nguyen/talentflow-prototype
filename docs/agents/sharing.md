@@ -14,6 +14,11 @@ before writing a projection. The reader exposes eligible revisions. A refused at
 release projection.
 See [the approved projection](../../src/talentflow/core/sharing/projection.py) and
 [the Redaction producer](../../src/talentflow/adapters/postgres/shortlists/preparation.py).
+The [live approval adapter](../../src/talentflow/adapters/postgres/shortlists/approval.py)
+uses one Recruiter-scoped Postgres transaction for Screening approval, reading the consented
+source through Intake and writing the guest-safe projection. An exact approval retry preserves
+the existing record, including its withdrawal state. Publication still requires the Recruiter
+to select and publish an eligible revision in Sharing.
 
 For publishing, lock and recheck the exact revision with
 `BoundApprovedShortlists(connection).get_for_release` before handing it to `BoundSharingStore`

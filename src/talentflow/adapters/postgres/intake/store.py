@@ -1,11 +1,12 @@
 """Admit an upload and its operation receipt and queue row in one scoped transaction."""
 
 import json
+from dataclasses import dataclass, field
 from hashlib import sha256
-from typing import TypedDict, cast
+from typing import Any, TypedDict, cast
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import Connection, Row, Select, select
 from sqlalchemy.dialects.postgresql import insert
 
 from talentflow.adapters.postgres import Database
@@ -23,9 +24,11 @@ from talentflow.core.tenancy import (
   ActorId,
   CandidateId,
   ClientPodId,
+  ConfidentialityTier,
   JobId,
   RecruiterScope,
   RequisitionId,
+  TenantId,
 )
 from talentflow.lib.redaction import CandidateName
 
@@ -50,6 +53,68 @@ def _fingerprint(requisition: RequisitionId, policy_version: str, upload: CvUplo
     upload.consent_at.isoformat(),
   )
   return sha256(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+
+def _consented_source(
+  tenant: TenantId, candidate: CandidateId
+) -> Select[bytes, str, str, str, str, str, str]:
+  return select(
+    cv_uploads.c.content,
+    cv_uploads.c.family_name,
+    cv_uploads.c.middle_name,
+    cv_uploads.c.given_name,
+    cv_uploads.c.family_accent_free,
+    cv_uploads.c.middle_accent_free,
+    cv_uploads.c.given_accent_free,
+  ).where(
+    cv_uploads.c.tenant_id == tenant.value,
+    cv_uploads.c.candidate_id == candidate.value,
+    cv_uploads.c.pdpa_consent_ts.is_not(None),
+  )
+
+
+def _candidate_name(row: Row[*tuple[Any, ...]]) -> CandidateName:
+  return CandidateName(
+    row.family_name,
+    row.middle_name,
+    row.given_name,
+    row.family_accent_free,
+    row.middle_accent_free,
+    row.given_accent_free,
+  )
+
+
+@dataclass(frozen=True)
+class ConsentedCv:
+  requisition: RequisitionId
+  pdf: bytes = field(repr=False)
+  name: CandidateName = field(repr=False)
+
+
+class BoundConsentedCvs:
+  """Load one consented source on the caller's recruiter-scoped connection."""
+
+  def __init__(self, connection: Connection) -> None:
+    self._connection = connection
+
+  def load(
+    self,
+    tenant: TenantId,
+    candidate: CandidateId,
+    pod: ClientPodId | None,
+    tier: ConfidentialityTier,
+  ) -> ConsentedCv | None:
+    row = self._connection.execute(
+      _consented_source(tenant, candidate)
+      .add_columns(cv_uploads.c.requisition_id)
+      .where(
+        cv_uploads.c.pod_id.is_not_distinct_from(pod.value if pod else None),
+        cv_uploads.c.confidentiality_tier == tier.value,
+      )
+    ).one_or_none()
+    if row is None:
+      return None
+    return ConsentedCv(RequisitionId(row.requisition_id), row.content, _candidate_name(row))
 
 
 class IntakeStore:
@@ -152,20 +217,8 @@ class IntakeStore:
     """Implement the screening input port using consented rows within requester scope."""
     with self._database.transaction(scope) as connection:
       row = connection.execute(
-        select(
-          cv_uploads.c.content,
-          cv_uploads.c.family_name,
-          cv_uploads.c.middle_name,
-          cv_uploads.c.given_name,
-          cv_uploads.c.family_accent_free,
-          cv_uploads.c.middle_accent_free,
-          cv_uploads.c.given_accent_free,
-          cv_uploads.c.policy_version,
-          cv_uploads.c.criteria,
-        ).where(
-          cv_uploads.c.tenant_id == scope.tenant.value,
-          cv_uploads.c.candidate_id == candidate.value,
-          cv_uploads.c.pdpa_consent_ts.is_not(None),
+        _consented_source(scope.tenant, candidate).add_columns(
+          cv_uploads.c.policy_version, cv_uploads.c.criteria
         )
       ).one_or_none()
     if row is None:
@@ -173,14 +226,7 @@ class IntakeStore:
     criteria = cast("list[_CriterionRecord]", row.criteria)
     return ScreeningInput(
       pdf=row.content,
-      name=CandidateName(
-        row.family_name,
-        row.middle_name,
-        row.given_name,
-        row.family_accent_free,
-        row.middle_accent_free,
-        row.given_accent_free,
-      ),
+      name=_candidate_name(row),
       policy=EvaluationPolicy(
         row.policy_version,
         tuple(Criterion(**criterion) for criterion in criteria),

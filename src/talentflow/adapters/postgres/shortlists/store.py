@@ -67,6 +67,17 @@ class ProjectionWriter:
   def __init__(self, connection: Connection) -> None:
     self._connection = connection
 
+  def recorded(
+    self, source_shortlist_id: SourceShortlistId, revision: int
+  ) -> ApprovedShortlist | None:
+    """Find the exact immutable record, including a withdrawn revision, for approval retries."""
+    row = (
+      self._connection.execute(select(revisions).where(*_key(source_shortlist_id, revision)))
+      .mappings()
+      .one_or_none()
+    )
+    return from_record(row) if row is not None else None
+
   def insert(self, approved: ApprovedShortlist) -> None:
     """Insert a new immutable revision using the caller's approval transaction."""
     self._connection.execute(insert(revisions).values(**to_record(approved)))
