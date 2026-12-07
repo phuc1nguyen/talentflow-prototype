@@ -1,0 +1,92 @@
+{% extends "recruiter.html" %}
+{% block title %}CV screening review{% endblock %}
+{% block content %}
+<p><a href="/screening/">Back to Screening</a></p>
+<h1>CV screening review</h1>
+<dl>
+  <dt>CV job</dt><dd>{{ review.job.id.value }}</dd>
+  <dt>Candidate</dt><dd>{{ review.candidate.value }}</dd>
+  <dt>Status</dt><dd>{{ "Manual triage" if review.job.triage_reason else review.job.status.value | capitalize }}</dd>
+</dl>
+{% if review.job.triage_reason %}
+<p>{{ review.job.triage_reason.value | replace("_", " ") | capitalize }}. Review the original CV manually.</p>
+{% elif review.evaluation %}
+{% set evaluation = review.evaluation %}
+<section>
+  <h2>Advisory Evaluation</h2>
+  <p>Recommendation: <strong>{{ evaluation.band.value | capitalize }}</strong> ({{ "%.2f" | format(evaluation.score) }})</p>
+  <p>Policy version {{ evaluation.policy_version }}</p>
+  <h3>Matched qualifications</h3>
+  {% if evaluation.matched %}
+  <ul>
+    {% for match in evaluation.matched %}
+      <li data-criterion="{{ match.criterion }}">{{ match.criterion | replace("_", " ") | capitalize }} · Page {{ match.page }} · <q>{{ match.excerpt }}</q></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>No matching evidence.</p>
+  {% endif %}
+  <h3>Missing qualifications</h3>
+  {% if evaluation.missing %}
+  <ul>
+    {% for criterion in evaluation.missing %}
+      <li>{{ criterion | replace("_", " ") | capitalize }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>All qualifications matched.</p>
+  {% endif %}
+</section>
+<section>
+  <h2>Recruiter disposition</h2>
+  {% set decision = review.disposition %}
+  {% set revision = decision.revision if decision else 0 %}
+  {% if decision %}
+  <dl>
+    <dt>Shortlist</dt><dd>{{ review.shortlist.value }}</dd>
+    <dt>Revision</dt><dd>{{ revision }}</dd>
+    <dt>Decision</dt><dd>{{ decision.decision.value | capitalize }}</dd>
+    <dt>Rationale</dt><dd>{{ decision.rationale }}</dd>
+    <dt>Recorded by</dt><dd>{{ decision.actor.value }} · <time datetime="{{ decision.recorded_at.isoformat() }}">{{ decision.recorded_at.isoformat(timespec="seconds") }}</time></dd>
+  </dl>
+  {% else %}
+  <p>Awaiting recruiter decision.</p>
+  {% endif %}
+  <form method="post" action="/screening/jobs/{{ review.job.id.value }}/disposition">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="expected_revision" value="{{ revision }}">
+    <label for="decision">Decision</label>
+    <select id="decision" name="decision" required>
+      <option value="">Choose a decision</option>
+      <option value="shortlist">Shortlist</option>
+      <option value="hold">Hold for review</option>
+    </select>
+    <label for="disposition-rationale">Decision rationale</label>
+    <textarea id="disposition-rationale" name="rationale" maxlength="{{ max_rationale_length }}" required></textarea>
+    <button type="submit">{{ "Save new revision" if decision else "Save disposition" }}</button>
+  </form>
+</section>
+{% if decision and decision.decision.value == "shortlist" %}
+<section>
+  <h2>Shortlist approval</h2>
+  {% if review.approval %}
+  <dl>
+    <dt>Approved revision</dt><dd>{{ review.approval.revision }}</dd>
+    <dt>Approval rationale</dt><dd>{{ review.approval.rationale }}</dd>
+    <dt>Approved by</dt><dd>{{ review.approval.actor.value }} · <time datetime="{{ review.approval.approved_at.isoformat() }}">{{ review.approval.approved_at.isoformat(timespec="seconds") }}</time></dd>
+  </dl>
+  {% else %}
+  <form method="post" action="/screening/jobs/{{ review.job.id.value }}/approve">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="expected_revision" value="{{ revision }}">
+    <label for="approval-rationale">Approval rationale</label>
+    <textarea id="approval-rationale" name="rationale" maxlength="{{ max_rationale_length }}" required></textarea>
+    <button type="submit">Approve revision {{ revision }}</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% else %}
+<p><a href="{{ url_for('screening_job', job_id=review.job.id.value) }}">Refresh job status</a>.</p>
+{% endif %}
+{% endblock %}

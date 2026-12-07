@@ -24,6 +24,7 @@ _POLL_SCOPES = {
     SILICO, frozenset({REFERENCE_POD}), ConfidentialityTier.restricted
   ),
   "silico-other": RecruiterScope(SILICO, frozenset({OTHER_POD}), ConfidentialityTier.restricted),
+  "carbon-bank-tier2": RecruiterScope(CARBON_BANK, frozenset(), ConfidentialityTier.restricted),
   "carbon-bank": RecruiterScope(CARBON_BANK, frozenset(), ConfidentialityTier.exec_band_l9),
 }
 

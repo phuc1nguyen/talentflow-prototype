@@ -6,5 +6,6 @@
 {% if job.triage_reason %}
 <p>{{ job.triage_reason.value | replace("_", " ") | capitalize }}. Review the CV manually.</p>
 {% endif %}
+<p><a href="{{ url_for('screening_job', job_id=job.id.value) }}">Open screening review</a></p>
 <p><a href="/intake/">Back to intake</a></p>
 {% endblock %}

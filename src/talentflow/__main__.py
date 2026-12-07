@@ -19,13 +19,14 @@ from talentflow.adapters.http.auth import RefuseAllTokens
 from talentflow.adapters.http.course_security import CourseBrowser
 from talentflow.adapters.http.intake import configure_intake
 from talentflow.adapters.http.scorecards import configure_scorecards
+from talentflow.adapters.http.screening import configure_screening
 from talentflow.adapters.http.sharing import configure_sharing
 from talentflow.adapters.identity.course import CourseSessions
 from talentflow.adapters.identity.tokens import JwtTokenVerifier, KeySet, SigningKey
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.scorecards import PostgresScorecards
-from talentflow.adapters.postgres.screening import PostgresJobQueue
+from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
 from talentflow.adapters.postgres.sharing import SharingStore
 from talentflow.adapters.postgres.shortlists import PostgresApprovedShortlists
 from talentflow.config import Settings
@@ -93,6 +94,7 @@ def build_app(settings: Settings, *, local_keys: Path = LOCAL_KEYS) -> FastAPI:
     )
     queue = PostgresJobQueue(database)
     configure_intake(app, store=IntakeStore(database, queue), queue=queue)
+    configure_screening(app, PostgresScreeningReview(database))
     configure_scorecards(app, PostgresScorecards(database))
     configure_sharing(
       app,

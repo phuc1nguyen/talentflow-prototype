@@ -35,6 +35,7 @@ cv_uploads = Table(
   Column("requester_id", Text, nullable=False),
   Column("filename", Text, nullable=False),
   Column("content", LargeBinary, nullable=False),
+  Column("clearance_marker", Text),
   Column("family_name", Text, nullable=False),
   Column("middle_name", Text, nullable=False),
   Column("given_name", Text, nullable=False),
