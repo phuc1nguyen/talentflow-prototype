@@ -25,6 +25,40 @@ The selection builds on the shared Stage 04 anchor and Stage 05 deal path. The e
 
 The case estimates come from `Class 6 Hands On/FDE_Session_6_Combined_Flows_Handout.html`, CB-F4 and SI-F4, and row 3 of `chartCarbonTime` and `chartSilicoTime`. The dated developer replay used the browser, installed worker and scoped Postgres application login. For a comparable pilot measure, record intake to first reviewable result and review start to saved decision separately. Measure active Recruiter handling separately from elapsed time. The current evidence covers small batches, single-Candidate Shortlists and text-layer PDFs. OCR, model quality and loads above 25 CVs remain unmeasured. [PDF fixtures](../../../tests/screening/fixtures/README.md) · [PDF replay tests](../../../tests/screening/test_pdf_replay.py).
 
+### Duplicate-board fixture and Stage 04 replay
+
+Load both synthetic sourcing rows from the repository root. The ITviec and TopDev entries
+have different source references and share one fictional Candidate key, one existing high-fit
+CV and the seeded Carbon Bank reconciliation analyst Requisition (`req_4d7yr5v2`). The
+references and their association with one Candidate are **assumed**. The Session 6 deck
+calls for duplicate board entries in the Artifact 10 test data
+(`Class Recordings and Notes/FDE_Session_6_Slide_Deck-v2.pptx.pdf`, PDF pp. 12–13).
+The combined handout places automated board intake and Candidate merging in Stage 03
+(`Class 6 Hands On/FDE_Session_6_Combined_Flows_Handout.html`, CB-F3 and SI-F3).
+[Fixture inventory](../../../tests/screening/fixtures/README.md) · [Sourcing rows](../../../tests/screening/fixtures/duplicate-board-entries.json).
+
+```sh
+uv run --locked python -m json.tool tests/screening/fixtures/duplicate-board-entries.json
+uv run --locked pytest tests/screening/test_duplicate_board_entries.py
+```
+
+Select the **ITviec** row, `synthetic-itviec-bp13-01`, and use only its `cv_path` for the
+upload. Start the [Stage 04 demo](startup-and-reset.md#stage-04--both-pilot-configurations)
+with a fresh Postgres profile name, such as `week3-duplicate-board`, and a free loopback
+port. Sign in as `CB_T3` and open the Carbon Bank reconciliation analyst Requisition.
+Use the [high-fit CV's synthetic name and consent fields](evaluation-mock.md#four-page-cv-and-human-review-replay)
+and set Confidentiality Tier to **3**. Submit the PDF once and open **Check job status**.
+Confirm **Queued** before processing.
+
+In a second shell at the repository root, source the same demo profile and run
+`just worker --scope carbon-bank --once`. Refresh the original job and open its
+Screening review. Check that the saved Evaluation recommends **Shortlist (0.85)**,
+cites audit evidence on page 3 and shows Continuity missing. Confirm the review is
+awaiting a Recruiter decision. Choose **Hold**, enter a rationale such as
+“Confirm continuity experience”, and save the Disposition. Reload and verify both the
+Evaluation and the saved Hold for that job. The replay records two loaded sourcing rows
+and one explicitly selected CV upload to the ATS.
+
 ## Blueprint 2 · Stage 05 · Silico Shortlist preparation and guest delivery
 
 | Step | As-Is | To-Be · Zero-Switch Path |

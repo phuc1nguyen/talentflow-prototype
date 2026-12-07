@@ -1,6 +1,8 @@
-# Synthetic Stage 04 PDF fixtures
+# Synthetic screening fixtures
 
 The four-page CVs use the fictional bilingual paragraphs in the [demo seed](../../../src/talentflow/adapters/postgres/shortlists/seed_input.py). The changed, mid and low variants replace or move individual lines. The separate overlap PDF exercises model redaction refusal. The [replay tests](../test_pdf_replay.py) check every text line after extracting the actual PDFs.
+
+The [duplicate-board fixture](duplicate-board-entries.json) contains two synthetic sourcing rows, one from ITviec and one from TopDev. The source references and their association with one fictional Candidate are **assumed**. Both rows point to the existing [high-fit CV](fixture-s04-si-high-cv.pdf) and the seeded Carbon Bank reconciliation analyst Requisition. The [fixture check](../test_duplicate_board_entries.py) checks the pair and its shared PDF. The [Artifact 10 walkthrough](../../../docs/coursework/week3/artifact-10.md#duplicate-board-fixture-and-stage-04-replay) loads both rows and screens the CV from one selected entry.
 
 The two Stage 05 live variants use the same bilingual CV. The positive CV adds a unique technical line on page 4. The refusal CV has a labeled employer whose name overlaps an email on page 3. Model redaction can complete and preserves the evaluation evidence. Guest redaction refuses the same PDF. The [joint handoff tests](../../test_shortlist_handoff.py) upload both files, run the worker, and exercise human approval and its publication boundary.
 

@@ -1,0 +1,16 @@
+[
+  {
+    "board": "ITviec",
+    "source_ref": "synthetic-itviec-bp13-01",
+    "candidate_key": "synthetic-bp13-candidate-01",
+    "requisition_id": "req_4d7yr5v2",
+    "cv_path": "tests/screening/fixtures/fixture-s04-si-high-cv.pdf"
+  },
+  {
+    "board": "TopDev",
+    "source_ref": "synthetic-topdev-bp13-01",
+    "candidate_key": "synthetic-bp13-candidate-01",
+    "requisition_id": "req_4d7yr5v2",
+    "cv_path": "tests/screening/fixtures/fixture-s04-si-high-cv.pdf"
+  }
+]
