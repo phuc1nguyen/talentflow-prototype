@@ -1,3 +1,10 @@
+---
+title: Intake
+date: 2026-12-06
+tags: [agents, intake, postgres]
+status: active
+---
+
 # Intake
 
 Intake owns the Requisition, the CV bytes and filename, and the consented upload. The local
@@ -16,4 +23,5 @@ Pod and Clearance on each persisted row. Each distinct operation has its own CV 
 
 The intake adapter implements screening's consented input read port. It loads the input and the
 frozen policy under the requester scope and leaves the original filename in intake.
-See [[screening]] and [[../coursework/week3/evaluation-mock]].
+See [the screening guide](screening.md) and
+[the Evaluation mock](../coursework/week3/evaluation-mock.md).

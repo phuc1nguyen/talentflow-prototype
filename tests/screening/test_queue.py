@@ -6,6 +6,7 @@ from threading import Barrier
 
 import pytest
 from local_demo_db import install_demo_fixtures
+from psycopg.errors import InsufficientPrivilege
 from sqlalchemy import text
 from sqlalchemy.exc import DatabaseError
 from support import CARBON_BANK, Postgres, recruiter
@@ -24,6 +25,9 @@ from talentflow.core.tenancy import (
   JobId,
   RecruiterScope,
   RequisitionId,
+  ReviewerActorScope,
+  ShortlistId,
+  ShortlistScope,
 )
 
 POD = ClientPodId("pod_7p2m")
@@ -279,3 +283,111 @@ def test_integrated_poll_requires_the_same_tenant_and_confidentiality_tier(
   assert status is not None
   assert status.status == JobState.completed
   assert queue.status(tier2, job_id) is None
+
+
+@pytest.mark.parametrize(
+  "overrides",
+  [
+    pytest.param({"requested_pods": []}, id="changed-requester-pods"),
+    pytest.param({"requested_clearance": 3}, id="changed-requester-clearance"),
+    pytest.param({"status": "completed", "attempt": 1}, id="job-starts-completed"),
+    pytest.param({"requester": "act_9k2mz7r6"}, id="wrong-upload-requester"),
+  ],
+)
+def test_job_insert_requires_queued_state_and_captured_requester_scope(
+  queued: tuple[PostgresJobQueue, IntakeStore, JobId],
+  database: Database,
+  overrides: dict[str, object],
+) -> None:
+  queue, _, job_id = queued
+  assert queue.status(SCOPE, job_id) is not None
+  params = {
+    "job": job_id.value,
+    "requested_pods": [POD.value],
+    "requested_clearance": ConfidentialityTier.restricted.value,
+    "status": JobState.queued.value,
+    "attempt": 0,
+    "requester": REQUESTER.value,
+  }
+  with (
+    pytest.raises(
+      DatabaseError, match='row-level security policy for table "screening_jobs"'
+    ) as denied,
+    database.transaction(SCOPE) as connection,
+  ):
+    connection.execute(
+      text("""
+        INSERT INTO screening_jobs (
+          tenant_id, id, pod_id, confidentiality_tier, candidate_id,
+          requester_id, requester_pod_ids, requester_clearance, status, attempt
+        )
+        SELECT tenant_id, 'job_scope_probe', pod_id, confidentiality_tier, candidate_id,
+          :requester, CAST(:requested_pods AS text[]), :requested_clearance, :status, :attempt
+        FROM screening_jobs WHERE id = :job
+      """),
+      params | overrides,
+    )
+  assert isinstance(denied.value.orig, InsufficientPrivilege)
+  assert queue.status(SCOPE, JobId("job_scope_probe")) is None
+
+
+@pytest.mark.parametrize("initial", [JobState.queued, JobState.triage])
+def test_evaluation_insert_requires_a_completed_job(
+  queued: tuple[PostgresJobQueue, IntakeStore, JobId],
+  database: Database,
+  initial: JobState,
+) -> None:
+  queue, intake, job_id = queued
+  if initial is JobState.triage:
+    assert run_once(queue, intake, lambda _input: TriageReason.unreadable_pdf, SCOPE)
+  status = queue.status(SCOPE, job_id)
+  assert status is not None and status.status is initial
+  with (
+    pytest.raises(
+      DatabaseError, match='row-level security policy for table "screening_evaluations"'
+    ) as denied,
+    database.transaction(SCOPE) as connection,
+  ):
+    connection.execute(
+      text("""
+        INSERT INTO screening_evaluations (
+          tenant_id, job_id, pod_id, confidentiality_tier, candidate_id, result
+        )
+        SELECT tenant_id, id, pod_id, confidentiality_tier, candidate_id, '{}'::jsonb
+        FROM screening_jobs WHERE id = :job
+      """),
+      {"job": job_id.value},
+    )
+  assert isinstance(denied.value.orig, InsufficientPrivilege)
+  assert evaluation_counts(database, job_id) == [0, 0, 0, 0]
+
+
+def test_same_tenant_shortlist_and_reviewer_scopes_see_no_stage04_relations(
+  queued: tuple[PostgresJobQueue, IntakeStore, JobId], database: Database
+) -> None:
+  queue, intake, _ = queued
+  allowed = recruiter(tenant=CARBON_BANK)
+  job_id = submit(
+    intake,
+    2,
+    scope=allowed,
+    tier=ConfidentialityTier.exec_band_l9,
+    req=RequisitionId("req_4d7yr5v2"),
+    actor=ActorId("act_4d7yr5v2"),
+  )
+  assert run_once(queue, intake, mock_processor, allowed)
+  status = queue.status(allowed, job_id)
+  assert status is not None and status.status is JobState.completed
+  counts = text("""
+    SELECT (SELECT count(*) FROM intake_requisitions),
+      (SELECT count(*) FROM intake_cv_uploads), (SELECT count(*) FROM intake_operations),
+      (SELECT count(*) FROM screening_jobs), (SELECT count(*) FROM screening_evaluations)
+  """)
+  with database.transaction(allowed) as connection:
+    assert tuple(connection.execute(counts).one()) == (1, 1, 1, 1, 1)
+  for denied in (
+    ShortlistScope(CARBON_BANK, ShortlistId("shl_scope_control")),
+    ReviewerActorScope(CARBON_BANK, ActorId("act_3r8xn2q6")),
+  ):
+    with database.transaction(denied) as connection:
+      assert tuple(connection.execute(counts).one()) == (0, 0, 0, 0, 0), denied

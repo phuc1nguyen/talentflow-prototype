@@ -97,5 +97,5 @@ BP06 covers the full PDF processing and human review replay, including changes t
 later-page content. The contract demonstrates deterministic behavior on synthetic fixtures.
 Provider quality, production throughput, and hiring outcomes remain unmeasured.
 
-[[../../../GLOSSARY#Screening Job|Glossary]] · [[../../agents/redaction|Redaction guide]] ·
-[[../../adr/0002-postgres-job-queue|Postgres queue ADR]].
+[Glossary](../../../GLOSSARY.md#hiring) · [Redaction guide](../../agents/redaction.md) ·
+[Postgres queue ADR](../../adr/0002-postgres-job-queue.md).
