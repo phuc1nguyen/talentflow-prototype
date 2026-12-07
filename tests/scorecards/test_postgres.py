@@ -99,10 +99,10 @@ def _answer(
   }
 
 
-def _debrief() -> dict[str, str | int]:
+def _debrief(actor: ActorId = DEBRIEF) -> dict[str, str | int]:
   return {
     **REVIEW_KEY,
-    "actor": DEBRIEF.value,
+    "actor": actor.value,
     "decision": DEBRIEF_DECISION.value,
     "reason": DEBRIEF_REASON,
   }
@@ -254,6 +254,58 @@ def test_only_the_assigned_reviewer_or_scoped_debrief_recruiter_can_open_the_pan
     ):
       connection.execute(INSERT_DEBRIEF, _debrief())
     assert isinstance(debrief_denied.value.orig, InsufficientPrivilege)
+
+
+def test_unassigned_reviewer_cannot_submit_under_their_own_identity(seeded: Database) -> None:
+  with pytest.raises(DBAPIError) as denied, seeded.transaction(UNASSIGNED) as connection:
+    identity = connection.execute(text("SELECT current_user, app.actor_id()")).one()
+    assert tuple(identity) == (APP_LOGIN, UNASSIGNED.actor.value)
+    connection.execute(INSERT_ANSWER, _answer(UNASSIGNED, ANSWERS_A, "scd_unassigned"))
+  assert isinstance(denied.value.orig, InsufficientPrivilege)
+
+
+def test_ordinary_recruiter_cannot_record_a_debrief_under_their_own_identity(
+  seeded: Database,
+) -> None:
+  review = PostgresScorecards(seeded)
+  scope = recruiter(tenant=CARBON_BANK)
+  review.submit(REVIEWER_A, DEFAULT_PANEL, 1, ANSWERS_A)
+  review.submit(REVIEWER_B, DEFAULT_PANEL, 1, ANSWERS_B)
+  complete = review.review(scope, DEFAULT_PANEL, recruiter_actor=DEBRIEF)
+  assert complete.revealed_at is not None
+  assert complete.debrief is None
+
+  with (
+    pytest.raises(DBAPIError) as denied,
+    seeded.transaction(scope, debrief_actor=GENERIC_RECRUITER) as connection,
+  ):
+    identity = connection.execute(text("SELECT current_user, app.debrief_actor_id()")).one()
+    assert tuple(identity) == (APP_LOGIN, GENERIC_RECRUITER.value)
+    connection.execute(INSERT_DEBRIEF, _debrief(GENERIC_RECRUITER))
+  assert isinstance(denied.value.orig, InsufficientPrivilege)
+  assert review.review(scope, DEFAULT_PANEL, recruiter_actor=DEBRIEF) == complete
+
+
+def test_repeat_seed_preserves_completed_panel_and_refuses_fixture_drift(
+  seeded: Database, postgres: Postgres, monkeypatch: pytest.MonkeyPatch
+) -> None:
+  review = PostgresScorecards(seeded)
+  scope = recruiter(tenant=CARBON_BANK, clearance=ConfidentialityTier.restricted)
+  a = review.submit(REVIEWER_A, DEFAULT_PANEL, 1, ANSWERS_A)
+  b = review.submit(REVIEWER_B, DEFAULT_PANEL, 1, ANSWERS_B)
+  debrief = review.save_debrief(scope, DEFAULT_PANEL, DEBRIEF, DEBRIEF_DECISION, DEBRIEF_REASON)
+  complete = review.review(scope, DEFAULT_PANEL, recruiter_actor=DEBRIEF)
+  assert set(complete.submissions) == {a, b}
+  assert complete.revealed_at is not None
+  assert complete.debrief == debrief
+
+  install_stage07(postgres.owner_url)
+  assert review.review(scope, DEFAULT_PANEL, recruiter_actor=DEBRIEF) == complete
+
+  monkeypatch.setattr("seed_stage07.DOSSIER", "Changed synthetic dossier.")
+  with pytest.raises(ValueError, match="The stored synthetic panel conflicts with the fixture"):
+    install_stage07(postgres.owner_url)
+  assert review.review(scope, DEFAULT_PANEL, recruiter_actor=DEBRIEF) == complete
 
 
 def _insert_b(database: Database, pid: Future[int]) -> None:

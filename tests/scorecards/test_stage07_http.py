@@ -189,6 +189,10 @@ def test_blind_scorecards_reveal_and_debrief_survive_listener_restart(demo: Demo
     invalid = _submit(a, A_ANSWERS | {"evidence_rating": "6"})
     assert invalid.status_code == 422
     assert A_ANSWERS["evidence_reason"] not in invalid.text
+    wrong_revision = _submit(a, A_ANSWERS | {"rubric_revision": "2"})
+    assert wrong_revision.status_code == 409
+    assert "0 of 2 scorecards submitted" in a.get(PANEL).text
+
     first_save = _submit(a, A_ANSWERS)
     assert first_save.status_code == 303
     assert first_save.headers["location"] == PANEL

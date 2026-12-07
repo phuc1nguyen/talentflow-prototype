@@ -15,7 +15,7 @@ conflict. A correction requires a fresh authorized panel cycle.
 
 Results open once all frozen assignments are complete. The configured debrief Recruiter sees
 completion progress while the panel is pending. After reveal, the assigned reviewers and the
-configured Recruiter can open both scores and reasons. The Recruiter can then save one debrief.
+configured Recruiter can open both ratings and reasons. The Recruiter can then save one debrief.
 An exact retry returns the saved decision. Debrief changes conflict.
 
 **Assumed** for the local prototype. The dossier text is synthetic, reasons are capped at 500
@@ -23,8 +23,8 @@ characters, and the debrief also offers “Hold for more evidence” and “Do n
 
 ## Local replay
 
-1. Start a synthetic database using the [[README#Run the local coursework demo|local course demo]] instructions
-   and migrate to head. Run `just seed-stage07` in that profile, then start `just demo`.
+1. Start a synthetic database using the [local course demo](../../README.md#run-the-local-coursework-demo)
+   instructions and migrate to head. Run `just seed-stage07` in that profile, then start `just demo`.
 2. Use separate Chrome profiles for `CB_REVIEWER_A`, `CB_REVIEWER_B` and `CB_DEBRIEF`. Sign in and
    open **Scorecards**. Submit A, verify B sees progress and the blank form, then submit B.
 3. Open **View panel results** as the debrief Recruiter and record the decision and reason.
@@ -36,16 +36,16 @@ characters, and the debrief also offers “Hold for more evidence” and “Do n
 The Stage 07 seed preserves any saved scorecards and debrief on repeat. Use a fresh synthetic
 profile to rehearse the reveal again. The panel and the Stage 05 control share the pinned
 Candidate and Requisition references. They use separate access rules. The panel is independent
-of Stage 04. The [[docs/agents/sharing|Sharing guide]] describes the Stage 05 control.
+of Stage 04. The [Sharing guide](sharing.md) describes the Stage 05 control.
 
 ## Persistence and scope
 
-The [[src/talentflow/core/scorecards/__init__|domain interface]] and
-[[src/talentflow/adapters/postgres/scorecards/__init__|Postgres adapter]] read one scoped panel
-snapshot. The [[migrations/versions/0005_scorecards|migration]] binds the Tenant, Panel,
-Candidate, rubric revision and actor through composite keys. The transaction derives the
+The [domain interface](../../src/talentflow/core/scorecards/__init__.py) and
+[Postgres adapter](../../src/talentflow/adapters/postgres/scorecards/__init__.py) read one scoped
+panel snapshot. The [migration](../../migrations/versions/0005_scorecards.py) binds the Tenant,
+Panel, Candidate, rubric revision and actor through composite keys. The transaction derives the
 reviewer scope or the configured debrief actor from the verified course session. See
-[[docs/agents/identity|Identity]] and [[docs/agents/tenancy|Tenancy]].
+[Identity](identity.md) and [Tenancy](tenancy.md).
 
 A dedicated Postgres trigger role checks the exact assignments after locking the panel at read
 committed. Its transaction commits the submission, progress and any reveal together. The app
