@@ -43,14 +43,14 @@ def upgrade() -> None:
   """)
   # A disposition inherits the Evaluation's exact scope. An approval inherits its revision's.
   disposition_scope = """
-    EXISTS (
+    tenant_id = app.tenant_id() AND EXISTS (
       SELECT FROM screening_evaluations AS evaluation
       WHERE evaluation.tenant_id = screening_dispositions.tenant_id
         AND evaluation.job_id = screening_dispositions.job_id
     )
   """
   approval_scope = """
-    EXISTS (
+    tenant_id = app.tenant_id() AND EXISTS (
       SELECT FROM screening_dispositions AS disposition
       WHERE disposition.tenant_id = screening_approvals.tenant_id
         AND disposition.job_id = screening_approvals.job_id

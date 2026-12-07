@@ -118,7 +118,6 @@ def test_fixtures_round_trip_native_page_text_and_legacy_cap_counterfactual() ->
   third[third.index(AUDIT)] = "Hồ sơ kiểm thử / synthetic test notes"
   assert page_lines(extracted(MID.file_bytes())) == (first, second, third, fourth)
   low_second = second.copy()
-  # codespell:ignore-next-line thay
   low_second[low_second.index(QUEUE)] = "Kiểm tra biểu mẫu / reviewed forms."
   assert page_lines(extracted(LOW.file_bytes())) == (first, low_second, third, fourth)
   second.remove(QUEUE)

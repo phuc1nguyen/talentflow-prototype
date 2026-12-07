@@ -18,6 +18,7 @@
   <p>Policy version {{ evaluation.policy_version }}</p>
   <h3>Matched qualifications</h3>
   {% if evaluation.matched %}
+  <p>Model-safe text from the redacted CV pages used for evaluation.</p>
   <ul>
     {% for match in evaluation.matched %}
       <li data-criterion="{{ match.criterion }}">{{ match.criterion | replace("_", " ") | capitalize }} · Page {{ match.page }} · <q>{{ match.excerpt }}</q></li>

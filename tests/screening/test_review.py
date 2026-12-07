@@ -20,8 +20,10 @@ from intake.test_stage04_http import (
   upload_fields,
 )
 from intake.test_stage04_http import demo as demo
-from sqlalchemy import text
-from support import Postgres
+from psycopg.errors import CheckViolation, InsufficientPrivilege
+from sqlalchemy import Executable, delete, insert, text, update
+from sqlalchemy.exc import DatabaseError, IntegrityError
+from support import APP_LOGIN, Postgres
 
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
 from talentflow.adapters.identity.course import DEMO_ACTORS
@@ -32,9 +34,18 @@ from talentflow.adapters.postgres.screening import (
   PostgresJobQueue,
   PostgresScreeningReview,
 )
+from talentflow.adapters.postgres.screening.tables import approvals, dispositions
 from talentflow.adapters.postgres.shortlists.seed import seed_stage05
 from talentflow.core.screening.review import Approval, Decision, Disposition, ReviewFailure
-from talentflow.core.tenancy import JobId, RecruiterScope, ShortlistId, ShortlistScope
+from talentflow.core.tenancy import (
+  ActorId,
+  JobId,
+  RecruiterScope,
+  ReviewerActorScope,
+  Scope,
+  ShortlistId,
+  ShortlistScope,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 HIGH = "fixture-s04-si-high-cv.pdf"
@@ -99,6 +110,7 @@ def test_recruiter_sees_evidence_saves_and_approves_exact_revision(
   review = browser.get(url)
   assert review.status_code == 200 and review.headers["Cache-Control"] == "no-store"
   assert "Shortlist</strong> (0.85)" in review.text
+  assert "Model-safe text from the redacted CV pages used for evaluation." in review.text
   assert "Page 3" in review.text and "Đối soát nhật ký / audit trail reconciliation" in review.text
   assert "Continuity" in review.text and "Awaiting recruiter decision" in review.text
   nonce = form_nonce(review)
@@ -160,6 +172,10 @@ def test_recruiter_sees_evidence_saves_and_approves_exact_revision(
   assert "Approved revision</dt><dd>1" in browser.get(url).text
   assert _save(browser, f"{url}/approve", approve) == 303
   assert _save(browser, f"{url}/approve", approve | {"rationale": "Modified approval."}) == 409
+  assert (
+    store.approve(scope, ActorId("act_second_recruiter"), job_id, 1, approve["rationale"])
+    is ReviewFailure.conflict
+  )
   assert store.detail(scope, job_id) == first
 
   assert _save(browser, f"{url}/disposition", disposition | {"expected_revision": "1"}) == 303
@@ -254,7 +270,7 @@ def test_approval_joins_the_caller_transaction_and_serializes_revision_edits(
 def test_stage05_guest_session_does_not_authorize_stage04(demo: Demo, database: Database) -> None:
   seed_stage05(database)
   recruiter = demo.browser("SI_RECRUITER")
-  _, url = _submit(recruiter, SI_SHARE, HIGH, 1)
+  status_url, url = _submit(recruiter, SI_SHARE, HIGH, 1)
   _poll(database, "silico-reference")
   picker = recruiter.get("/sharing/")
   publish = recruiter.post(
@@ -281,5 +297,215 @@ def test_stage05_guest_session_does_not_authorize_stage04(demo: Demo, database: 
   assert reviewed.status_code == 303
   packet = guest.get("/guest/sharing/view")
   assert packet.status_code == 200 and "audit trail reconciliation" in packet.text
+  assert guest.get(status_url).status_code == 401
   assert guest.get(url).status_code == 401
+  assert _save(guest, f"{url}/disposition", {"expected_revision": "0", "decision": "hold"}) == 401
   assert _save(guest, f"{url}/approve", {"expected_revision": "1", "rationale": "Guest."}) == 401
+
+
+REVIEW_COUNTS = text("""
+  SELECT (SELECT count(*) FROM screening_dispositions
+      WHERE tenant_id = :tenant_id AND job_id = :job_id),
+    (SELECT count(*) FROM screening_approvals WHERE tenant_id = :tenant_id AND job_id = :job_id)
+""")
+
+
+def _completed_review(
+  demo: Demo, database: Database, alias: str, requisition: str, tier: int, worker: str
+) -> tuple[RecruiterScope, dict[str, str]]:
+  actor = DEMO_ACTORS[alias]
+  scope = actor.scope
+  assert isinstance(scope, RecruiterScope)
+  _, url = _submit(demo.browser(alias), requisition, HIGH, tier)
+  _poll(database, worker)
+  return scope, {
+    "tenant_id": scope.tenant.value,
+    "job_id": url.rsplit("/", 1)[-1],
+    "actor_id": actor.actor_id.value,
+    "rationale": "Checked the cited evidence.",
+  }
+
+
+def _expect_write_denied(
+  database: Database, scope: Scope, statement: Executable, *, message: str
+) -> None:
+  with pytest.raises(DatabaseError, match=message) as denied, database.transaction(scope) as conn:
+    conn.execute(statement)
+  assert isinstance(denied.value.orig, InsufficientPrivilege)
+
+
+@pytest.mark.parametrize(
+  ("alias", "requisition", "tier", "worker", "outsiders"),
+  [
+    pytest.param(
+      "SI_RECRUITER",
+      SI_SHARE,
+      1,
+      "silico-reference",
+      ("CB_T3", "SI_RECRUITER_OTHER_POD", "SI_NO_POD"),
+      id="silico-tenant-and-pod",
+    ),
+    pytest.param(
+      "CB_T3",
+      CB_SCREEN,
+      3,
+      "carbon-bank",
+      ("SI_RECRUITER", "CB_T2"),
+      id="carbon-bank-tenant-and-clearance",
+    ),
+  ],
+)
+def test_app_role_review_policies_scope_both_tables(
+  demo: Demo,
+  database: Database,
+  alias: str,
+  requisition: str,
+  tier: int,
+  worker: str,
+  outsiders: tuple[str, ...],
+) -> None:
+  scope, review = _completed_review(demo, database, alias, requisition, tier, worker)
+  with database.transaction(scope) as conn:
+    assert conn.scalar(text("SELECT current_user")) == APP_LOGIN
+    conn.execute(insert(dispositions).values(**review, revision=1, decision="shortlist"))
+    conn.execute(insert(approvals).values(**review, revision=1))
+    conn.execute(insert(dispositions).values(**review, revision=2, decision="shortlist"))
+    assert tuple(conn.execute(REVIEW_COUNTS, review).one()) == (2, 1)
+
+  denied_scopes: tuple[Scope, ...] = (
+    *(DEMO_ACTORS[outsider].scope for outsider in outsiders),
+    ShortlistScope(scope.tenant, ShortlistId("shl_scope_probe")),
+    ReviewerActorScope(scope.tenant, ActorId("act_scope_probe")),
+  )
+  for denied_scope in denied_scopes:
+    with database.transaction(denied_scope) as conn:
+      assert tuple(conn.execute(REVIEW_COUNTS, review).one()) == (0, 0), denied_scope
+    _expect_write_denied(
+      database,
+      denied_scope,
+      insert(dispositions).values(**review, revision=3, decision="shortlist"),
+      message='row-level security policy for table "screening_dispositions"',
+    )
+    _expect_write_denied(
+      database,
+      denied_scope,
+      insert(approvals).values(**review, revision=2),
+      message='row-level security policy for table "screening_approvals"',
+    )
+
+  # These same inserts are eligible under the Recruiter's scope, in this order.
+  with database.transaction(scope) as conn:
+    assert tuple(conn.execute(REVIEW_COUNTS, review).one()) == (2, 1)
+    conn.execute(insert(approvals).values(**review, revision=2))
+    conn.execute(insert(dispositions).values(**review, revision=3, decision="shortlist"))
+    assert tuple(conn.execute(REVIEW_COUNTS, review).one()) == (3, 2)
+
+
+def test_app_role_review_history_is_append_only_and_approval_requires_current_shortlist(
+  demo: Demo, database: Database
+) -> None:
+  scope, review = _completed_review(demo, database, "SI_RECRUITER", SI_SHARE, 1, "silico-reference")
+  with database.transaction(scope) as conn:
+    conn.execute(insert(dispositions).values(**review, revision=1, decision="shortlist"))
+    conn.execute(insert(dispositions).values(**review, revision=2, decision="hold"))
+
+  # Neither revision has an existing approval. Only the latest revision is on hold.
+  for revision in (1, 2):
+    _expect_write_denied(
+      database,
+      scope,
+      insert(approvals).values(**review, revision=revision),
+      message='row-level security policy for table "screening_approvals"',
+    )
+
+  with database.transaction(scope) as conn:
+    assert tuple(conn.execute(REVIEW_COUNTS, review).one()) == (2, 0)
+    conn.execute(insert(dispositions).values(**review, revision=3, decision="shortlist"))
+
+  forged_time = "2026-01-01T00:00:00Z"
+  _expect_write_denied(
+    database,
+    scope,
+    insert(dispositions).values(
+      **review, revision=4, decision="shortlist", recorded_at=forged_time
+    ),
+    message="permission denied for table screening_dispositions",
+  )
+  _expect_write_denied(
+    database,
+    scope,
+    insert(approvals).values(**review, revision=3, approved_at=forged_time),
+    message="permission denied for table screening_approvals",
+  )
+
+  with database.transaction(scope) as conn:
+    conn.execute(insert(approvals).values(**review, revision=3))
+
+  for table in (dispositions, approvals):
+    target = (table.c.tenant_id == review["tenant_id"], table.c.job_id == review["job_id"])
+    _expect_write_denied(
+      database,
+      scope,
+      update(table).where(*target).values(rationale="Attempt to rewrite history."),
+      message=f"permission denied for table {table.name}",
+    )
+    _expect_write_denied(
+      database,
+      scope,
+      delete(table).where(*target),
+      message=f"permission denied for table {table.name}",
+    )
+
+  with database.transaction(scope) as conn:
+    assert tuple(conn.execute(REVIEW_COUNTS, review).one()) == (3, 1)
+
+
+def test_app_role_intake_allows_clearance_marker_only_on_tier_three(
+  demo: Demo, database: Database
+) -> None:
+  recruiter = demo.browser("CB_T3")
+  _, url = _submit(recruiter, CB_SCREEN, HIGH, 3)
+  scope = DEMO_ACTORS["CB_T3"].scope
+  clone_upload = text("""
+    INSERT INTO intake_cv_uploads (
+      tenant_id, candidate_id, pod_id, confidentiality_tier, requisition_id, requester_id,
+      filename, content, family_name, middle_name, given_name,
+      family_accent_free, middle_accent_free, given_accent_free,
+      pdpa_consent_ts, policy_version, criteria, clearance_marker
+    )
+    SELECT tenant_id, :candidate, pod_id, :tier, requisition_id, requester_id,
+      filename, content, family_name, middle_name, given_name,
+      family_accent_free, middle_accent_free, given_accent_free,
+      pdpa_consent_ts, policy_version, criteria, :marker
+    FROM intake_cv_uploads
+    WHERE candidate_id = (SELECT candidate_id FROM screening_jobs WHERE id = :job)
+    RETURNING candidate_id
+  """)
+  tier_two = {
+    "candidate": "cand_marker_probe_two",
+    "tier": 2,
+    "job": url.rsplit("/", 1)[-1],
+    "marker": "exec_band_L9",
+  }
+  tier_three = tier_two | {"candidate": "cand_marker_probe_three", "tier": 3}
+
+  with pytest.raises(IntegrityError) as denied, database.transaction(scope) as conn:
+    conn.execute(clone_upload, tier_two)
+  assert isinstance(denied.value.orig, CheckViolation)
+  assert denied.value.orig.diag.table_name == "intake_cv_uploads"
+
+  with database.transaction(scope) as conn:
+    assert (
+      conn.execute(clone_upload, tier_two | {"marker": None}).scalar_one() == tier_two["candidate"]
+    )
+    assert conn.execute(clone_upload, tier_three).scalar_one() == tier_three["candidate"]
+    assert (
+      conn.execute(
+        text("SELECT clearance_marker FROM intake_cv_uploads WHERE clearance_marker IS NOT NULL")
+      ).scalar_one()
+      == "exec_band_L9"
+    )
+  with database.transaction(DEMO_ACTORS["CB_T2"].scope) as conn:
+    assert conn.execute(text("SELECT clearance_marker FROM intake_cv_uploads")).scalars().all() == [
+      None
+    ]

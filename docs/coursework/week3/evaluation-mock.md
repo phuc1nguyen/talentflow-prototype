@@ -109,9 +109,9 @@ it is queued. Run the worker for `silico-reference`, then follow **Open screenin
 | [Mid](../../../tests/screening/fixtures/fixture-s04-si-mid-cv.pdf) | 0.60, Review | SQL on 1, queue on 2 | Audit, continuity |
 | [Low](../../../tests/screening/fixtures/fixture-s04-si-low-cv.pdf) | 0.25, Triage | SQL on 1 | Queue, audit, continuity |
 
-The high-fit CV cites “Đối soát nhật ký / audit trail reconciliation” on PDF page 3 at
-`[9, 54)` in the model-safe text. The changed CV removes that evidence and moves “Hàng đợi
-bất đồng bộ / async job queue” from page 2 at `[78, 116)` to page 4 at `[74, 112)`.
+The workbench labels the excerpts as model-safe text. The high-fit CV cites
+“Đối soát nhật ký / audit trail reconciliation” on PDF page 3 at `[9, 54)` in that text.
+The changed CV removes that evidence and moves “Hàng đợi bất đồng bộ / async job queue” from page 2 at `[78, 116)` to page 4 at `[74, 112)`.
 The replay tests submit the two sets of bytes to equivalent fresh databases with the same
 actor, Requisition, policy, original filename, name, tier and consent. Both decisive spans lie
 beyond character 4,096 of the joined redacted text. Scoring only that prefix gives 0.60 for
@@ -124,8 +124,8 @@ approval. The low-fit CV remains available for human review after completion. Th
 records only the advisory result. This prototype has no rejection notification path.
 
 Replay the high-fit CV as `CB_T3` in the Carbon Bank reconciliation analyst Requisition
-with tier **3** and `just worker --scope carbon-bank --once`. The Carbon tier-2 Recruiter
-can process a separate tier-2 upload through the same Requisition and the
+with tier **3** and `just worker --scope carbon-bank --once`. A Carbon Bank Recruiter with
+clearance 2 can process a separate tier-2 upload through the same Requisition and the
 `carbon-bank-tier2` poll. Review and approval are scoped to the Recruiter's tenant, Client Pod
 where required, and clearance. The same workbench puts unreadable and
 [redaction-refused](../../../tests/screening/fixtures/fixture-s04-model-refused-cv.pdf)
