@@ -22,7 +22,49 @@ token *args:
 
 # migrate $MIGRATION_DATABASE_URL to the latest revision, logged in as the schema owner
 migrate:
-    uv run alembic upgrade head
+    uv run --locked python scripts/local_demo_db.py migrate
+
+# start or reuse a synthetic Postgres 16 profile on a loopback port
+db-up profile="demo":
+    uv run --locked python scripts/local_demo_db.py up {{quote(profile)}}
+
+# erase only the explicitly named synthetic Docker profile
+db-reset profile:
+    uv run --locked python scripts/local_demo_db.py reset {{quote(profile)}}
+
+# prepare the base synthetic runtime with an empty approved Shortlist projection
+seed-demo:
+    uv run --locked python scripts/local_demo_db.py seed-demo
+
+# prepare the initial Stage 05 projections
+seed-stage05:
+    uv run --locked python scripts/local_demo_db.py seed-stage05
+
+# explicitly approve the replacement fixture for a separate rehearsal
+seed-stage05-replacement:
+    uv run --locked python scripts/local_demo_db.py seed-stage05 --replacement
+
+# install only the separate Carbon Bank publication control projection
+seed-stage05-carbon:
+    uv run --locked python scripts/local_demo_db.py seed-stage05 --carbon-control
+
+# install the completed Carbon Bank interview and its two fixed assignments
+seed-stage07:
+    uv run --locked python scripts/local_demo_db.py seed-stage07
+
+# serve the opt-in loopback demo; sign-in codes are written to the local key directory
+demo:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export LOCAL_DEMO_MODE=true HOST=127.0.0.1
+    export RECRUITER_TOKEN_KEYS="$(uv run --locked python scripts/dev_token.py keys recruiter)"
+    export GUEST_TOKEN_KEYS="$(uv run --locked python scripts/dev_token.py keys guest)"
+    export GUEST_SIGNING_KEY_PATH="${GUEST_SIGNING_KEY_PATH:-.keys/guest.pem}"
+    exec uv run --locked talentflow
+
+# poll one or more explicit synthetic Stage 04 worker scopes with the app login
+worker *args:
+    uv run --locked talentflow --worker {{args}}
 
 # print the OpenAPI contract
 openapi:

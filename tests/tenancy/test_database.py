@@ -6,6 +6,7 @@ from sqlalchemy.exc import InvalidRequestError
 from support import CARBON_BANK, PASSWORD, Postgres, recruiter
 
 from talentflow.adapters.postgres import Database
+from talentflow.core.tenancy import ActorId, ReviewerActorScope, ShortlistId, ShortlistScope
 
 TENANTS = sqlalchemy.text("SELECT id FROM tenants")
 
@@ -20,18 +21,27 @@ def test_a_transaction_reads_its_scopes_tenant_only(database: Database) -> None:
 
 
 def test_a_pooled_connection_forgets_the_last_transactions_context(database: Database) -> None:
-  with database.transaction(recruiter()) as connection:
+  debrief_actor = ActorId("act_debrief")
+  with database.transaction(
+    recruiter(tenant=CARBON_BANK), debrief_actor=debrief_actor
+  ) as connection:
     before = set(connection.execute(TENANTS).scalars())
+    assert connection.execute(sqlalchemy.text("SELECT app.debrief_actor_id()")).scalar_one() == (
+      debrief_actor.value
+    )
     pooled = connection.connection.dbapi_connection
   assert pooled is not None
 
   cursor = pooled.cursor()
-  cursor.execute("SELECT current_setting('app.tenant_id', true), (SELECT count(*) FROM tenants)")
+  cursor.execute("""
+    SELECT current_setting('app.tenant_id', true), app.debrief_actor_id(),
+           (SELECT count(*) FROM tenants)
+  """)
   after = cursor.fetchone()
   pooled.rollback()
 
-  assert before == {"ten_silico"}
-  assert after == ("", 0)
+  assert before == {"ten_carbon_bank"}
+  assert after == ("", None, 0)
 
 
 def test_a_statement_after_commit_is_refused(database: Database) -> None:
@@ -39,6 +49,27 @@ def test_a_statement_after_commit_is_refused(database: Database) -> None:
     connection.commit()
     with pytest.raises(InvalidRequestError):
       connection.execute(TENANTS)
+
+
+def test_an_actor_scope_clears_other_fields_and_does_not_persist(database: Database) -> None:
+  context = sqlalchemy.text("""
+    SELECT app.actor_id(), app.shortlist_id(), app.clearance(), app.pod_ids(),
+           app.debrief_actor_id()
+  """)
+  reviewer = ReviewerActorScope(CARBON_BANK, ActorId("act_reviewer"))
+  shortlist = ShortlistScope(CARBON_BANK, ShortlistId("shl_packet"))
+  debrief_actor = ActorId("act_debrief")
+  with database.transaction(reviewer, debrief_actor=debrief_actor) as connection:
+    assert tuple(connection.execute(context).one()) == ("act_reviewer", None, None, [], None)
+  with database.transaction(shortlist, debrief_actor=debrief_actor) as connection:
+    assert tuple(connection.execute(context).one()) == (None, "shl_packet", None, [], None)
+  with database.transaction(recruiter(tenant=CARBON_BANK)) as connection:
+    assert tuple(connection.execute(context).one()) == (None, None, 3, [], None)
+
+
+def test_a_schema_owner_login_is_refused(postgres: Postgres) -> None:
+  with pytest.raises(ValueError, match="non-owner member"):
+    Database(postgres.owner_url)
 
 
 def test_a_superuser_login_is_refused(postgres: Postgres) -> None:

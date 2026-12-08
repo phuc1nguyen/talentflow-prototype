@@ -2,5 +2,13 @@
 {% block title %}Shortlist review{% endblock %}
 {% block content %}
 <h1>Shortlist review</h1>
+{% if csrf %}
+<p>Open the Shortlist shared with you. This invitation can be used once.</p>
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button type="submit">Open shared Shortlist</button>
+</form>
+{% else %}
 <p>The Shortlist shared with you will appear here.</p>
+{% endif %}
 {% endblock %}

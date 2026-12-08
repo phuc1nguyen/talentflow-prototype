@@ -18,9 +18,11 @@ from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, status
 
+from talentflow.adapters.http.course_security import course_session
 from talentflow.adapters.http.pages import GUEST_HEADERS
+from talentflow.adapters.identity.course import CourseScope, CourseSession
 from talentflow.core.identity import Rejection, Reviewer, TokenVerifier
-from talentflow.core.tenancy import RecruiterScope
+from talentflow.core.tenancy import RecruiterScope, ReviewerActorScope
 
 logger = logging.getLogger(__name__)
 
@@ -69,3 +71,31 @@ def reviewer(request: Request, token: str) -> Reviewer:
 
 RecruiterAuth = Annotated[RecruiterScope, Depends(recruiter)]
 ReviewerAuth = Annotated[Reviewer, Depends(reviewer)]
+
+
+def course_actor(request: Request) -> CourseSession[CourseScope]:
+  session = course_session(request)
+  if session is None:
+    raise HTTPException(status.HTTP_401_UNAUTHORIZED)
+  return session
+
+
+def course_recruiter(
+  session: Annotated[CourseSession[CourseScope], Depends(course_actor)],
+) -> CourseSession[RecruiterScope]:
+  if not isinstance(session.scope, RecruiterScope):
+    raise HTTPException(status.HTTP_403_FORBIDDEN)
+  return CourseSession(session.actor_id, session.scope, session.sid)
+
+
+def course_reviewer(
+  session: Annotated[CourseSession[CourseScope], Depends(course_actor)],
+) -> CourseSession[ReviewerActorScope]:
+  if not isinstance(session.scope, ReviewerActorScope):
+    raise HTTPException(status.HTTP_403_FORBIDDEN)
+  return CourseSession(session.actor_id, session.scope, session.sid)
+
+
+CourseActorAuth = Annotated[CourseSession[CourseScope], Depends(course_actor)]
+CourseRecruiterAuth = Annotated[CourseSession[RecruiterScope], Depends(course_recruiter)]
+CourseReviewerAuth = Annotated[CourseSession[ReviewerActorScope], Depends(course_reviewer)]

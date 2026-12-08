@@ -1,0 +1,12 @@
+{% extends "recruiter.html" %}
+{% block title %}Sign in · TalentFlow{% endblock %}
+{% block content %}
+<h1>Sign in</h1>
+{% if credential_failed %}<p role="alert">This demo code is invalid or already used.</p>{% endif %}
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="credential">One-time demo code</label>
+  <input id="credential" name="credential" type="password" required autofocus autocomplete="off">
+  <button type="submit">Sign in</button>
+</form>
+{% endblock %}

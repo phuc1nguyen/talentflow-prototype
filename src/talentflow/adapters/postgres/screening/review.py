@@ -1,0 +1,251 @@
+"""Read advisory evidence and persist append-only recruiter review history."""
+
+from typing import Any, TypedDict, cast
+
+from sqlalchemy import Connection, Row, and_, insert, or_, select
+
+from talentflow.adapters.postgres import Database
+from talentflow.adapters.postgres.screening.tables import approvals, dispositions, evaluations, jobs
+from talentflow.core.screening.inference import Citation, Evaluation
+from talentflow.core.screening.model import Band
+from talentflow.core.screening.queue import JobState, JobStatus, TriageReason
+from talentflow.core.screening.review import (
+  Approval,
+  Decision,
+  Disposition,
+  JobReview,
+  ReviewFailure,
+  review_rationale,
+)
+from talentflow.core.tenancy import (
+  ActorId,
+  CandidateId,
+  ClientPodId,
+  ConfidentialityTier,
+  JobId,
+  RecruiterScope,
+  SourceShortlistId,
+  TenantId,
+)
+
+
+class _EvaluationRecord(TypedDict):
+  policy_version: str
+  score: float
+  band: str
+  matched: list[dict[str, Any]]
+  missing: list[str]
+
+
+def _evaluation(result: object) -> Evaluation | None:
+  if result is None:
+    return None
+  data = cast("_EvaluationRecord", result)
+  return Evaluation(
+    data["policy_version"],
+    data["score"],
+    Band(data["band"]),
+    tuple(Citation(**citation) for citation in data["matched"]),
+    tuple(data["missing"]),
+  )
+
+
+def _job_status(row: Row[*tuple[Any, ...]]) -> JobStatus:
+  reason = TriageReason(row.triage_reason) if row.triage_reason is not None else None
+  return JobStatus(JobId(row.id), JobState(row.status), row.attempt, reason)
+
+
+def _source_shortlist(job_id: JobId) -> SourceShortlistId:
+  # Each job represents one candidate and one potential source Shortlist.
+  return SourceShortlistId(f"ssl_{job_id.value.removeprefix('job_')}")
+
+
+def _disposition(row: Row[*tuple[Any, ...]]) -> Disposition:
+  return Disposition(
+    row.revision, Decision(row.decision), row.rationale, ActorId(row.actor_id), row.recorded_at
+  )
+
+
+def _approval(job: Row[*tuple[Any, ...]], row: Row[*tuple[Any, ...]]) -> Approval:
+  return Approval(
+    shortlist=_source_shortlist(JobId(job.id)),
+    revision=row.revision,
+    tenant=TenantId(job.tenant_id),
+    candidate=CandidateId(job.candidate_id),
+    pod=ClientPodId(job.pod_id) if job.pod_id is not None else None,
+    tier=ConfidentialityTier(job.confidentiality_tier),
+    actor=ActorId(row.actor_id),
+    rationale=row.rationale,
+    approved_at=row.approved_at,
+  )
+
+
+def _current_disposition(
+  connection: Connection, tenant: str, job_id: str
+) -> Row[*tuple[Any, ...]] | None:
+  return connection.execute(
+    select(dispositions)
+    .filter_by(tenant_id=tenant, job_id=job_id)
+    .order_by(dispositions.c.revision.desc())
+    .limit(1)
+  ).one_or_none()
+
+
+def _read_approval(
+  connection: Connection, tenant: str, job_id: str, revision: int
+) -> Row[*tuple[Any, ...]] | None:
+  return connection.execute(
+    select(approvals).filter_by(tenant_id=tenant, job_id=job_id, revision=revision)
+  ).one_or_none()
+
+
+def _lock_reviewable_job(
+  connection: Connection, scope: RecruiterScope, job_id: JobId
+) -> Row[*tuple[Any, ...]] | None:
+  return connection.execute(
+    select(jobs)
+    .join(
+      evaluations,
+      and_(jobs.c.tenant_id == evaluations.c.tenant_id, jobs.c.id == evaluations.c.job_id),
+    )
+    .where(
+      jobs.c.tenant_id == scope.tenant.value,
+      jobs.c.id == job_id.value,
+      jobs.c.status == JobState.completed,
+      jobs.c.confidentiality_tier <= scope.clearance.value,
+      or_(jobs.c.pod_id.is_(None), jobs.c.pod_id.in_([pod.value for pod in scope.pods])),
+    )
+    .with_for_update(of=jobs, key_share=True)
+  ).one_or_none()
+
+
+class BoundScreeningApprovals:
+  """Write approval on a caller-owned, recruiter-scoped transaction."""
+
+  def __init__(self, connection: Connection) -> None:
+    self._connection = connection
+
+  def approve(
+    self,
+    scope: RecruiterScope,
+    actor: ActorId,
+    job_id: JobId,
+    expected_revision: int,
+    rationale: str,
+  ) -> Approval | ReviewFailure:
+    rationale = review_rationale(rationale)
+    tenant, job = scope.tenant.value, job_id.value
+    subject = _lock_reviewable_job(self._connection, scope, job_id)
+    if subject is None:
+      return ReviewFailure.unavailable
+    current = _current_disposition(self._connection, tenant, job)
+    if (
+      current is None
+      or current.revision != expected_revision
+      or current.decision != Decision.shortlist
+    ):
+      return ReviewFailure.conflict
+    prior = _read_approval(self._connection, tenant, job, expected_revision)
+    if prior is not None:
+      if prior.actor_id != actor.value or prior.rationale != rationale:
+        return ReviewFailure.conflict
+      return _approval(subject, prior)
+    record = self._connection.execute(
+      insert(approvals)
+      .values(
+        tenant_id=tenant,
+        job_id=job,
+        revision=expected_revision,
+        actor_id=actor.value,
+        rationale=rationale,
+      )
+      .returning(approvals)
+    ).one()
+    return _approval(subject, record)
+
+
+class PostgresScreeningReview:
+  def __init__(self, database: Database) -> None:
+    self._database = database
+
+  def workbench(self, scope: RecruiterScope) -> tuple[JobStatus, ...]:
+    with self._database.transaction(scope) as connection:
+      rows = connection.execute(
+        select(jobs.c.id, jobs.c.status, jobs.c.attempt, jobs.c.triage_reason)
+        .where(jobs.c.tenant_id == scope.tenant.value)
+        .order_by(jobs.c.created_at.desc(), jobs.c.id)
+      )
+      return tuple(_job_status(row) for row in rows)
+
+  def detail(self, scope: RecruiterScope, job_id: JobId) -> JobReview | None:
+    tenant, job = scope.tenant.value, job_id.value
+    with self._database.transaction(scope) as connection:
+      subject = connection.execute(
+        select(jobs, evaluations.c.result)
+        .outerjoin(
+          evaluations,
+          and_(jobs.c.tenant_id == evaluations.c.tenant_id, jobs.c.id == evaluations.c.job_id),
+        )
+        .where(jobs.c.tenant_id == tenant, jobs.c.id == job)
+      ).one_or_none()
+      if subject is None:
+        return None
+      current = (
+        _current_disposition(connection, tenant, job) if subject.result is not None else None
+      )
+      approved = (
+        _read_approval(connection, tenant, job, current.revision) if current is not None else None
+      )
+      return JobReview(
+        _job_status(subject),
+        CandidateId(subject.candidate_id),
+        _evaluation(subject.result),
+        _source_shortlist(job_id),
+        _disposition(current) if current is not None else None,
+        _approval(subject, approved) if approved is not None else None,
+      )
+
+  def save_disposition(
+    self,
+    scope: RecruiterScope,
+    actor: ActorId,
+    job_id: JobId,
+    expected_revision: int,
+    decision: Decision,
+    rationale: str,
+  ) -> Disposition | ReviewFailure:
+    rationale = review_rationale(rationale)
+    tenant, job = scope.tenant.value, job_id.value
+    with self._database.transaction(scope) as connection:
+      if _lock_reviewable_job(connection, scope, job_id) is None:
+        return ReviewFailure.unavailable
+      current = _current_disposition(connection, tenant, job)
+      revision = 0 if current is None else current.revision
+      if revision != expected_revision:
+        return ReviewFailure.conflict
+      record = connection.execute(
+        insert(dispositions)
+        .values(
+          tenant_id=tenant,
+          job_id=job,
+          revision=revision + 1,
+          decision=decision,
+          actor_id=actor.value,
+          rationale=rationale,
+        )
+        .returning(dispositions)
+      ).one()
+      return _disposition(record)
+
+  def approve(
+    self,
+    scope: RecruiterScope,
+    actor: ActorId,
+    job_id: JobId,
+    expected_revision: int,
+    rationale: str,
+  ) -> Approval | ReviewFailure:
+    with self._database.transaction(scope) as connection:
+      return BoundScreeningApprovals(connection).approve(
+        scope, actor, job_id, expected_revision, rationale
+      )

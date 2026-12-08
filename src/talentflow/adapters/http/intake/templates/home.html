@@ -2,5 +2,33 @@
 {% block title %}Intake{% endblock %}
 {% block content %}
 <h1>Intake</h1>
+{% if requisitions is none %}
 <p>Requisitions and Candidates will appear here.</p>
+{% elif not requisitions %}
+<p>There are no Requisitions in your scope.</p>
+{% else %}
+<p>Upload a synthetic PDF and enter the recorded consent time with its time zone.</p>
+{% for requisition in requisitions %}
+<form method="post" action="/intake/requisitions/{{ requisition.id.value }}/uploads" enctype="multipart/form-data">
+  <fieldset>
+    <legend>{{ requisition.title }}</legend>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="operation_key" value="{{ new_operation_key() }}">
+    <label>Family name <input type="text" name="family_name" required></label>
+    <label>Middle name <input type="text" name="middle_name"></label>
+    <label>Given name <input type="text" name="given_name" required></label>
+    <label>Confidentiality Tier
+      <select name="confidentiality_tier" required>
+        {% for tier in tiers %}<option>{{ tier }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Recorded consent time
+      <input type="text" name="pdpa_consent_ts" placeholder="2026-12-01T09:00:00Z" required>
+    </label>
+    <label>CV <input type="file" name="cv" accept="application/pdf,.pdf" required></label>
+    <button type="submit">Upload CV</button>
+  </fieldset>
+</form>
+{% endfor %}
+{% endif %}
 {% endblock %}

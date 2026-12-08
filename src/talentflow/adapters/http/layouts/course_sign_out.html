@@ -1,0 +1,9 @@
+{% extends "recruiter.html" %}
+{% block title %}Sign out · TalentFlow{% endblock %}
+{% block content %}
+<h1>Sign out</h1>
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button type="submit">Sign out</button>
+</form>
+{% endblock %}

@@ -16,7 +16,8 @@ who is asking, as a `Scope`.
 | Type | What it holds | Built from |
 |---|---|---|
 | `RecruiterScope` | `tenant`, `pods` (a frozenset, empty at Carbon Bank), `clearance` | a verified recruiter token, or a job row |
-| `ShortlistScope` | `tenant`, `shortlist` | a verified guest token (inside `Reviewer.scope`) |
+| `ShortlistScope` | `tenant`, published `shortlist`, optional `redeeming_grant` | a verified guest token or continuation, with the exact verified link ID added only for redemption |
+| `ReviewerActorScope` | `tenant`, `actor` | a verified local Reviewer session |
 
 A Scope is a plain frozen value. A job row stores the enqueuing Recruiter's Scope, and the worker
 rebuilds it before it reads anything (ADR 0002). A Scope never comes from a request field. Port
@@ -38,13 +39,16 @@ Recruiter's Clearance is the highest tier they may see.
 
 A store takes a `Database` and opens one `database.transaction(scope)` per port method. Put every
 statement that must be atomic inside one method. The transaction sets `app.tenant_id`,
-`app.pod_ids`, `app.clearance` and `app.shortlist_id` with `set_config(..., true)` before your
-first statement, and a setting the Scope does not grant is `''`. Never open a connection yourself,
+`app.pod_ids`, `app.clearance`, `app.shortlist_id`, `app.actor_id`, `app.debrief_actor_id` and
+`app.redeeming_grant_id` with `set_config(..., true)` before the first statement. A setting the
+Scope does not grant is `''`. Never open a connection yourself,
 and never name a setting: `tests/test_conventions.py` fails on both outside
-`adapters/postgres/__init__.py`.
+`adapters/postgres/__init__.py`. Scorecards supplies the verified Recruiter actor as
+`debrief_actor` for the configured panel authority. The reviewer actor setting stays empty for
+Recruiters. Transactions use read committed.
 
-`Database` refuses to start when its login is a superuser or has BYPASSRLS, since either skips
-every policy. Log in as a member of `talentflow_app`.
+`Database` requires a non-owner login with inherited `talentflow_app` privileges. It rejects
+privileged logins, including superusers and roles with BYPASSRLS or CREATEROLE.
 
 Tenancy's own tables are described for SQLAlchemy Core in `adapters/postgres/tenancy/tables.py`.
 Only tenancy's adapters and tests import it; another module reaches Client Pods and Exclusivity
@@ -71,6 +75,9 @@ Each `app.*` function returns NULL, false or the empty array when its setting is
 policy built from them sees nothing without context.
 `test_every_relation_the_app_can_reach_forces_row_level_security` checks every table and view the
 app role can reach, at head, with no edit for a new table.
+For row scopes with an optional pod, `app.recruiter_can_access(tenant, pod, tier)` checks clearance
+and requires an integrated Tenant for null pods or the current pod for standalone Tenants. See
+[migration 0002](../../migrations/versions/0002_sharing_foundation.py).
 
 ## Locked Candidates
 
@@ -92,13 +99,18 @@ returns only the date. A Recruiter with no pods sees every active lock as anothe
 |---|---|---|
 | `talentflow_app` | no | what every policy names; the app's login role is a member |
 | `talentflow_lock_reader` | no | owns `app.foreign_lock_taken_at`; reads the Tenant's lock rows |
+| `talentflow_scorecard_reveal` | no | owns `app.reveal_scorecard_panel` and updates panel progress and reveal under tenant RLS |
 | the schema owner | yes | runs migrations; needs CREATEROLE the first time, not superuser |
 
 `just migrate` runs every migration against `MIGRATION_DATABASE_URL`, logged in as the schema
-owner. The roles belong to the cluster: migration 0001 creates them if missing, stops if an
-existing one is a superuser or has BYPASSRLS, and a downgrade leaves them in place. To hand the
-lock function to the lock reader, the migration grants the owner membership in that role without
-INHERIT, so the owner never picks up the reader's policy.
+owner. The roles belong to the cluster. Migrations create them if missing, validate existing
+roles and leave them in place on downgrade. The migration owner gets membership in the lock
+reader and scorecard reveal roles without INHERIT, so the owner never picks up their policies.
+
+The local profile creates a separate `talentflow_demo` login after migration. `just seed-demo`
+installs the synthetic Client Pods, Screening Requisitions and assigned Carbon Bank panel as the
+schema owner. Normal application reads and projection seeding then use the app login.
+See [the local database script](../../scripts/local_demo_db.py).
 
 ## Tests
 

@@ -44,6 +44,30 @@ class ShortlistId(TypedId):
   kind = RefKind.shortlist
 
 
+class ActorId(TypedId):
+  kind = RefKind.actor
+
+
+class CandidateId(TypedId):
+  kind = RefKind.candidate
+
+
+class GuestReviewLinkId(TypedId):
+  kind = RefKind.guest_review_link
+
+
+class JobId(TypedId):
+  kind = RefKind.job
+
+
+class RequisitionId(TypedId):
+  kind = RefKind.requisition
+
+
+class SourceShortlistId(TypedId):
+  kind = RefKind.source_shortlist
+
+
 class ConfidentialityTier(IntEnum):
   """How sensitive a Candidate's data is. Ordered: a Clearance of 2 sees tiers 1 and 2.
 
@@ -74,6 +98,15 @@ class ShortlistScope:
 
   tenant: TenantId
   shortlist: ShortlistId
+  redeeming_grant: GuestReviewLinkId | None = None
 
 
-type Scope = RecruiterScope | ShortlistScope
+@dataclass(frozen=True)
+class ReviewerActorScope:
+  """A verified local Reviewer whose assignments determine permitted panel access."""
+
+  tenant: TenantId
+  actor: ActorId
+
+
+type Scope = RecruiterScope | ShortlistScope | ReviewerActorScope

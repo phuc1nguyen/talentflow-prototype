@@ -26,6 +26,14 @@
 /tests/sharing/ @Slavster
 /docs/agents/sharing.md @Slavster
 
+/src/talentflow/core/scorecards/ @Slavster
+/src/talentflow/adapters/**/scorecards/ @Slavster
+/tests/scorecards/ @Slavster
+/docs/agents/scorecards.md @Slavster
+
+/src/talentflow/adapters/postgres/shortlists/ @phuc1nguyen @Slavster
+/tests/test_shortlist_handoff.py @phuc1nguyen @Slavster
+
 /src/talentflow/lib/redaction/ @phuc1nguyen
 /src/talentflow/adapters/**/redaction/ @phuc1nguyen
 /tests/redaction/ @phuc1nguyen

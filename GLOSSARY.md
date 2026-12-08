@@ -34,6 +34,10 @@ _Avoid_: User, agent, hiring manager
 A request to fill one role, carrying the job description text.
 _Avoid_: JD, job, opening, req
 
+**Screening Job**:
+A scoped, durable request to evaluate one consented CV under a fixed Requisition policy.
+Its states are queued, running, completed, and manual triage.
+
 **Candidate**:
 A person who may be matched to requisitions, held once per tenant.
 _Avoid_: Applicant, profile, resume
@@ -66,6 +70,12 @@ _Avoid_: Masking, anonymization, scrubbing
 
 ## Sharing
 
+**Approved Shortlist revision**:
+An exact Recruiter-approved revision that supplies ordered guest-redacted pages for release.
+The source Shortlist has an `ssl_` reference. Its publication has a separate `shl_` reference
+and retains the guest page content as released.
+_Avoid_: Draft Shortlist, publication
+
 **Shortlist**:
 The candidates a recruiter approves to show reviewers for one requisition.
 _Avoid_: Packet, short list, finalists
@@ -75,5 +85,25 @@ A time-limited link that lets a reviewer without a seat open one shortlist.
 _Avoid_: Share link, packet link, guest URL
 
 **Reviewer**:
-A person outside the recruiting team who assesses a shortlist, such as Carbon Bank's risk committee or a Silico client's hiring manager.
+A person outside the recruiting team who assesses a Shortlist or serves on an assigned interview
+panel, such as Carbon Bank’s risk committee or a Silico client’s hiring manager.
 _Avoid_: Guest, client, approver
+
+
+## Scorecards
+
+**Panel**:
+The fixed assignments for reviewers to assess one Candidate after a completed interview.
+
+**Rubric**:
+A versioned set of criteria with anchored ratings and a required reason for each criterion.
+
+**Scorecard**:
+One Reviewer's immutable submitted responses for their assignment and rubric revision.
+
+**Reveal**:
+The persisted transition that makes the Panel's submitted Scorecards visible to authorized actors
+once every fixed assignment has a submission.
+
+**Debrief**:
+The authorized Recruiter's saved decision and reason after the Panel's Scorecards are revealed.

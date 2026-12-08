@@ -2,5 +2,21 @@
 {% block title %}Screening{% endblock %}
 {% block content %}
 <h1>Screening</h1>
-<p>Screening Runs and their Evaluations will appear here.</p>
+{% if jobs %}
+<table>
+  <thead><tr><th scope="col">CV job</th><th scope="col">Status</th></tr></thead>
+  <tbody>
+    {% for job in jobs %}
+    <tr>
+      <td><a href="{{ url_for('screening_job', job_id=job.id.value) }}">{{ job.id.value }}</a></td>
+      <td>{{ ("Manual triage" if job.triage_reason else job.status.value | capitalize) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% elif jobs is not none %}
+<p>No CV jobs in your scope. <a href="/intake/">Upload a CV</a>.</p>
+{% else %}
+<p>Sign in as a recruiter in the local demo to review CV jobs.</p>
+{% endif %}
 {% endblock %}

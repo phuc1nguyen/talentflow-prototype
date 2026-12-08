@@ -1,0 +1,12 @@
+{% extends "reviewer.html" if reviewer else "recruiter.html" %}
+{% block title %}Scorecards{% endblock %}
+{% block content %}
+<h1>Scorecards</h1>
+{% if review %}
+<ul>
+  <li><a href="/scorecards/{{ review.panel_id.value }}">{{ review.candidate_label }} · Completed interview</a></li>
+</ul>
+{% elif signed_in %}
+<p>No panel is available for this session.</p>
+{% endif %}
+{% endblock %}

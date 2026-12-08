@@ -1,0 +1,40 @@
+{% extends "reviewer.html" if reviewer else "recruiter.html" %}
+{% from "_responses.html" import responses %}
+{% block title %}Panel results · {{ review.candidate_label }}{% endblock %}
+{% block content %}
+<p><a href="/scorecards/{{ review.panel_id.value }}">Back to panel</a></p>
+<h1>Panel results · {{ review.candidate_label }}</h1>
+<p>Revealed <time datetime="{{ review.revealed_at.isoformat() }}">{{ review.revealed_at.strftime("%B %d, %Y at %H:%M %Z") }}</time></p>
+{% for submission in review.submissions %}
+<section>
+  <h2>{% if reviewer and submission.actor == actor %}Your scorecard{% else %}Reviewer {{ loop.index }}{% endif %}</h2>
+  {{ responses(review, submission) }}
+</section>
+{% endfor %}
+{% if not reviewer %}
+<section>
+  <h2>Recruiter debrief</h2>
+  {% if review.debrief %}
+  <p><strong>{{ review.debrief.decision.label }}</strong></p>
+  <p>{{ review.debrief.reason }}</p>
+  <p>Recorded <time datetime="{{ review.debrief.recorded_at.isoformat() }}">{{ review.debrief.recorded_at.strftime("%B %d, %Y at %H:%M %Z") }}</time></p>
+  {% elif csrf %}
+  <form method="post" action="/scorecards/{{ review.panel_id.value }}/debrief">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p>
+      <label for="decision">Decision</label>
+      <select id="decision" name="decision" required>
+        <option value="">Choose a decision</option>
+        {% for decision in decisions %}<option value="{{ decision.value }}">{{ decision.label }}</option>{% endfor %}
+      </select>
+    </p>
+    <p>
+      <label for="reason">Reason</label><br>
+      <textarea id="reason" name="reason" rows="3" cols="38" maxlength="{{ max_reason_length }}" required></textarea>
+    </p>
+    <p><button type="submit">Save debrief</button></p>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

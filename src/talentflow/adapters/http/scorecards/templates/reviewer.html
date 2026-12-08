@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block body %}
+<nav aria-label="Reviewer navigation">
+  <a href="/scorecards/" aria-current="page">Scorecards</a>
+  <a href="/sign-out">Sign out</a>
+</nav>
+<main>
+  {% block content %}{% endblock %}
+</main>
+{% endblock %}

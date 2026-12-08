@@ -68,7 +68,36 @@ source of truth. Two checks enforce it:
   makes the check pass with a notice; deleting the variable enforces review again.
   [README.md](README.md#who-reviews-what) has the details.
 
+## Solo coursework workflow
+
+Use this workflow on `homework/week3-solo` and its local packet branches. Use the coursework plan
+and private evidence ledger to determine prerequisites, scope and admission. Use the pinned
+baseline for source evidence and the latest verified integration commit as the base for new work.
+
+Use one independent review per packet. Address material findings, verify the exact revised
+candidate internally before admission and preserve the original verdict.
+
+1. Complete BP01 and BP02 as private planning packets. Verify the exact document versions and
+   record their admission in the evidence ledger. Include the sanitized decision record and
+   coursework artifacts in BP10.
+2. Give each implementation packet its own local branch and use isolated checkouts for parallel
+   work. Record the base and candidate Git SHAs and the packet's check results in the evidence ledger.
+3. Merge each admitted code packet into local `homework/week3-solo` before a dependent packet
+   starts. Integrate parallel branches one at a time. Reconcile shared changes, run the affected
+   checks on the resulting commit and record its SHA. Prefer a fast-forward to a verified
+   candidate and keep a single Alembic migration head.
+4. Notify the organizing chat when a packet is ready for independent review or finishes remediation
+   and verification. Include the exact candidate or receipt, review outcome, checks, open findings
+   and any recorded integration SHA. The organizing chat verifies admission and local integration,
+   then launches eligible dependent packets under the standing authorization in the private ledger.
+5. Keep packet branches and review materials local through BP10. Commit the release contents,
+   audit the unpublished history and run full `just ci` and workflow replays on the frozen
+   release commit. BP12 publishes that admitted commit and verifies the remote SHA and reader
+   access.
+
 ## Workflow: one ticket, one branch, one PR
+
+Use this workflow for contributions to shared `main`.
 
 1. Take one ticket from [map #1](https://github.com/phuc1nguyen/talentflow-prototype/issues/1).
 2. Branch from `main` as `<scope>/<issue>-<slug>`, for example `screening/10-intake-upload`.
@@ -116,9 +145,11 @@ copy, fetch or quote it into the repo.
 
 ## Definition of done
 
-- `just ci` passes locally, and `quality`, `squash-message` and `owner-review` pass on the PR.
+- Run the applicable packet checks and pass `just ci` before any push. For a shared `main` PR,
+  pass `quality`, `squash-message` and `owner-review` on the PR.
 - New behavior has tests on synthetic data, in `tests/<module>/` for a module's code.
 - The module's guide in `docs/agents/` matches what changed, and new domain terms are in the
   glossary.
-- A decision the PR settles is recorded where the next agent will look: a Resolution comment on the
-  ticket, a line under "Decisions so far" in map #1, and an ADR when the architecture changes.
+- Record solo packet decisions in the private evidence ledger. For shared `main` PRs, record
+  decisions in a Resolution comment on the ticket and under "Decisions so far" in map #1.
+  Record architectural decisions in an ADR.

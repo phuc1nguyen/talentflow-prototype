@@ -13,6 +13,8 @@ dependencies = [
     "alembic",
     "jinja2",
     "pyjwt[crypto]",
+    "pypdf>=7.3.0",
+    "python-multipart>=0.0.34",
 ]
 
 [project.scripts]
@@ -84,7 +86,7 @@ name = "core modules layer on the shared kernel"
 type = "layers"
 containers = ["talentflow.core"]
 layers = [
-    "intake | screening | sharing",
+    "intake | screening | sharing | scorecards",
     "identity",
     "tenancy",
     "telemetry",

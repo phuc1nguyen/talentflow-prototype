@@ -4,16 +4,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from talentflow.core.telemetry import RefKind
-from talentflow.core.tenancy import ShortlistScope, TypedId
+from talentflow.core.tenancy import GuestReviewLinkId as GuestReviewLinkId
+from talentflow.core.tenancy import ShortlistScope
 
 GUEST_REVIEW_LINK_LIFETIME_MAX = timedelta(hours=72)
-
-
-class GuestReviewLinkId(TypedId):
-  """The guest token's `jti`."""
-
-  kind = RefKind.guest_review_link
 
 
 @dataclass(frozen=True)
