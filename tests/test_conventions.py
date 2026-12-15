@@ -64,17 +64,20 @@ def code_owner_paths() -> set[str]:
   return {rule.pattern for rule in codeowners.read()}
 
 
+SHARED_KERNEL = {"identity", "tenancy", "telemetry"}
+
+
 def owned_modules() -> dict[str, frozenset[str]]:
-  """Each core or lib package one owner holds alone (not the joint shared kernel), by name."""
+  """Each core or lib package outside the shared kernel, by name, with its code owners."""
   rules = codeowners.read()
-  owned: dict[str, frozenset[str]] = {}
-  for package in (talentflow.core, talentflow.lib):
-    for name in subpackages(package):
-      path = f"src/{package.__name__.replace('.', '/')}/{name}/__init__.py"
-      owners = codeowners.owners_of(rules, path)
-      if owners != codeowners.everyone(rules):
-        owned[name] = owners
-  return owned
+  return {
+    name: codeowners.owners_of(
+      rules, f"src/{package.__name__.replace('.', '/')}/{name}/__init__.py"
+    )
+    for package in (talentflow.core, talentflow.lib)
+    for name in subpackages(package)
+    if name not in SHARED_KERNEL
+  }
 
 
 def module_of(file: Path) -> str:
@@ -161,6 +164,10 @@ def test_every_core_and_lib_package_has_code_owners() -> None:
   }
 
   assert expected - code_owner_paths() == set()
+
+
+def test_every_code_owner_line_names_an_owner() -> None:
+  assert [rule.pattern for rule in codeowners.read() if not rule.owners] == []
 
 
 def test_the_walk_finds_the_owned_modules() -> None:

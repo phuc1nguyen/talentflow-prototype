@@ -37,9 +37,9 @@ The core holds domain logic and ports and imports no framework or database drive
 
 | Owner | Modules |
 | :--- | :--- |
-| Phuc ([@phuc1nguyen](https://github.com/phuc1nguyen)) | intake, screening, redaction |
-| Slav ([@Slavster](https://github.com/Slavster)) | sharing, and the 07 module (#26) |
-| Both | identity, tenancy, telemetry, migrations, CI, docs |
+| Phuc ([@phuc1nguyen](https://github.com/phuc1nguyen)) | every module: intake, screening, redaction, sharing, scorecards, the shared kernel, migrations, CI, docs |
+
+In the original plan ([map #1](https://github.com/phuc1nguyen/talentflow-prototype/issues/1)), Slav owned **05 Guest Shortlist Links & Native CV Anonymizer** and **07 Blind Scorecards & Structured Client Rubrics**, the sharing and scorecards modules, and co-owned the shared kernel with Phuc. Phuc now owns them.
 
 ## Run it locally
 
@@ -97,7 +97,7 @@ profile. See [the Scorecards guide](docs/agents/scorecards.md) for test and repl
 
 `main` takes squash merges only, after three checks pass: `quality` (`just ci`), `squash-message` (the PR title and one-line commits that become the squash commit) and `owner-review`.
 
-`owner-review` waits for every [code owner](.github/CODEOWNERS) of a changed path except the author. A module's owner merges changes inside the module alone: its `core` or `lib` package and every folder named after it in `adapters/` and `tests/`. A change to joint files or the other owner's module waits for the other owner. `tests/test_conventions.py` fails when a file that imports a module sits outside that module's folders.
+`owner-review` waits for every [code owner](.github/CODEOWNERS) of a changed path except the author. A module's owner merges changes inside the module alone: its `core` or `lib` package and every folder named after it in `adapters/` and `tests/`. A change to shared files or another owner's module waits for that owner. Phuc is the only owner, so the check needs no review on his own PRs. `tests/test_conventions.py` fails when a file that imports a module sits outside that module's folders.
 
 While the foundation is built, the repository variable `OWNER_REVIEW` set to `off` (Settings, Secrets and variables, Actions, Variables) makes `owner-review` pass with a notice; deleting it enforces review again. An open pull request is checked again only at its next push or review.
 

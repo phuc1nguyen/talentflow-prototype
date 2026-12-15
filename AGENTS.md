@@ -1,6 +1,6 @@
 # AGENTS.md
 
-The entry point for every agent working in this repo, on Phuc's team and on Slav's.
+The entry point for every agent working in this repo.
 `CLAUDE.md` is a symlink to this file.
 
 ## What this repo is
@@ -51,9 +51,12 @@ The import contracts in `pyproject.toml` fail `just lint` when a dependency poin
 
 | Owner | Modules |
 | :--- | :--- |
-| Phuc (`@phuc1nguyen`) | `core/intake`, `core/screening`, `lib/redaction` |
-| Slav (`@Slavster`) | `core/sharing`, and the 07 module once #26 reserves it |
-| Both | `core/identity`, `core/tenancy`, `core/telemetry`, migrations, CI, `pyproject.toml`, the glossary, ADRs, this file |
+| Phuc (`@phuc1nguyen`) | every module: `core/intake`, `core/screening`, `lib/redaction`, `core/sharing`, `core/scorecards`, `core/identity`, `core/tenancy`, `core/telemetry`, migrations, CI, `pyproject.toml`, the glossary, ADRs, this file |
+
+In the original plan (map #1), Slav owned 05 Guest Shortlist Links and 07 Blind Scorecards, the
+`core/sharing` and `core/scorecards` modules, and co-owned the shared kernel with Phuc. Keep that
+credit wherever the plan is described. Phuc now owns every module: assign issues, request reviews
+and route every decision to Phuc only.
 
 A module owns its `core` or `lib` package plus every `adapters/**/<module>/` folder,
 `tests/<module>/` and `docs/agents/<module>.md`. [`.github/CODEOWNERS`](.github/CODEOWNERS) is the
@@ -63,9 +66,10 @@ source of truth. Two checks enforce it:
   file that imports a module sits outside that module's folders, or when another module imports a
   module's `tables.py`.
 - The `owner-review` check waits for every code owner of a changed path except the author. A change
-  inside your own module needs no other review; a change to joint files or the other owner's module
-  waits for that owner. While the foundation is built, the repository variable `OWNER_REVIEW=off`
-  makes the check pass with a notice; deleting the variable enforces review again.
+  inside your own module needs no other review; a change to shared files or another owner's module
+  waits for that owner. Phuc is the only owner, so his own PRs need no other review. While the
+  foundation is built, the repository variable `OWNER_REVIEW=off` makes the check pass with a
+  notice; deleting the variable enforces review again.
   [README.md](README.md#who-reviews-what) has the details.
 
 ## Solo coursework workflow
@@ -127,7 +131,7 @@ convention, an unknown type or scope, a commit with a body, and an attribution l
 
 ## The data room
 
-Every decision that needs Phuc's or Slav's judgment rests on evidence from the Pragmati data room:
+Every decision that needs Phuc's judgment rests on evidence from the Pragmati data room:
 grilling and prototype tickets, ADRs, ticket resolutions and fixture values.
 
 - **Cite** the file path within the data room and the doc id where one exists, for example

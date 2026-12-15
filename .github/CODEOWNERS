@@ -1,11 +1,11 @@
 # The last matching line wins, so the module lines below override this default.
-# Everything not claimed by one module is joint: the shared kernel, migrations, CI, pyproject,
+# Everything not claimed by one module is shared: the kernel, migrations, CI, pyproject,
 # GLOSSARY, ADRs and HANDOFF. The owner-review check needs every owner other than the author.
-* @phuc1nguyen @Slavster
+* @phuc1nguyen
 
-/src/talentflow/core/identity/ @phuc1nguyen @Slavster
-/src/talentflow/core/tenancy/ @phuc1nguyen @Slavster
-/src/talentflow/core/telemetry/ @phuc1nguyen @Slavster
+/src/talentflow/core/identity/ @phuc1nguyen
+/src/talentflow/core/tenancy/ @phuc1nguyen
+/src/talentflow/core/telemetry/ @phuc1nguyen
 
 # A module owns its core package and every folder named after it in adapters and tests.
 # tests/test_conventions.py fails when a module is missing a line here, or when a file that
@@ -21,18 +21,18 @@
 /tests/screening/ @phuc1nguyen
 /docs/agents/screening.md @phuc1nguyen
 
-/src/talentflow/core/sharing/ @Slavster
-/src/talentflow/adapters/**/sharing/ @Slavster
-/tests/sharing/ @Slavster
-/docs/agents/sharing.md @Slavster
+/src/talentflow/core/sharing/ @phuc1nguyen
+/src/talentflow/adapters/**/sharing/ @phuc1nguyen
+/tests/sharing/ @phuc1nguyen
+/docs/agents/sharing.md @phuc1nguyen
 
-/src/talentflow/core/scorecards/ @Slavster
-/src/talentflow/adapters/**/scorecards/ @Slavster
-/tests/scorecards/ @Slavster
-/docs/agents/scorecards.md @Slavster
+/src/talentflow/core/scorecards/ @phuc1nguyen
+/src/talentflow/adapters/**/scorecards/ @phuc1nguyen
+/tests/scorecards/ @phuc1nguyen
+/docs/agents/scorecards.md @phuc1nguyen
 
-/src/talentflow/adapters/postgres/shortlists/ @phuc1nguyen @Slavster
-/tests/test_shortlist_handoff.py @phuc1nguyen @Slavster
+/src/talentflow/adapters/postgres/shortlists/ @phuc1nguyen
+/tests/test_shortlist_handoff.py @phuc1nguyen
 
 /src/talentflow/lib/redaction/ @phuc1nguyen
 /src/talentflow/adapters/**/redaction/ @phuc1nguyen

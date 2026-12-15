@@ -63,7 +63,3 @@ def owners_of(rules: list[Rule], path: str) -> frozenset[str]:
     if rule.matcher.fullmatch(path.lstrip("/")):
       owners = rule.owners
   return owners
-
-
-def everyone(rules: list[Rule]) -> frozenset[str]:
-  return frozenset[str]().union(*(rule.owners for rule in rules))
