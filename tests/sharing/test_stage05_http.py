@@ -1,8 +1,7 @@
-"""Seeded Stage 05 through the course listener and a real application-role database."""
+"""Seeded Stage 05 through the HTTP app and a real application-role database."""
 
 import hashlib
 import html
-import json
 import logging
 import re
 from collections.abc import Iterator, Mapping
@@ -16,16 +15,14 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
-from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from pydantic import SecretStr
 from sqlalchemy import text
-from support import CARBON_BANK, Postgres, TokenKeys
+from support import CARBON_BANK, Postgres, TokenKeys, app_settings, recruiter_token, sign_in
 
 from talentflow.__main__ import build_app
-from talentflow.adapters.http.course_security import COURSE_COOKIE
+from talentflow.adapters.http.auth import RECRUITER_COOKIE
 from talentflow.adapters.identity.tokens import (
   GUEST_AUDIENCE,
   ISSUER,
@@ -55,7 +52,6 @@ from talentflow.core.tenancy import (
 )
 
 ORIGIN = "http://127.0.0.1:8090"
-LOOPBACK = ("127.0.0.1", 40001)
 FORM_HEADERS = {"Origin": ORIGIN, "Sec-Fetch-Site": "same-origin"}
 GUEST_HEADERS = {"Origin": "null", "Sec-Fetch-Site": "same-origin"}
 COOKIE = "talentflow_guest_session"
@@ -76,7 +72,6 @@ RAW_ONLY = (
   "fixture-s05-si-seeded-cv.pdf",
   "cand_9v3bn8h6",
 )
-CSRF = re.compile(r'name="csrf" value="([^"]+)"')
 INVITATION = re.compile(r'<input\b[^>]*name="invitation"[^>]*>')
 INPUT_VALUE = re.compile(r'\bvalue="([^"]+)"')
 COUNTS = text("""
@@ -89,27 +84,18 @@ COUNTS = text("""
 @dataclass
 class Demo:
   settings: Settings
-  keys_path: Path
+  keys: TokenKeys
   stack: ExitStack
 
   def app(self) -> FastAPI:
-    return build_app(self.settings, local_keys=self.keys_path)
+    return build_app(self.settings)
 
   def browser(
     self, app: FastAPI, *, alias: str | None = None, stack: ExitStack | None = None
   ) -> TestClient:
-    browser = (stack or self.stack).enter_context(TestClient(app, base_url=ORIGIN, client=LOOPBACK))
+    browser = (stack or self.stack).enter_context(TestClient(app, base_url=ORIGIN))
     if alias is not None:
-      credentials = cast(
-        "dict[str, str]", json.loads((self.keys_path / "course-credentials.json").read_text())
-      )
-      response = browser.post(
-        "/sign-in",
-        headers=FORM_HEADERS,
-        data={"csrf": _nonce(browser.get("/sign-in")), "credential": credentials[alias]},
-        follow_redirects=False,
-      )
-      assert response.status_code == 303
+      sign_in(browser, recruiter_token(self.keys, alias))
     return browser
 
 
@@ -126,33 +112,12 @@ def demo(
       """)
     )
   seed_stage05(database)
-  for name, key in (("recruiter", token_keys.recruiter), ("guest", token_keys.guest)):
-    path = tmp_path / f"{name}.pem"
-    path.write_bytes(key.private.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
-    path.chmod(0o600)
-  settings = Settings(
-    local_demo_mode=True,
-    host="127.0.0.1",
-    port=8090,
-    recruiter_token_keys=token_keys.recruiter.key_set(),
-    guest_token_keys=token_keys.guest.key_set(),
-    guest_signing_key_path=tmp_path / "guest.pem",
-    database_url=SecretStr(postgres.app_url),
-  )
   with ExitStack() as stack:
-    yield Demo(settings, tmp_path, stack)
+    yield Demo(app_settings(postgres, token_keys, tmp_path), token_keys, stack)
 
 
-def _nonce(response: Response) -> str:
-  match = CSRF.search(response.text)
-  if match is None:
-    pytest.fail("Expected a browser CSRF form")
-  return html.unescape(match[1])
-
-
-def _form(browser: TestClient, *, source: str = REFERENCE, revision: int = 1) -> dict[str, str]:
+def _form(*, source: str = REFERENCE, revision: int = 1) -> dict[str, str]:
   return {
-    "csrf": _nonce(browser.get("/sharing/")),
     "operation_key": uuid4().hex,
     "source": source,
     "revision": str(revision),
@@ -223,17 +188,14 @@ def _confirm_form(browser: TestClient, invitation: str) -> Response:
 
 
 def _exchange(browser: TestClient, invitation: str) -> Response:
-  return _confirm(browser, invitation, _nonce(_confirm_form(browser, invitation)))
+  _confirm_form(browser, invitation)
+  return _confirm(browser, invitation)
 
 
 def _confirm(
-  browser: TestClient,
-  invitation: str,
-  csrf: str,
-  *,
-  headers: Mapping[str, str] = GUEST_HEADERS,
+  browser: TestClient, invitation: str, *, headers: Mapping[str, str] = GUEST_HEADERS
 ) -> Response:
-  return browser.post(invitation, headers=headers, data={"csrf": csrf}, follow_redirects=False)
+  return browser.post(invitation, headers=headers, follow_redirects=False)
 
 
 def _assert_absent(*, contents: str, forbidden: tuple[str, ...]) -> None:
@@ -265,7 +227,7 @@ def test_publish_confirm_redeem_after_restart(
     form = _rendered_form(picker, "publish", REFERENCE)
     typed_key = form["operation_key"]
     invitation = _invitation(_mutate(recruiter, "publish", form))
-    recruiter_session = recruiter.cookies[COURSE_COOKIE]
+    recruiter_session = recruiter.cookies[RECRUITER_COOKIE]
   token = invitation.rsplit("/", 1)[-1]
   with database.transaction(REFERENCE_SCOPE) as connection:
     row = connection.execute(
@@ -280,7 +242,7 @@ def test_publish_confirm_redeem_after_restart(
     assert row.expires_at - row.issued_at == timedelta(hours=24)
   restarted = demo.app()
   recruiter = demo.browser(restarted)
-  recruiter.cookies.set(COURSE_COOKIE, recruiter_session)
+  recruiter.cookies.set(RECRUITER_COOKIE, recruiter_session)
   saved = recruiter.get("/sharing/")
   assert saved.status_code == 200
   _assert_absent(contents=saved.text, forbidden=(token, 'name="invitation"', *RAW_ONLY))
@@ -302,7 +264,7 @@ def test_publish_confirm_redeem_after_restart(
   with database.transaction(REFERENCE_SCOPE) as connection:
     assert connection.execute(text("SELECT redeemed_at FROM sharing_grants")).scalar_one() is None
 
-  redeemed = _confirm(guest, invitation, _nonce(confirmation))
+  redeemed = _confirm(guest, invitation)
   assert redeemed.status_code == 303
   if redeemed.headers.get("Location") != VIEW:
     pytest.fail("Redemption must redirect to the clean continuation route")
@@ -371,11 +333,11 @@ def test_retry_and_changed_payload_are_durable(
 ) -> None:
   app = demo.app()
   recruiter = demo.browser(app, alias="SI_RECRUITER")
-  form = _form(recruiter)
+  form = _form()
 
   second_request = demo.browser(app)
-  second_request.cookies.set(COURSE_COOKIE, recruiter.cookies[COURSE_COOKIE])
-  second_form = _form(second_request) | {"operation_key": form["operation_key"]}
+  second_request.cookies.set(RECRUITER_COOKIE, recruiter.cookies[RECRUITER_COOKIE])
+  second_form = _form() | {"operation_key": form["operation_key"]}
   with ThreadPoolExecutor(max_workers=2) as pool:
     submissions = (
       pool.submit(_mutate, recruiter, "publish", form),
@@ -389,7 +351,7 @@ def test_retry_and_changed_payload_are_durable(
 
   restarted = demo.browser(demo.app())
   restarted.cookies.update(recruiter.cookies)
-  fresh_form = _form(restarted) | {"operation_key": form["operation_key"]}
+  fresh_form = _form() | {"operation_key": form["operation_key"]}
   replay = _mutate(restarted, "publish", fresh_form)
   assert replay.status_code == 200
   _assert_absent(contents=replay.text, forbidden=(first_token, 'name="invitation"'))
@@ -405,26 +367,22 @@ def test_publish_requires_verified_role_pod_and_current_approval(
 ) -> None:
   app = demo.app()
   recruiter = demo.browser(app, alias="SI_RECRUITER")
-  form = _form(recruiter)
+  form = _form()
   credentialless = demo.browser(app)
   assert _mutate(credentialless, "publish", form).status_code == 401
 
-  reviewer = demo.browser(app, alias="CB_REVIEWER_A")
-  assert _mutate(reviewer, "publish", form).status_code == 403
   other_pod = demo.browser(app, alias="SI_RECRUITER_OTHER_POD")
   for browser in (
     other_pod,
     demo.browser(app, alias="SI_NO_POD"),
     demo.browser(app, alias="CB_T2"),
   ):
-    # Actor forms share an origin/CSRF binding with the sign-out form.
-    scoped_form = form | {"csrf": _nonce(browser.get("/sign-out"))}
-    assert _mutate(browser, "publish", scoped_form).status_code == 404
+    assert _mutate(browser, "publish", form).status_code == 404
 
   for unavailable in ("ssl_8q2vt7m4", "ssl_2t7jc4h9", OTHER_POD, CARBON):
     assert _mutate(recruiter, "publish", form | {"source": unavailable}).status_code == 404
   assert _mutate(recruiter, "publish", form | {"revision": "2"}).status_code == 404
-  assert _mutate(recruiter, "publish", form | {"csrf": ""}).status_code == 403
+  assert _mutate(recruiter, "publish", form, headers={}).status_code == 403
   assert (
     _mutate(recruiter, "publish", form, headers={"Origin": "http://elsewhere.invalid"}).status_code
     == 403
@@ -433,7 +391,7 @@ def test_publish_requires_verified_role_pod_and_current_approval(
     assert tuple(connection.execute(COUNTS).one()) == (0, 0, 0, 0)
 
   _invitation(_mutate(recruiter, "publish", form))
-  other_invitation = _invitation(_mutate(other_pod, "publish", _form(other_pod, source=OTHER_POD)))
+  other_invitation = _invitation(_mutate(other_pod, "publish", _form(source=OTHER_POD)))
   guest = demo.browser(app)
   assert _exchange(guest, other_invitation).status_code == 303
   assert guest.get(VIEW).status_code == 200
@@ -445,17 +403,15 @@ def test_publication_management_rejects_foreign_scope_without_changes(
 ) -> None:
   app = demo.app()
   authorized = demo.browser(app, alias="SI_RECRUITER")
-  invitation = _invitation(_mutate(authorized, "publish", _form(authorized)))
+  invitation = _invitation(_mutate(authorized, "publish", _form()))
   published = _reviewer(invitation, token_keys)
   approve_fixture_replacement(database)
   guest = demo.browser(app)
   assert _exchange(guest, invitation).status_code == 303
 
   other = demo.browser(app, alias=alias)
-  picker = other.get("/sharing/")
   for action in ("reissue", "replace", "revoke", "withdraw"):
     form = {
-      "csrf": _nonce(picker),
       "operation_key": uuid4().hex,
       "source": REFERENCE,
       "revision": "2" if action == "replace" else "1",
@@ -493,12 +449,12 @@ def test_reissue_revoke_and_replace_stop_existing_guest_sessions(
   app = demo.app()
   recruiter = demo.browser(app, alias="SI_RECRUITER")
 
-  first = _invitation(_mutate(recruiter, "publish", _form(recruiter)))
+  first = _invitation(_mutate(recruiter, "publish", _form()))
   published = _reviewer(first, token_keys).scope.shortlist.value
   first_guest = demo.browser(app)
   assert _exchange(first_guest, first).status_code == 303
 
-  form = _form(recruiter) | {"prior_publication": published}
+  form = _form() | {"prior_publication": published}
   second = _invitation(_mutate(recruiter, "reissue", form))
   second_claims = _reviewer(second, token_keys)
   assert second_claims.scope.shortlist.value == published
@@ -512,19 +468,17 @@ def test_reissue_revoke_and_replace_stop_existing_guest_sessions(
   assert _exchange(second_guest, second).status_code == 303
 
   assert (
-    _mutate(
-      recruiter, "replace", _form(recruiter, revision=2) | {"prior_publication": published}
-    ).status_code
+    _mutate(recruiter, "replace", _form(revision=2) | {"prior_publication": published}).status_code
     == 404
   )
   assert second_guest.get(VIEW).status_code == 200
   approve_fixture_replacement(database)
   replacement = _invitation(
-    _mutate(recruiter, "replace", _form(recruiter, revision=2) | {"prior_publication": published})
+    _mutate(recruiter, "replace", _form(revision=2) | {"prior_publication": published})
   )
   third_claims = _reviewer(replacement, token_keys)
   assert third_claims.scope.shortlist.value != published
-  retired = _form(recruiter) | {"prior_publication": published}
+  retired = _form() | {"prior_publication": published}
   assert _mutate(recruiter, "reissue", retired).status_code == 404
   assert second_guest.get(VIEW).status_code == 404
   assert _exchange(demo.browser(app), second).status_code == 404
@@ -534,7 +488,7 @@ def test_reissue_revoke_and_replace_stop_existing_guest_sessions(
   assert packet.status_code == 200
   assert "Revision two rehearsal" in packet.text
 
-  revocation = _form(recruiter, revision=2) | {
+  revocation = _form(revision=2) | {
     "prior_publication": third_claims.scope.shortlist.value,
     "grant": third_claims.link.value,
   }
@@ -559,20 +513,20 @@ def test_withdrawal_disables_active_session_and_future_release(
 ) -> None:
   app = demo.app()
   recruiter = demo.browser(app, alias="SI_RECRUITER")
-  invitation = _invitation(_mutate(recruiter, "publish", _form(recruiter, source=WITHDRAWAL)))
+  invitation = _invitation(_mutate(recruiter, "publish", _form(source=WITHDRAWAL)))
   publication = _reviewer(invitation, token_keys).scope.shortlist.value
   guest = demo.browser(app)
   assert _exchange(guest, invitation).status_code == 303
   assert guest.get(VIEW).status_code == 200
 
-  form = _form(recruiter, source=WITHDRAWAL) | {"prior_publication": publication}
+  form = _form(source=WITHDRAWAL) | {"prior_publication": publication}
   assert _mutate(recruiter, "withdraw", form).status_code == 200
   assert _mutate(recruiter, "withdraw", form).status_code == 200
   assert guest.get(VIEW).status_code == 404
   assert _exchange(demo.browser(app), invitation).status_code == 404
   assert 'data-source-shortlist="ssl_9q4pn2s5"' not in recruiter.get("/sharing/").text
-  assert _mutate(recruiter, "publish", _form(recruiter, source=WITHDRAWAL)).status_code == 404
-  withdrawn = _form(recruiter, source=WITHDRAWAL) | {"prior_publication": publication}
+  assert _mutate(recruiter, "publish", _form(source=WITHDRAWAL)).status_code == 404
+  withdrawn = _form(source=WITHDRAWAL) | {"prior_publication": publication}
   assert _mutate(recruiter, "reissue", withdrawn).status_code == 404
   with postgres.bypassing_rls() as connection:
     assert tuple(connection.execute(COUNTS).one()) == (1, 1, 2, 1)
@@ -583,9 +537,9 @@ def test_higher_approval_can_replace_a_withdrawn_publication(
 ) -> None:
   app = demo.app()
   recruiter = demo.browser(app, alias="SI_RECRUITER")
-  initial = _invitation(_mutate(recruiter, "publish", _form(recruiter)))
+  initial = _invitation(_mutate(recruiter, "publish", _form()))
   original_publication = _reviewer(initial, token_keys).scope.shortlist.value
-  withdrawal = _form(recruiter) | {"prior_publication": original_publication}
+  withdrawal = _form() | {"prior_publication": original_publication}
   assert _mutate(recruiter, "withdraw", withdrawal).status_code == 200
 
   approve_fixture_replacement(database)
@@ -606,7 +560,7 @@ def test_carbon_stage05_only_control_can_open_its_own_packet(
 ) -> None:
   app = demo.app()
   recruiter = demo.browser(app, alias="CB_T2")
-  invitation = _invitation(_mutate(recruiter, "publish", _form(recruiter, source=CARBON)))
+  invitation = _invitation(_mutate(recruiter, "publish", _form(source=CARBON)))
   claim = _reviewer(invitation, token_keys)
   assert claim.scope.tenant.value == "ten_carbon_bank"
   guest = demo.browser(app)
@@ -618,7 +572,7 @@ def test_carbon_stage05_only_control_can_open_its_own_packet(
     contents=packet.text,
     forbidden=("cand_6j8pz5m4", "req_7w3vk2r9", "Approved Shortlists", *RAW_ONLY),
   )
-  assert _mutate(guest, "publish", _form(recruiter, source=CARBON)).status_code == 401
+  assert _mutate(guest, "publish", _form(source=CARBON)).status_code == 401
 
 
 def _guest_path(token: str) -> str:
@@ -630,8 +584,8 @@ def test_confirmation_is_safe_and_only_exact_grant_can_be_redeemed(
 ) -> None:
   app = demo.app()
   recruiter = demo.browser(app, alias="SI_RECRUITER")
-  invitation = _invitation(_mutate(recruiter, "publish", _form(recruiter)))
-  second = _invitation(_mutate(recruiter, "publish", _form(recruiter, source=OTHER_PACKET)))
+  invitation = _invitation(_mutate(recruiter, "publish", _form()))
+  second = _invitation(_mutate(recruiter, "publish", _form(source=OTHER_PACKET)))
   target = _reviewer(invitation, token_keys)
   wrong_packet = _reviewer(second, token_keys).scope
 
@@ -650,7 +604,6 @@ def test_confirmation_is_safe_and_only_exact_grant_can_be_redeemed(
   )
   guest = demo.browser(app)
   expected_confirmation = _confirm_form(guest, invitation)
-  nonce = _nonce(expected_confirmation)
   for synthetic, status in (
     ("not-an-invitation", 404),
     (expired, 410),
@@ -668,31 +621,24 @@ def test_confirmation_is_safe_and_only_exact_grant_can_be_redeemed(
   ):
     path = _guest_path(synthetic)
     confirmation = _confirm_form(guest, path)
-    if CSRF.sub("", confirmation.text) != CSRF.sub("", expected_confirmation.text):
+    if confirmation.text != expected_confirmation.text:
       pytest.fail("Unverified confirmation disclosed the invitation state")
-    refused = _confirm(guest, path, _nonce(confirmation))
+    refused = _confirm(guest, path)
     assert refused.status_code == status
     _assert_guest_headers(refused)
     _assert_absent(contents=refused.text, forbidden=(synthetic, "Candidate A", SAFE_LINE))
 
-  for headers, submitted in (
-    ({}, nonce),
-    ({"Origin": "null"}, nonce),
-    ({"Origin": "http://elsewhere.invalid"}, nonce),
-    ({"Origin": ORIGIN, "Sec-Fetch-Site": "cross-site"}, nonce),
-    (FORM_HEADERS | {"Host": "localhost:8090"}, nonce),
-    (FORM_HEADERS, ""),
+  for headers in (
+    {},
+    {"Origin": "null"},
+    {"Origin": "http://elsewhere.invalid"},
+    {"Origin": ORIGIN, "Sec-Fetch-Site": "cross-site"},
+    FORM_HEADERS | {"Host": "localhost:8090"},
   ):
-    refused = _confirm(guest, invitation, submitted, headers=headers)
+    refused = _confirm(guest, invitation, headers=headers)
     assert refused.status_code == 403
     _assert_guest_headers(refused)
   other = demo.browser(app)
-  assert _confirm(other, invitation, nonce).status_code == 403
-  with TestClient(app, base_url=ORIGIN, client=("192.0.2.10", 40001)) as remote:
-    remote.cookies.update(guest.cookies)
-    refused = _confirm(remote, invitation, nonce)
-    assert refused.status_code == 403
-    _assert_guest_headers(refused)
   with database.transaction(REFERENCE_SCOPE) as connection:
     assert (
       connection.execute(
@@ -714,7 +660,7 @@ def test_expired_signed_continuation_cannot_read_a_still_active_session(
 ) -> None:
   app = demo.app()
   recruiter = demo.browser(app, alias="SI_RECRUITER")
-  invitation = _invitation(_mutate(recruiter, "publish", _form(recruiter)))
+  invitation = _invitation(_mutate(recruiter, "publish", _form()))
   guest = demo.browser(app)
   assert _exchange(guest, invitation).status_code == 303
   assert guest.get(VIEW).status_code == 200
@@ -747,14 +693,12 @@ def test_concurrent_confirmation_spends_exactly_one_grant_and_creates_one_sessio
 ) -> None:
   app = demo.app()
   recruiter = demo.browser(app, alias="SI_RECRUITER")
-  invitation = _invitation(_mutate(recruiter, "publish", _form(recruiter)))
+  invitation = _invitation(_mutate(recruiter, "publish", _form()))
   guests = (demo.browser(app), demo.browser(app))
-  nonces = [_nonce(_confirm_form(guest, invitation)) for guest in guests]
+  for guest in guests:
+    _confirm_form(guest, invitation)
   with ThreadPoolExecutor(max_workers=2) as pool:
-    attempts = [
-      pool.submit(_confirm, guest, invitation, nonce)
-      for guest, nonce in zip(guests, nonces, strict=True)
-    ]
+    attempts = [pool.submit(_confirm, guest, invitation) for guest in guests]
     outcomes = [attempt.result().status_code for attempt in attempts]
   assert sorted(outcomes) == [303, 404]
   assert [guest.get(VIEW).status_code for guest in guests] == [

@@ -147,7 +147,10 @@ def test_worker_calls_the_evaluator_only_with_model_safe_pdf_text(refused: bool)
   inputs = ProbeInputs(ScreeningInput(pdf, NAME, POLICY))
   assert (
     worker.run_worker(
-      queue, inputs, Observed(), worker.worker_options(["--scope", "silico-reference", "--once"])
+      queue,
+      inputs,
+      Observed(),
+      worker.worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
     )
     == 0
   )
@@ -227,7 +230,7 @@ def test_silico_pdf_upload_and_installed_worker(
 ) -> None:
   # Parametrization gives each variant a fresh equivalent database and identical request metadata.
   browser = demo.browser("SI_RECRUITER")
-  fields = upload_fields(browser) | {"operation_key": op_key}
+  fields = upload_fields() | {"operation_key": op_key}
   pdf = variant.file_bytes()
   location = job_location(upload_cv(browser, SI_SHARE, fields, content=pdf))
   assert job_location(upload_cv(browser, SI_SHARE, fields, content=pdf)) == location
@@ -258,10 +261,10 @@ def test_silico_pdf_upload_and_installed_worker(
       POLICY.ref,
     )
 
-  _run_worker(postgres, "silico-other")
+  _run_worker(postgres, "ten_silico:pod_8v6n:2")
   _job_state(browser, location, "queued", 0)
-  _run_worker(postgres, "silico-reference")
-  _run_worker(postgres, "silico-reference")
+  _run_worker(postgres, "ten_silico:pod_7p2m:2")
+  _run_worker(postgres, "ten_silico:pod_7p2m:2")
   _job_state(browser, location, "completed", 1)
   _assert_evaluation(database, REFERENCE, location, pdf, variant)
   workbench = browser.get(_result_url(location))
@@ -284,7 +287,7 @@ def test_worker_triage_and_missing_consent_have_no_evaluation(
   pdf: bytes, reason: str, demo: Demo, database: Database, postgres: Postgres
 ) -> None:
   browser = demo.browser("SI_RECRUITER")
-  fields = upload_fields(browser)
+  fields = upload_fields()
   without_consent = {key: value for key, value in fields.items() if key != "pdpa_consent_ts"}
   assert upload_cv(browser, SI_SHARE, without_consent, content=HIGH.file_bytes()).status_code == 422
   with database.transaction(REFERENCE) as connection:
@@ -297,7 +300,7 @@ def test_worker_triage_and_missing_consent_have_no_evaluation(
       assert connection.execute(text(f"SELECT count(*) FROM {relation}")).scalar_one() == 0
 
   location = job_location(upload_cv(browser, SI_SHARE, fields, content=pdf))
-  _run_worker(postgres, "silico-reference")
+  _run_worker(postgres, "ten_silico:pod_7p2m:2")
   _job_state(browser, location, "triage", 1)
   assert browser.get(location).json()["triage_reason"] == reason
   assert "Review the CV manually." in browser.get(location, headers={"Accept": "text/html"}).text
@@ -320,10 +323,10 @@ def test_pilot_scope_controls_with_the_non_owner_app_login(
   high = demo.browser("CB_T3")
   lower = demo.browser("CB_T2")
   high_bytes, mid_bytes = HIGH.file_bytes(), MID.file_bytes()
-  si_location = job_location(upload_cv(silico, SI_SHARE, upload_fields(silico), content=high_bytes))
-  other_location = job_location(upload_cv(other, SI_OTHER, upload_fields(other), content=mid_bytes))
-  tier2 = upload_fields(lower) | {"confidentiality_tier": "2"}
-  tier3 = upload_fields(high) | {"confidentiality_tier": "3"}
+  si_location = job_location(upload_cv(silico, SI_SHARE, upload_fields(), content=high_bytes))
+  other_location = job_location(upload_cv(other, SI_OTHER, upload_fields(), content=mid_bytes))
+  tier2 = upload_fields() | {"confidentiality_tier": "2"}
+  tier3 = upload_fields() | {"confidentiality_tier": "3"}
   assert (
     upload_cv(
       lower, CB_SCREEN, tier2 | {"confidentiality_tier": "3"}, content=high_bytes
@@ -357,18 +360,18 @@ def test_pilot_scope_controls_with_the_non_owner_app_login(
   assert model_data == ScreeningInput(high_bytes, NAME, POLICY)
   assert "exec_band_L9" not in "\n".join(extracted(high_bytes))
 
-  _run_worker(postgres, "carbon-bank-tier2")
+  _run_worker(postgres, "ten_carbon_bank::2")
   _job_state(high, high_location, "queued", 0)
   _job_state(lower, low_location, "completed", 1)
   _assert_evaluation(database, BANK_LOW, low_location, mid_bytes, MID)
-  _run_worker(postgres, "carbon-bank")
+  _run_worker(postgres, "ten_carbon_bank::3")
   _job_state(high, high_location, "completed", 1)
   _assert_evaluation(database, BANK_HIGH, high_location, high_bytes, HIGH)
-  _run_worker(postgres, "silico-other")
+  _run_worker(postgres, "ten_silico:pod_8v6n:2")
   _job_state(silico, si_location, "queued", 0)
   _job_state(other, other_location, "completed", 1)
   _assert_evaluation(database, OTHER, other_location, mid_bytes, MID)
-  _run_worker(postgres, "silico-reference")
+  _run_worker(postgres, "ten_silico:pod_7p2m:2")
   _job_state(silico, si_location, "completed", 1)
   _assert_evaluation(database, REFERENCE, si_location, high_bytes, HIGH)
 

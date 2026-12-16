@@ -12,8 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
-from talentflow.adapters.http.auth import CourseRecruiterAuth
-from talentflow.adapters.http.course_security import course_browser, course_session
+from talentflow.adapters.http.auth import RecruiterAuth, SignedInRecruiter
 from talentflow.adapters.http.pages import RecruiterPages
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import PostgresJobQueue
@@ -24,14 +23,13 @@ from talentflow.core.intake.model import (
   IntakeFailure,
   valid_operation_key,
 )
-from talentflow.core.tenancy import ConfidentialityTier, JobId, RecruiterScope, RequisitionId
+from talentflow.core.tenancy import ConfidentialityTier, JobId, RequisitionId
 
 pages = RecruiterPages(__name__, label="Intake")
 PRIVATE = {"Cache-Control": "no-store"}
 MAX_REQUEST_BYTES = MAX_CV_BYTES + 16_384
 FIELDS = frozenset(
   {
-    "csrf",
     "operation_key",
     "family_name",
     "middle_name",
@@ -43,39 +41,32 @@ FIELDS = frozenset(
 
 
 @dataclass(frozen=True)
-class CourseIntake:
+class _Intake:
   store: IntakeStore
   queue: PostgresJobQueue
 
 
 def configure_intake(app: FastAPI, *, store: IntakeStore, queue: PostgresJobQueue) -> None:
-  app.state.course_intake = CourseIntake(store, queue)
+  app.state.intake = _Intake(store, queue)
 
 
-def _intake(request: Request) -> CourseIntake | None:
-  intake = getattr(request.app.state, "course_intake", None)
-  return intake if isinstance(intake, CourseIntake) else None
+def _intake(request: Request) -> _Intake | None:
+  intake = getattr(request.app.state, "intake", None)
+  return intake if isinstance(intake, _Intake) else None
 
 
 @pages.router.get("/")
-def home(request: Request) -> HTMLResponse:
+def home(request: Request, recruiter: SignedInRecruiter) -> HTMLResponse:
   intake = _intake(request)
-  session = course_session(request)
-  if intake is None or session is None or not isinstance(session.scope, RecruiterScope):
+  if intake is None or recruiter is None:
     return pages.render(request, "home.html", requisitions=None)
-
-  browser = course_browser(request)
-  csrf = browser.form_nonce(request, purpose="actor_write", binding=session.sid)
-  response = pages.render(
+  return pages.render(
     request,
     "home.html",
-    requisitions=intake.store.requisitions(session.scope),
-    tiers=range(1, int(session.scope.clearance) + 1),
+    requisitions=intake.store.requisitions(recruiter.scope),
+    tiers=range(1, int(recruiter.scope.clearance) + 1),
     new_operation_key=lambda: secrets.token_hex(16),
-    csrf=csrf,
   )
-  browser.set_form_cookie(response, csrf, purpose="actor_write")
-  return response
 
 
 class UploadFormParser(MultiPartParser):
@@ -152,12 +143,10 @@ async def _upload_details(form: FormData) -> tuple[str, CvUpload]:
 
 
 @pages.router.post("/requisitions/{requisition}/uploads", status_code=202)
-async def upload(request: Request, requisition: str, recruiter: CourseRecruiterAuth) -> Response:
+async def upload(request: Request, requisition: str, recruiter: RecruiterAuth) -> Response:
   intake = _intake(request)
   if intake is None:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE)
-  browser = course_browser(request)
-  browser.require_origin(request, purpose="actor_write")
   try:
     requisition_id = RequisitionId(requisition)
   except ValueError:
@@ -185,15 +174,12 @@ async def upload(request: Request, requisition: str, recruiter: CourseRecruiterA
   try:
     if not parser.ended:
       raise HTTPException(status.HTTP_400_BAD_REQUEST, "Malformed CV upload.", headers=PRIVATE)
-    browser.require_form(
-      request, _field(form, "csrf"), purpose="actor_write", binding=recruiter.sid
-    )
     operation_key, cv = await _upload_details(form)
   finally:
     await form.close()
 
   result = await run_in_threadpool(
-    intake.store.submit, recruiter.scope, recruiter.actor_id, requisition_id, operation_key, cv
+    intake.store.submit, recruiter.scope, recruiter.actor, requisition_id, operation_key, cv
   )
   if result is IntakeFailure.unavailable:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE)
@@ -215,7 +201,7 @@ async def upload(request: Request, requisition: str, recruiter: CourseRecruiterA
 
 
 @pages.router.get("/jobs/{job_id}", name="intake_job_status")
-def job_status(request: Request, job_id: str, recruiter: CourseRecruiterAuth) -> Response:
+def job_status(request: Request, job_id: str, recruiter: RecruiterAuth) -> Response:
   intake = _intake(request)
   if intake is None:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE)

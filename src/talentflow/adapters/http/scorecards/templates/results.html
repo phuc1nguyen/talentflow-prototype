@@ -18,9 +18,8 @@
   <p><strong>{{ review.debrief.decision.label }}</strong></p>
   <p>{{ review.debrief.reason }}</p>
   <p>Recorded <time datetime="{{ review.debrief.recorded_at.isoformat() }}">{{ review.debrief.recorded_at.strftime("%B %d, %Y at %H:%M %Z") }}</time></p>
-  {% elif csrf %}
+  {% elif form %}
   <form method="post" action="/scorecards/{{ review.panel_id.value }}/debrief">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
     <p>
       <label for="decision">Decision</label>
       <select id="decision" name="decision" required>

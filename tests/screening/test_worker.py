@@ -129,7 +129,7 @@ def screen_pdf(
   caplog.set_level(logging.WARNING, logger="pypdf")
   queue = ProbeQueue(job=CLAIM)
   inputs = ProbeInputs(ScreeningInput(pdf, NAME.for_redaction(), POLICY))
-  options = worker_options(["--scope", "silico-reference", "--once"])
+  options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
 
   assert run_worker(queue, inputs, inference or DeterministicInference(), options) == 0
   (outcome,) = queue.outcomes
@@ -233,7 +233,14 @@ def test_worker_options_require_an_explicit_scope(capsys: pytest.CaptureFixture[
 
 
 def test_worker_options_deduplicate_polls_and_leave_once_opt_in() -> None:
-  scopes = ["--scope", "silico-other", "--scope", "carbon-bank", "--scope", "silico-other"]
+  scopes = [
+    "--scope",
+    "ten_silico:pod_8v6n:2",
+    "--scope",
+    "ten_carbon_bank::3",
+    "--scope",
+    "ten_silico:pod_8v6n:2",
+  ]
 
   assert worker_options(scopes).scopes == (OTHER_SCOPE, BANK_SCOPE)
   assert not worker_options(scopes).once
@@ -247,7 +254,15 @@ def test_worker_once_polls_all_scopes_even_if_one_fails(
   caplog.set_level(logging.WARNING, logger="pypdf")
   queue = ProbeQueue(failed_scope=OTHER_SCOPE if fail_first_scope else None)
   options = worker_options(
-    ["--scope", "silico-other", "--scope", "carbon-bank", "--scope", "silico-reference", "--once"]
+    [
+      "--scope",
+      "ten_silico:pod_8v6n:2",
+      "--scope",
+      "ten_carbon_bank::3",
+      "--scope",
+      "ten_silico:pod_7p2m:2",
+      "--once",
+    ]
   )
 
   result = run_worker(queue, ProbeInputs(), DeterministicInference(), options)
@@ -283,7 +298,7 @@ def worker_command(scope: str, database_url: str | None) -> subprocess.Completed
 
 
 def test_worker_entrypoint_requires_the_database_url() -> None:
-  result = worker_command("silico-reference", None)
+  result = worker_command("ten_silico:pod_7p2m:2", None)
 
   assert result.returncode == 1
   assert result.stdout == ""
@@ -292,7 +307,7 @@ def test_worker_entrypoint_requires_the_database_url() -> None:
 
 def test_worker_entrypoint_refuses_privileged_database_logins(postgres: Postgres) -> None:
   for url in (postgres.owner_url, postgres.superuser_url):
-    result = worker_command("silico-reference", url)
+    result = worker_command("ten_silico:pod_7p2m:2", url)
 
     assert result.returncode == 1
     assert result.stdout == ""
@@ -320,12 +335,12 @@ def test_worker_entrypoint_excludes_wrong_pod_and_finishes_its_job_once(
   assert initial is not None
   assert initial.status is JobState.queued and initial.attempt == 0
 
-  wrong_pod = worker_command("silico-other", postgres.app_url)
+  wrong_pod = worker_command("ten_silico:pod_8v6n:2", postgres.app_url)
   assert wrong_pod.returncode == 0 and wrong_pod.stdout == wrong_pod.stderr == ""
   assert queue.status(REFERENCE_SCOPE, job) == initial
 
   for _ in range(2):
-    right_pod = worker_command("silico-reference", postgres.app_url)
+    right_pod = worker_command("ten_silico:pod_7p2m:2", postgres.app_url)
     assert right_pod.returncode == 0 and right_pod.stdout == right_pod.stderr == ""
     status = queue.status(REFERENCE_SCOPE, job)
     assert status is not None

@@ -7,18 +7,16 @@ from fastapi.responses import HTMLResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
 
-from talentflow.adapters.http.auth import CourseRecruiterAuth
-from talentflow.adapters.http.course_security import course_browser, course_session
+from talentflow.adapters.http.auth import RecruiterAuth, SignedInRecruiter
 from talentflow.adapters.http.pages import RecruiterPages
 from talentflow.adapters.http.sharing.guest_review import guest as guest
-from talentflow.adapters.http.sharing.wiring import CourseSharing, course_sharing
+from talentflow.adapters.http.sharing.wiring import Sharing, sharing_of
 from talentflow.adapters.http.sharing.wiring import configure_sharing as configure_sharing
-from talentflow.adapters.identity.course import CourseSession
 from talentflow.adapters.identity.tokens import sign_guest
+from talentflow.core.identity import Recruiter
 from talentflow.core.sharing.workflow import ChangeFailure, SharingAction
 from talentflow.core.tenancy import (
   GuestReviewLinkId,
-  RecruiterScope,
   ShortlistId,
   ShortlistScope,
   SourceShortlistId,
@@ -36,16 +34,14 @@ NOTICES: dict[SharingAction, str] = {
 
 def _render_home(
   request: Request,
-  sharing: CourseSharing,
-  recruiter: CourseSession[RecruiterScope],
+  sharing: Sharing,
+  recruiter: Recruiter,
   *,
   notice: str | None = None,
   invitation: str | None = None,
 ) -> HTMLResponse:
-  browser = course_browser(request)
-  csrf = browser.form_nonce(request, purpose="actor_write", binding=recruiter.sid)
   publications = sharing.store.list_publications(recruiter.scope)
-  response = pages.render(
+  return pages.render(
     request,
     "home.html",
     revisions=sharing.shortlists.list_available(recruiter.scope),
@@ -53,20 +49,15 @@ def _render_home(
     published={(item.source, item.revision) for item in publications},
     current={item.source: item for item in publications if item.status != "replaced"},
     new_operation_key=lambda: secrets.token_hex(16),
-    csrf=csrf,
     invitation=invitation,
     notice=notice,
   )
-  browser.set_form_cookie(response, csrf, purpose="actor_write")
-  return response
 
 
 @pages.router.get("/")
-def home(request: Request) -> HTMLResponse:
-  sharing = course_sharing(request)
-  session = course_session(request)
-  if sharing is not None and session is not None and isinstance(session.scope, RecruiterScope):
-    recruiter = CourseSession(session.actor_id, session.scope, session.sid)
+def home(request: Request, recruiter: SignedInRecruiter) -> HTMLResponse:
+  sharing = sharing_of(request)
+  if sharing is not None and recruiter is not None:
     return _render_home(request, sharing, recruiter)
   return pages.render(request, "home.html", revisions=None)
 
@@ -77,16 +68,11 @@ def _field(form: FormData, name: str) -> str:
 
 
 @pages.router.post("/{action}")
-async def change(request: Request, action: str, recruiter: CourseRecruiterAuth) -> HTMLResponse:
-  sharing = course_sharing(request)
+async def change(request: Request, action: str, recruiter: RecruiterAuth) -> HTMLResponse:
+  sharing = sharing_of(request)
   if sharing is None or action not in NOTICES:
     raise HTTPException(status.HTTP_404_NOT_FOUND)
-  browser = course_browser(request)
-  browser.require_origin(request, purpose="actor_write")
-  async with request.form(max_files=0, max_fields=6, max_part_size=512) as form:
-    browser.require_form(
-      request, _field(form, "csrf"), purpose="actor_write", binding=recruiter.sid
-    )
+  async with request.form(max_files=0, max_fields=5, max_part_size=512) as form:
     try:
       operation_key = _field(form, "operation_key")
       if len(operation_key) != 32 or any(c not in "0123456789abcdef" for c in operation_key):
@@ -106,7 +92,7 @@ async def change(request: Request, action: str, recruiter: CourseRecruiterAuth) 
   result = await run_in_threadpool(
     sharing.store.change,
     recruiter.scope,
-    recruiter.actor_id,
+    recruiter.actor,
     action,
     source,
     revision,
@@ -128,7 +114,7 @@ async def change(request: Request, action: str, recruiter: CourseRecruiterAuth) 
       issued_at=result.issued_at,
       lifetime=result.expires_at - result.issued_at,
     )
-    invitation = f"{browser.origin}/guest/sharing/{token}"
+    invitation = str(request.url_for("guest_review", token=token))
   return await run_in_threadpool(
     _render_home, request, sharing, recruiter, notice=NOTICES[action], invitation=invitation
   )

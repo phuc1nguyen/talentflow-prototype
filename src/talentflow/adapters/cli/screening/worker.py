@@ -1,4 +1,4 @@
-"""Run the local Stage 04 worker under explicit synthetic poll scopes."""
+"""Run the Stage 04 worker under the poll scopes its command line names."""
 
 import argparse
 import sys
@@ -7,23 +7,31 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 
-from talentflow.adapters.identity.course import CARBON_BANK, OTHER_POD, REFERENCE_POD, SILICO
 from talentflow.adapters.pdf import read_text_pages
 from talentflow.core.screening.inference import Inference
 from talentflow.core.screening.queue import JobOutcome, JobQueue, TriageReason
 from talentflow.core.screening.worker import ScreeningInput, ScreeningInputs, run_once, screen
-from talentflow.core.tenancy import ConfidentialityTier, RecruiterScope
+from talentflow.core.tenancy import ClientPodId, ConfidentialityTier, RecruiterScope, TenantId
 from talentflow.lib.redaction import Profile, Refused, redact
 
 _POLL_SECONDS = 1.0
-_POLL_SCOPES = {
-  "silico-reference": RecruiterScope(
-    SILICO, frozenset({REFERENCE_POD}), ConfidentialityTier.restricted
-  ),
-  "silico-other": RecruiterScope(SILICO, frozenset({OTHER_POD}), ConfidentialityTier.restricted),
-  "carbon-bank-tier2": RecruiterScope(CARBON_BANK, frozenset(), ConfidentialityTier.restricted),
-  "carbon-bank": RecruiterScope(CARBON_BANK, frozenset(), ConfidentialityTier.exec_band_l9),
-}
+SCOPE_HELP = (
+  "TENANT:PODS:CLEARANCE, such as ten_silico:pod_7p2m,pod_8v6n:2 or ten_carbon_bank::3;"
+  " repeat for several"
+)
+
+
+def poll_scope(text: str) -> RecruiterScope:
+  """One `--scope`: the Tenant, its comma-separated Client Pods (maybe none), the Clearance."""
+  try:
+    tenant, pods, clearance = text.split(":")
+    return RecruiterScope(
+      TenantId(tenant),
+      frozenset(ClientPodId(pod) for pod in pods.split(",") if pod),
+      ConfidentialityTier(int(clearance)),
+    )
+  except ValueError:
+    raise argparse.ArgumentTypeError(f"expected TENANT:PODS:CLEARANCE, got {text!r}") from None
 
 
 def _process(inference: Inference, data: ScreeningInput) -> JobOutcome:
@@ -46,11 +54,11 @@ class WorkerOptions:
 
 def worker_options(argv: Sequence[str]) -> WorkerOptions:
   parser = argparse.ArgumentParser(description=__doc__)
-  parser.add_argument("--scope", action="append", choices=_POLL_SCOPES, required=True)
+  parser.add_argument("--scope", action="append", type=poll_scope, required=True, help=SCOPE_HELP)
   parser.add_argument("--once", action="store_true", help="poll each configured scope once")
   args = parser.parse_args(argv)
-  scope_names: list[str] = args.scope
-  return WorkerOptions(tuple(_POLL_SCOPES[name] for name in dict.fromkeys(scope_names)), args.once)
+  scopes: list[RecruiterScope] = args.scope
+  return WorkerOptions(tuple(dict.fromkeys(scopes)), args.once)
 
 
 def run_worker(

@@ -107,10 +107,8 @@ owner. The roles belong to the cluster. Migrations create them if missing, valid
 roles and leave them in place on downgrade. The migration owner gets membership in the lock
 reader and scorecard reveal roles without INHERIT, so the owner never picks up their policies.
 
-The local profile creates a separate `talentflow_demo` login after migration. `just seed-demo`
-installs the synthetic Client Pods, Screening Requisitions and assigned Carbon Bank panel as the
-schema owner. Normal application reads and projection seeding then use the app login.
-See [the local database script](../../scripts/local_demo_db.py).
+Locally, the schema owner creates one login in `talentflow_app` after migration, and the app
+connects as it. See [the README](../../README.md#run-the-app-against-a-local-database).
 
 ## Tests
 

@@ -1,6 +1,7 @@
-"""Development tokens for the demo, signed with keys under `.keys/` (gitignored), made on first use.
+"""Synthetic tokens for running the app locally, signed with keys under `.keys/` (gitignored), made
+on first use.
 
-  just token recruiter ten_silico --pod pod_alpha --pod pod_beta --clearance 2
+  just token recruiter ten_silico --actor act_2c7hn5q8 --pod pod_7p2m --clearance 2
   just token guest ten_silico shl_demo --hours 24
   just token keys recruiter     # the JWKS `just dev` passes as RECRUITER_TOKEN_KEYS
 
@@ -25,8 +26,9 @@ from cryptography.hazmat.primitives.serialization import (
 )
 
 from talentflow.adapters.identity.tokens import SigningKey, sign_guest, sign_recruiter
-from talentflow.core.identity import GUEST_REVIEW_LINK_LIFETIME_MAX, GuestReviewLinkId
+from talentflow.core.identity import GUEST_REVIEW_LINK_LIFETIME_MAX, GuestReviewLinkId, Recruiter
 from talentflow.core.tenancy import (
+  ActorId,
   ClientPodId,
   ConfidentialityTier,
   RecruiterScope,
@@ -55,13 +57,18 @@ def signing_key(keys: Path, kind: str) -> SigningKey:
   return SigningKey(private)
 
 
-def recruiter_token(keys: Path, tenant: str, pods: Sequence[str], clearance: int) -> str:
-  scope = RecruiterScope(
-    tenant=TenantId(tenant),
-    pods=frozenset(ClientPodId(pod) for pod in pods),
-    clearance=ConfidentialityTier(clearance),
+def recruiter_token(
+  keys: Path, actor: str, tenant: str, pods: Sequence[str], clearance: int
+) -> str:
+  recruiter = Recruiter(
+    actor=ActorId(actor),
+    scope=RecruiterScope(
+      tenant=TenantId(tenant),
+      pods=frozenset(ClientPodId(pod) for pod in pods),
+      clearance=ConfidentialityTier(clearance),
+    ),
   )
-  return sign_recruiter(signing_key(keys, "recruiter"), scope, lifetime=RECRUITER_LIFETIME)
+  return sign_recruiter(signing_key(keys, "recruiter"), recruiter, lifetime=RECRUITER_LIFETIME)
 
 
 def guest_token(keys: Path, tenant: str, shortlist: str, hours: float) -> str:
@@ -71,11 +78,14 @@ def guest_token(keys: Path, tenant: str, shortlist: str, hours: float) -> str:
 
 
 def parser() -> argparse.ArgumentParser:
-  root = argparse.ArgumentParser(prog="just token", description="Sign a development token.")
+  root = argparse.ArgumentParser(prog="just token", description="Sign a synthetic token.")
   kinds = root.add_subparsers(dest="command", required=True)
 
   recruiter = kinds.add_parser("recruiter", help="a recruiter token, valid for 8 hours")
   recruiter.add_argument("tenant", help="a Tenant id, such as ten_silico")
+  recruiter.add_argument(
+    "--actor", required=True, help="the actor id audit columns record, such as act_2c7hn5q8"
+  )
   recruiter.add_argument(
     "--pod", action="append", default=[], help="a Client Pod id; repeat for several"
   )
@@ -99,7 +109,7 @@ def main(argv: Sequence[str] | None = None, *, keys: Path = KEYS) -> None:
   try:
     match args.command:
       case "recruiter":
-        print(recruiter_token(keys, args.tenant, args.pod, args.clearance))
+        print(recruiter_token(keys, args.actor, args.tenant, args.pod, args.clearance))
       case "guest":
         print(guest_token(keys, args.tenant, args.shortlist, args.hours))
       case _:

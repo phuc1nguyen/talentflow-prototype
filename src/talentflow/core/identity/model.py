@@ -1,13 +1,21 @@
-"""Who is acting, as a verified token says: a Recruiter's Scope, or a Reviewer holding a link."""
+"""Who is acting, as a verified token says: a Recruiter, or a Reviewer holding a link."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
+from talentflow.core.tenancy import ActorId, RecruiterScope, ShortlistScope
 from talentflow.core.tenancy import GuestReviewLinkId as GuestReviewLinkId
-from talentflow.core.tenancy import ShortlistScope
 
 GUEST_REVIEW_LINK_LIFETIME_MAX = timedelta(hours=72)
+
+
+@dataclass(frozen=True)
+class Recruiter:
+  """A signed-in Recruiter: `actor` is who every audit column records, `scope` what they may see."""
+
+  actor: ActorId
+  scope: RecruiterScope
 
 
 @dataclass(frozen=True)

@@ -5,10 +5,9 @@ import secrets
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from talentflow.adapters.http.auth import ReviewerAuth
-from talentflow.adapters.http.course_security import course_browser
+from talentflow.adapters.http.auth import ReviewerAuth, require_same_origin, set_browser_cookie
 from talentflow.adapters.http.pages import GUEST_HEADERS, PAGE_HEADERS, GuestPages
-from talentflow.adapters.http.sharing.wiring import course_sharing
+from talentflow.adapters.http.sharing.wiring import sharing_of
 from talentflow.adapters.identity.tokens import (
   GuestContinuation,
   sign_guest_session,
@@ -31,7 +30,7 @@ def _unavailable(request: Request, *, code: int = status.HTTP_404_NOT_FOUND) -> 
 
 @guest.router.get("/view")
 def view(request: Request) -> HTMLResponse:
-  sharing = course_sharing(request)
+  sharing = sharing_of(request)
   token = request.cookies.get(SESSION_COOKIE)
   if sharing is None or not token:
     return _unavailable(request)
@@ -47,34 +46,22 @@ def view(request: Request) -> HTMLResponse:
   return guest.render(request, "packet.html", candidates=packet)
 
 
-@guest.router.get("/{token}")
+@guest.router.get("/{token}", name="guest_review")
 def confirm(request: Request) -> HTMLResponse:
   # Link scanners receive the same interstitial for all invitation states.
-  browser = getattr(request.app.state, "course_browser", None)
-  if browser is None:
-    return guest.render(request, "review.html", csrf=None)
-  browser = course_browser(request)
-  nonce = browser.form_nonce(request, purpose="guest_exchange")
-  response = guest.render(request, "review.html", csrf=nonce)
-  browser.set_form_cookie(response, nonce, purpose="guest_exchange")
-  return response
+  return guest.render(request, "review.html")
 
 
-async def require_confirmation(request: Request) -> None:
+def require_confirmation(request: Request) -> None:
   try:
-    browser = course_browser(request)
-    browser.require_origin(request, purpose="guest_exchange")
-    async with request.form(max_files=0, max_fields=1, max_part_size=512) as form:
-      values = form.getlist("csrf")
-      nonce = values[0] if len(values) == 1 and isinstance(values[0], str) else ""
-    browser.require_form(request, nonce, purpose="guest_exchange")
+    require_same_origin(request, allow_opaque=True)
   except HTTPException as error:
     raise HTTPException(error.status_code, headers=HEADERS) from None
 
 
 @guest.router.post("/{token}", dependencies=[Depends(require_confirmation)])
 def exchange(request: Request, reviewer: ReviewerAuth) -> RedirectResponse:
-  sharing = course_sharing(request)
+  sharing = sharing_of(request)
   if sharing is None:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=HEADERS)
   session = GuestContinuation(reviewer.scope, secrets.token_urlsafe(32))
@@ -84,12 +71,12 @@ def exchange(request: Request, reviewer: ReviewerAuth) -> RedirectResponse:
   if redemption is RedeemFailure.unavailable:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=HEADERS)
 
-  browser = course_browser(request)
   credential = sign_guest_session(
     sharing.guest_key, session, issued_at=redemption.issued_at, expires_at=redemption.expires_at
   )
   response = RedirectResponse(VIEW, status_code=status.HTTP_303_SEE_OTHER, headers=HEADERS)
-  browser.set_cookie(
+  set_browser_cookie(
+    request,
     response,
     SESSION_COOKIE,
     credential,

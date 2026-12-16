@@ -1,4 +1,4 @@
-"""The course listener's sharing dependencies."""
+"""The sharing dependencies the composition root installs."""
 
 from dataclasses import dataclass
 
@@ -10,7 +10,7 @@ from talentflow.core.sharing.projection import ApprovedShortlists
 
 
 @dataclass(frozen=True)
-class CourseSharing:
+class Sharing:
   shortlists: ApprovedShortlists
   store: SharingStore
   guest_key: SigningKey
@@ -19,9 +19,9 @@ class CourseSharing:
 def configure_sharing(
   app: FastAPI, *, shortlists: ApprovedShortlists, store: SharingStore, guest_key: SigningKey
 ) -> None:
-  app.state.course_sharing = CourseSharing(shortlists, store, guest_key)
+  app.state.sharing = Sharing(shortlists, store, guest_key)
 
 
-def course_sharing(request: Request) -> CourseSharing | None:
-  sharing = getattr(request.app.state, "course_sharing", None)
-  return sharing if isinstance(sharing, CourseSharing) else None
+def sharing_of(request: Request) -> Sharing | None:
+  sharing = getattr(request.app.state, "sharing", None)
+  return sharing if isinstance(sharing, Sharing) else None

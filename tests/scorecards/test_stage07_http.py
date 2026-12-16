@@ -1,7 +1,6 @@
-"""Stage 07 through signed course sessions and the non-owner application database."""
+"""Stage 07 through the HTTP app and the non-owner application database."""
 
 import html
-import json
 import re
 from collections.abc import Iterator
 from contextlib import ExitStack
@@ -12,12 +11,10 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
-from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from psycopg.errors import InsufficientPrivilege
-from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from support import (
@@ -27,20 +24,24 @@ from support import (
   SILICO,
   Postgres,
   TokenKeys,
+  app_settings,
+  recruiter_token,
   seed_scorecard_panel,
+  sign_in,
 )
 
 from talentflow.__main__ import build_app
-from talentflow.adapters.http.course_security import COURSE_COOKIE
+from talentflow.adapters.http.auth import RECRUITER_COOKIE
+from talentflow.adapters.http.scorecards import panel_reviewer
 from talentflow.adapters.http.sharing.guest_review import SESSION_COOKIE, VIEW
 from talentflow.adapters.identity.tokens import GuestContinuation, verify_guest_session
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.shortlists.seed import CARBON_SCOPE, seed_stage05
 from talentflow.config import Settings
+from talentflow.core.tenancy import RecruiterScope, ReviewerActorScope
 
 PORT = 18407
 ORIGIN = f"http://127.0.0.1:{PORT}"
-LOOPBACK = ("127.0.0.1", 40107)
 FORM_HEADERS = {"Origin": ORIGIN, "Sec-Fetch-Site": "same-origin"}
 PANEL = "/scorecards/pan_3c6vz8k2"
 RESULTS = f"{PANEL}/results"
@@ -67,52 +68,35 @@ DEBRIEF_FIELDS = {
 }
 A_REASONS = (A_ANSWERS["evidence_reason"], A_ANSWERS["risk_reason"])
 B_REASONS = (B_ANSWERS["evidence_reason"], B_ANSWERS["risk_reason"])
-CSRF = re.compile(r'name="csrf" value="([^"]+)"')
 INVITATION = re.compile(r'<input\b[^>]*name="invitation"[^>]*\bvalue="([^"]+)"')
 
 
 @dataclass(frozen=True)
 class Demo:
   settings: Settings
-  key_path: Path
+  keys: TokenKeys
 
   def app(self) -> FastAPI:
-    return build_app(self.settings, local_keys=self.key_path)
+    return build_app(self.settings)
 
   def browser(self, app: FastAPI, stack: ExitStack, alias: str | None = None) -> TestClient:
-    browser = stack.enter_context(TestClient(app, base_url=ORIGIN, client=LOOPBACK))
-    if alias is not None:
-      credentials = cast(
-        "dict[str, str]", json.loads((self.key_path / "course-credentials.json").read_text())
-      )
-      response = _post(
-        browser,
-        "/sign-in",
-        {"credential": credentials[alias], "csrf": _nonce(browser.get("/sign-in"))},
-      )
-      assert response.status_code == 303
+    """A browser signed in as `alias`. No credential names a panel Reviewer until the scorecard
+    grant on the guest token lands, so a Reviewer's browser gets its own app that names them."""
+    actor = ACTORS[alias] if alias is not None else None
+    if actor is not None and isinstance(actor.scope, ReviewerActorScope):
+      app = self.app()
+      reviewer = actor.scope
+      app.dependency_overrides[panel_reviewer] = lambda: reviewer
+    browser = stack.enter_context(TestClient(app, base_url=ORIGIN))
+    if actor is not None and isinstance(actor.scope, RecruiterScope):
+      sign_in(browser, recruiter_token(self.keys, cast("str", alias)))
     return browser
 
 
 @pytest.fixture
 def demo(postgres: Postgres, token_keys: TokenKeys, tmp_path: Path) -> Demo:
   seed_scorecard_panel(postgres)
-  for family, key in (("recruiter", token_keys.recruiter), ("guest", token_keys.guest)):
-    path = tmp_path / f"{family}.pem"
-    path.write_bytes(key.private.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
-    path.chmod(0o600)
-  return Demo(
-    Settings(
-      local_demo_mode=True,
-      host="127.0.0.1",
-      port=PORT,
-      recruiter_token_keys=token_keys.recruiter.key_set(),
-      guest_token_keys=token_keys.guest.key_set(),
-      guest_signing_key_path=tmp_path / "guest.pem",
-      database_url=SecretStr(postgres.app_url),
-    ),
-    tmp_path,
-  )
+  return Demo(app_settings(postgres, token_keys, tmp_path), token_keys)
 
 
 @pytest.fixture
@@ -121,19 +105,12 @@ def browsers(demo: Demo) -> Iterator[tuple[FastAPI, ExitStack]]:
     yield demo.app(), stack
 
 
-def _nonce(response: Response) -> str:
-  match = CSRF.search(response.text)
-  if response.status_code != 200 or match is None:
-    pytest.fail("Expected a session-bound form", pytrace=False)
-  return html.unescape(match[1])
-
-
 def _post(browser: TestClient, path: str, data: dict[str, str]) -> Response:
   return browser.post(path, headers=FORM_HEADERS, data=data, follow_redirects=False)
 
 
-def _submit(browser: TestClient, answers: dict[str, str], *, nonce_path: str = PANEL) -> Response:
-  return _post(browser, SUBMIT, answers | {"csrf": _nonce(browser.get(nonce_path))})
+def _submit(browser: TestClient, answers: dict[str, str]) -> Response:
+  return _post(browser, SUBMIT, answers)
 
 
 def _publish_and_open_control(
@@ -143,7 +120,6 @@ def _publish_and_open_control(
     issuer,
     "/sharing/publish",
     {
-      "csrf": _nonce(issuer.get("/sharing/")),
       "operation_key": uuid4().hex,
       "source": source,
       "revision": "1",
@@ -156,11 +132,10 @@ def _publish_and_open_control(
   if f"{url.scheme}://{url.netloc}" != ORIGIN or not url.path.startswith("/guest/sharing/"):
     pytest.fail("Expected a loopback Stage 05 invitation", pytrace=False)
   try:
-    confirmation = guest.get(url.path)
+    assert guest.get(url.path).status_code == 200
     exchanged = guest.post(
       url.path,
       headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"},
-      data={"csrf": _nonce(confirmation)},
       follow_redirects=False,
     )
   except Exception:
@@ -208,9 +183,9 @@ def test_blind_scorecards_reveal_and_debrief_survive_listener_restart(demo: Demo
     assert "Risk, mitigation and follow-up check" in own.text
     assert "1 of 2 scorecards submitted" in own.text
     assert all(reason in own.text for reason in A_REASONS)
-    assert _submit(a, A_ANSWERS, nonce_path="/sign-out").status_code == 303
+    assert _submit(a, A_ANSWERS).status_code == 303
     changed = A_ANSWERS | {"risk_rating": "3"}
-    assert _submit(a, changed, nonce_path="/sign-out").status_code == 409
+    assert _submit(a, changed).status_code == 409
 
     for observer in (b, recruiter):
       waiting = observer.get(PANEL)
@@ -218,12 +193,10 @@ def test_blind_scorecards_reveal_and_debrief_survive_listener_restart(demo: Demo
       assert "1 of 2 scorecards submitted" in waiting.text
       assert not any(reason in waiting.text for reason in A_REASONS)
       assert observer.get(RESULTS).status_code == 404
-    early = DEBRIEF_FIELDS | {"csrf": _nonce(recruiter.get("/sign-out"))}
-    assert _post(recruiter, DEBRIEF, early).status_code == 404
+    assert _post(recruiter, DEBRIEF, DEBRIEF_FIELDS).status_code == 404
 
     assert _submit(b, B_ANSWERS).status_code == 303
-    reviewer_debrief = DEBRIEF_FIELDS | {"csrf": _nonce(a.get("/sign-out"))}
-    assert _post(a, DEBRIEF, reviewer_debrief).status_code == 403
+    assert _post(a, DEBRIEF, DEBRIEF_FIELDS).status_code == 401
     for viewer in (a, b, recruiter):
       result = viewer.get(RESULTS)
       assert result.status_code == 200
@@ -232,7 +205,7 @@ def test_blind_scorecards_reveal_and_debrief_survive_listener_restart(demo: Demo
     debrief_page = recruiter.get(RESULTS)
     assert debrief_page.headers["Cache-Control"] == "no-store"
     assert debrief_page.headers["Referrer-Policy"] == "same-origin"
-    debrief_form = DEBRIEF_FIELDS | {"csrf": _nonce(debrief_page)}
+    debrief_form = DEBRIEF_FIELDS
     assert _post(recruiter, DEBRIEF, debrief_form).status_code == 303
     assert _post(recruiter, DEBRIEF, debrief_form).status_code == 303
     assert (
@@ -243,20 +216,18 @@ def test_blind_scorecards_reveal_and_debrief_survive_listener_restart(demo: Demo
     assert "Advance for next internal review" in recruiter_result
     assert DEBRIEF_FIELDS["reason"] in recruiter_result
     assert DEBRIEF_FIELDS["reason"] not in reviewer_result
-    a_session, recruiter_session = a.cookies[COURSE_COOKIE], recruiter.cookies[COURSE_COOKIE]
+    recruiter_session = recruiter.cookies[RECRUITER_COOKIE]
 
   with ExitStack() as stack:
     restarted = demo.app()
-    reviewer = demo.browser(restarted, stack)
-    reviewer.cookies.set(COURSE_COOKIE, a_session)
+    reviewer = demo.browser(restarted, stack, "CB_REVIEWER_A")
     recruiter = demo.browser(restarted, stack)
-    recruiter.cookies.set(COURSE_COOKIE, recruiter_session)
+    recruiter.cookies.set(RECRUITER_COOKIE, recruiter_session)
     assert reviewer.get(RESULTS).text == reviewer_result
     assert recruiter.get(RESULTS).text == recruiter_result
-    assert _submit(reviewer, A_ANSWERS, nonce_path="/sign-out").status_code == 303
-    assert _submit(reviewer, changed, nonce_path="/sign-out").status_code == 409
-    fresh_debrief = DEBRIEF_FIELDS | {"csrf": _nonce(recruiter.get("/sign-out"))}
-    assert _post(recruiter, DEBRIEF, fresh_debrief).status_code == 303
+    assert _submit(reviewer, A_ANSWERS).status_code == 303
+    assert _submit(reviewer, changed).status_code == 409
+    assert _post(recruiter, DEBRIEF, DEBRIEF_FIELDS).status_code == 303
     assert recruiter.get(RESULTS).text == recruiter_result
 
 
@@ -328,10 +299,9 @@ def test_working_same_tenant_stage05_guest_and_unassigned_actors_cannot_access_p
       assert refused.status_code == expected
       assert not any(reason in refused.text for reason in (*A_REASONS, *B_REASONS))
 
-  assert _submit(unassigned, A_ANSWERS, nonce_path="/sign-out").status_code == 404
-  assert _submit(generic_recruiter, A_ANSWERS, nonce_path="/sign-out").status_code == 403
-  no_actor_debrief = DEBRIEF_FIELDS | {"csrf": _nonce(generic_recruiter.get("/sign-out"))}
-  assert _post(generic_recruiter, DEBRIEF, no_actor_debrief).status_code == 404
+  assert _submit(unassigned, A_ANSWERS).status_code == 404
+  assert _submit(generic_recruiter, A_ANSWERS).status_code == 401
+  assert _post(generic_recruiter, DEBRIEF, DEBRIEF_FIELDS).status_code == 404
   assert _post(guest, SUBMIT, A_ANSWERS).status_code == 401
   assert _post(guest, DEBRIEF, DEBRIEF_FIELDS).status_code == 401
   assert _post(silico_guest, SUBMIT, A_ANSWERS).status_code == 401

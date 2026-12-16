@@ -46,52 +46,55 @@ In the original plan ([map #1](https://github.com/phuc1nguyen/talentflow-prototy
 ```sh
 just sync   # install the locked dependencies
 just ci     # format check, lint and import contracts, strict type-check, tests
-uv run talentflow   # serve the app on port 8090 (GET /health)
 ```
 
 `just` with no arguments lists every recipe.
 
-### Run the local demo
+### Run the app against a local database
 
-Use Docker Desktop with the repository's Python, `uv` and `just` toolchain.
+The app needs Postgres 16, a schema owner that runs the migrations, and a login in the
+`talentflow_app` role that the app connects as. The commands below use Docker, the repository's
+`uv` and `just`, and synthetic data only.
 
 ```sh
-just sync
-just db-up
-source .keys/demo.env
-just migrate
-just seed-stage05
-just demo
+docker run -d --name talentflow-db -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:16
+docker exec -i talentflow-db psql -U postgres <<'SQL'
+CREATE ROLE talentflow_owner LOGIN CREATEROLE PASSWORD 'owner';
+CREATE DATABASE talentflow OWNER talentflow_owner;
+SQL
+MIGRATION_DATABASE_URL=postgresql://talentflow_owner:owner@127.0.0.1:55432/talentflow just migrate
+docker exec -i talentflow-db psql -U talentflow_owner -d talentflow \
+  -c "CREATE ROLE talentflow_local LOGIN PASSWORD 'local' IN ROLE talentflow_app"
 ```
 
-Open `http://127.0.0.1:8090/sign-in`. Use the `SI_RECRUITER` code from the ignored
-`.keys/course-credentials.json` file and open **Sharing**. The picker shows approved guest-redacted
-revisions for the signed-in Recruiter. `CB_T2` sees the separate Carbon Bank control. Each code
-works once, and the actor session lasts 15 minutes. Restart `just demo` to generate new codes.
-One listener per checkout holds the credentials file for that checkout. See
-[the identity guide](docs/agents/identity.md) and [the Sharing guide](docs/agents/sharing.md).
+Intake needs a Client Pod and a Requisition. Insert a synthetic one as the superuser:
 
-Choose a separate name such as `just db-up replay-live` for an isolated database with its own
-volume and loopback port. Source `.keys/demo.env` again after selecting a profile, or source
-`.keys/demo-replay-live.env` to select it from another shell. `just seed-demo` prepares the base
-Client Pods, Screening Requisitions and assigned Carbon Bank panel on a fresh profile.
-The approved projection starts empty. Use
-`just seed-stage05` for the initial approved fixtures, `just seed-stage05-replacement` to approve
-the replacement fixture explicitly, or `just seed-stage05-carbon` for the standalone Carbon Bank
-control. The database survives stops and restarts. `just db-reset replay-live` erases only that
-named synthetic profile's container and data volume. Keep credentials files and signing keys
-local. See [the local database script](scripts/local_demo_db.py).
+```sh
+docker exec -i talentflow-db psql -U postgres -d talentflow <<'SQL'
+INSERT INTO client_pods (id, tenant_id, name) VALUES ('pod_7p2m', 'ten_silico', 'Reference Pod');
+INSERT INTO intake_requisitions (tenant_id, id, pod_id, title, policy_version, criteria)
+VALUES ('ten_silico', 'req_2c7hn5q8', 'pod_7p2m', 'Case systems specialist', 'local-v1',
+  '[{"key": "sql", "points": 25, "span": "SQL joins for case reconciliation"},
+    {"key": "queue", "points": 35, "span": "async job queue"},
+    {"key": "audit", "points": 25, "span": "audit trail reconciliation"},
+    {"key": "continuity", "points": 15, "span": "Disaster-recovery rehearsal"}]');
+SQL
+```
 
-For Stage 04, start with `just seed-demo`, upload a synthetic CV through **Intake**, then run
-the worker and open **Screening** to review or approve. See
-[the Screening guide](docs/agents/screening.md).
+Then mint a recruiter token, serve the app and run the worker, each in its own shell:
 
-For the Carbon Bank panel, run `just seed-stage07` after migration and open **Scorecards** in the
-course listener. Use separate browser profiles for `CB_REVIEWER_A`, `CB_REVIEWER_B` and
-`CB_DEBRIEF`. Each reviewer submits both criterion ratings and reasons. When both submit, open
-the panel results and record a debrief as `CB_DEBRIEF`. To rehearse the permissions check, also
-run `just seed-stage05-carbon` and open that publication's Guest Review Link in a separate
-profile. See [the Scorecards guide](docs/agents/scorecards.md) for test and replay details.
+```sh
+export DATABASE_URL=postgresql://talentflow_local:local@127.0.0.1:55432/talentflow
+just token recruiter ten_silico --actor act_2c7hn5q8 --pod pod_7p2m --clearance 2
+just dev                                   # serves http://127.0.0.1:8090 (HOST and PORT override)
+just worker --scope ten_silico:pod_7p2m:2  # TENANT:PODS:CLEARANCE, repeat --scope for more
+```
+
+Open `/sign-in`, paste the token and open **Intake** to upload a synthetic CV from
+`tests/screening/fixtures/`. The worker screens it, and **Screening** shows the review. The token
+is valid for 8 hours. Its `sub` is the actor id that every audit column records. `just token`
+keeps its signing keys in the ignored `.keys/` folder, and `just dev` exports the matching public
+keys and the guest signing key. See [the identity guide](docs/agents/identity.md).
 
 ## Who reviews what
 

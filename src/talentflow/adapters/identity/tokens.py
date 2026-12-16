@@ -22,10 +22,12 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 from talentflow.core.identity import (
   GUEST_REVIEW_LINK_LIFETIME_MAX,
   GuestReviewLinkId,
+  Recruiter,
   Rejection,
   Reviewer,
 )
 from talentflow.core.tenancy import (
+  ActorId,
   ClientPodId,
   ConfidentialityTier,
   RecruiterScope,
@@ -41,7 +43,7 @@ GUEST_AUDIENCE = "talentflow-guest"
 GUEST_SESSION_AUDIENCE = "talentflow-guest-session"
 GUEST_SESSION_TTL = timedelta(minutes=15)
 LEEWAY_SECONDS = 30
-RECRUITER_CLAIMS = ("iss", "aud", "iat", "exp", "tenant_id", "pod_ids", "clearance")
+RECRUITER_CLAIMS = ("iss", "aud", "iat", "exp", "sub", "tenant_id", "pod_ids", "clearance")
 GUEST_CLAIMS = ("iss", "aud", "iat", "exp", "jti", "tenant_id", "shortlist_id")
 type Audience = Literal["talentflow", "talentflow-guest", "talentflow-guest-session"]
 GUEST_SESSION_CLAIMS = ("iss", "aud", "iat", "exp", "purpose", "tenant_id", "shortlist_id", "sid")
@@ -125,8 +127,9 @@ class SigningKey:
     )
 
 
-def sign_recruiter(key: SigningKey, scope: RecruiterScope, *, lifetime: timedelta) -> str:
+def sign_recruiter(key: SigningKey, recruiter: Recruiter, *, lifetime: timedelta) -> str:
   issued_at = datetime.now(UTC)
+  scope = recruiter.scope
   return sign_claims(
     key,
     {
@@ -134,6 +137,7 @@ def sign_recruiter(key: SigningKey, scope: RecruiterScope, *, lifetime: timedelt
       "aud": RECRUITER_AUDIENCE,
       "iat": int(issued_at.timestamp()),
       "exp": int((issued_at + lifetime).timestamp()),
+      "sub": recruiter.actor.value,
       "tenant_id": scope.tenant.value,
       "pod_ids": sorted(pod.value for pod in scope.pods),
       "clearance": scope.clearance.value,
@@ -181,6 +185,7 @@ class RecruiterClaims(BaseModel):
   aud: str
   iat: int
   exp: int
+  sub: str
   tenant_id: str
   pod_ids: list[str]
   clearance: int
@@ -267,16 +272,19 @@ class JwtTokenVerifier:
       key.kid: key.verification_key() for key in guest_keys.keys
     }
 
-  def recruiter(self, token: str) -> RecruiterScope | Rejection:
+  def recruiter(self, token: str) -> Recruiter | Rejection:
     payload = _decode(token, self.recruiter_keys, RECRUITER_AUDIENCE, RECRUITER_CLAIMS)
     if isinstance(payload, Rejection):
       return payload
     try:
       claims = RecruiterClaims.model_validate(payload)
-      return RecruiterScope(
-        tenant=TenantId(claims.tenant_id),
-        pods=frozenset(ClientPodId(pod) for pod in claims.pod_ids),
-        clearance=ConfidentialityTier(claims.clearance),
+      return Recruiter(
+        actor=ActorId(claims.sub),
+        scope=RecruiterScope(
+          tenant=TenantId(claims.tenant_id),
+          pods=frozenset(ClientPodId(pod) for pod in claims.pod_ids),
+          clearance=ConfidentialityTier(claims.clearance),
+        ),
       )
     except ValueError:
       return Rejection.bad_claims
