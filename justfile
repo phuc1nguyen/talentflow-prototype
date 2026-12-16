@@ -4,9 +4,10 @@ default:
 
 # --- local dev ---
 
-# install dependencies into .venv
+# install dependencies into .venv, and the Chromium the frame layout check drives
 sync:
     uv sync --locked
+    uv run playwright install chromium
 
 # serve the app on $PORT (default 8090) against $DATABASE_URL, verifying tokens signed by `just token`
 dev:
@@ -45,6 +46,10 @@ vendor-htmx:
       | tar -xz -C "$tmp" package/dist/htmx.min.js
     echo "$sha256  $tmp/package/dist/htmx.min.js" | shasum -a 256 -c -
     cp "$tmp/package/dist/htmx.min.js" src/talentflow/adapters/http/static/htmx.min.js
+
+# re-download the self-hosted web fonts and their OFL licenses into static/fonts
+vendor-fonts:
+    uv run python scripts/vendor_fonts.py
 
 # --- quality ---
 

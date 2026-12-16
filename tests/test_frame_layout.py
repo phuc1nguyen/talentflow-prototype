@@ -1,0 +1,213 @@
+"""The frame's layout rules, measured in Chromium on the running app at the two target viewports.
+
+The app runs on uvicorn against a migrated test database seeded with enough CV jobs that the
+Screening list scrolls, and one screened job per Tenant whose review page shows an Evaluation.
+Each case opens a page as a Silico or a Carbon Bank Recruiter and scrolls it to the bottom.
+"""
+
+import threading
+from collections.abc import Iterator
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+import uvicorn
+from fastapi.testclient import TestClient
+from intake.test_stage04_http import (
+  CB_SCREEN,
+  FORM_HEADERS,
+  ORIGIN,
+  SI_SHARE,
+  job_location,
+  upload_cv,
+  upload_fields,
+)
+from playwright.sync_api import Browser, sync_playwright
+from pypdf import PdfWriter
+from support import Cluster, TokenKeys, app_settings, recruiter_token, seed_requisitions, sign_in
+
+from talentflow.__main__ import build_app
+from talentflow.adapters.cli.screening.worker import run_worker, worker_options
+from talentflow.adapters.http.auth import RECRUITER_COOKIE
+from talentflow.adapters.inference.screening.mock import DeterministicInference
+from talentflow.adapters.postgres import Database
+from talentflow.adapters.postgres.intake.store import IntakeStore
+from talentflow.adapters.postgres.screening import PostgresJobQueue
+from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand_off_to_screening
+from talentflow.adapters.telemetry.memory import MemorySink
+
+SCREENED_CV = Path(__file__).parent / "screening" / "fixtures" / "fixture-s04-si-high-cv.pdf"
+QUEUED_JOBS = 40
+VIEWPORTS = [(1366, 768), (1920, 1080)]
+FAMILY_NAMES = ["Nguyễn", "Trần", "Lê", "Phạm", "Hoàng", "Huỳnh", "Phan", "Vũ"]
+GIVEN_NAMES = ["An", "Bình", "Châu", "Dũng", "Giang", "Hạnh"]
+TENANTS = {
+  "SI_RECRUITER": (SI_SHARE, "ten_silico:pod_7p2m:2"),
+  "CB_T3": (CB_SCREEN, "ten_carbon_bank::3"),
+}
+
+# Runs in the page after load. Measures the frame at the top, scrolls to the bottom, and measures
+# again, so a sticky element that slides or a band outside the shell shows up as a difference.
+AUDIT = """async () => {
+  const root = document.scrollingElement;
+  const [rail, bar, shell, main] = ['.rail', '.topbar', '.shell', 'main']
+    .map((selector) => document.querySelector(selector));
+  const box = (element) => {
+    const r = element.getBoundingClientRect();
+    return [r.top, r.left, r.width, r.height];
+  };
+  const top = { rail: box(rail), bar: box(bar) };
+  window.scrollTo(0, root.scrollHeight);
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const focusable = [...main.querySelectorAll(
+    'a[href], button, input:not([type=hidden]), select, textarea, summary, [tabindex]'
+  )].filter((element) => element.getClientRects().length > 0);
+  const last = focusable.at(-1);
+  const lastBox = last.getBoundingClientRect();
+  const hit = document.elementFromPoint(
+    lastBox.left + lastBox.width / 2, lastBox.top + lastBox.height / 2
+  );
+  const paint = (element) => getComputedStyle(element).backgroundColor;
+  return {
+    viewport: [innerWidth, innerHeight],
+    scrolled: window.scrollY,
+    overflow_x: root.scrollWidth - root.clientWidth,
+    rail: [top.rail, box(rail)],
+    bar: [top.bar, box(bar)],
+    document_height: root.scrollHeight,
+    shell: [shell.offsetTop, shell.offsetHeight],
+    canvas: [paint(document.documentElement), paint(document.body)],
+    canvas_heights: [
+      document.documentElement.getBoundingClientRect().height,
+      document.body.getBoundingClientRect().height,
+    ],
+    last: [last.outerHTML.slice(0, 80), lastBox.top, lastBox.bottom, last.contains(hit)],
+  };
+}"""
+
+
+@dataclass(frozen=True)
+class Site:
+  url: str
+  tokens: dict[str, str]
+  screened: dict[str, str]
+
+
+def _screen_one(database: Database, scope: str) -> None:
+  inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink())))
+  options = worker_options(["--scope", scope, "--once"])
+  outcome = run_worker(
+    PostgresJobQueue(database), inputs, DeterministicInference(), options, MemorySink()
+  )
+  assert outcome == 0
+
+
+def _blank_cv(index: int) -> bytes:
+  """Intake holds one CV per file hash and Tenant, so each blank CV carries its own title."""
+  writer = PdfWriter()
+  writer.add_blank_page(width=72, height=72)
+  writer.add_metadata({"/Title": f"Synthetic CV {index}"})
+  buffer = BytesIO()
+  writer.write(buffer)
+  return buffer.getvalue()
+
+
+def _upload(browser: TestClient, requisition: str, index: int, content: bytes) -> str:
+  fields = upload_fields() | {
+    "operation_key": uuid4().hex,
+    "family_name": FAMILY_NAMES[index % len(FAMILY_NAMES)],
+    "given_name": GIVEN_NAMES[index // len(FAMILY_NAMES)],
+  }
+  accepted = upload_cv(browser, requisition, fields, content=content, headers=FORM_HEADERS)
+  return job_location(accepted).removesuffix("/status")
+
+
+@pytest.fixture(scope="module")
+def site(
+  cluster: Cluster, token_keys: TokenKeys, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[Site]:
+  postgres = cluster.migrated_database()
+  seed_requisitions(postgres)
+  app = build_app(app_settings(postgres, token_keys, tmp_path_factory.mktemp("keys")), MemorySink())
+  database = Database(postgres.app_url)
+  tokens = {alias: recruiter_token(token_keys, alias) for alias in TENANTS}
+  screened: dict[str, str] = {}
+  with TestClient(app, base_url=ORIGIN) as browser:
+    for alias, (requisition, scope) in TENANTS.items():
+      sign_in(browser, tokens[alias])
+      screened[alias] = _upload(browser, requisition, 0, SCREENED_CV.read_bytes())
+      _screen_one(database, scope)
+      for index in range(1, QUEUED_JOBS + 1):
+        _upload(browser, requisition, index, _blank_cv(index))
+  database.dispose()
+
+  server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
+  thread = threading.Thread(target=server.run, daemon=True)
+  thread.start()
+  while not server.started:
+    assert thread.is_alive(), "uvicorn stopped before it started"
+    threading.Event().wait(0.05)
+  port = server.servers[0].sockets[0].getsockname()[1]
+  yield Site(f"http://127.0.0.1:{port}", tokens, screened)
+  server.should_exit = True
+  thread.join(timeout=10)
+
+
+@pytest.fixture(scope="module")
+def chromium() -> Iterator[Browser]:
+  with sync_playwright() as playwright:
+    browser = playwright.chromium.launch()
+    yield browser
+    browser.close()
+
+
+def measure(chromium: Browser, site: Site, alias: str, path: str, size: tuple[int, int]) -> Any:
+  context = chromium.new_context(viewport={"width": size[0], "height": size[1]})
+  context.add_cookies([{"name": RECRUITER_COOKIE, "value": site.tokens[alias], "url": site.url}])
+  page = context.new_page()
+  response = page.goto(site.url + path)
+  assert response is not None and response.status == 200, path
+  measured = page.evaluate(AUDIT)
+  context.close()
+  return measured
+
+
+def unmoved(before: list[float], after: list[float]) -> bool:
+  """Equal to within a pixel: the scroll range is a whole number of pixels while text heights are
+  not, so at full scroll a sticky box may sit a fraction of a pixel up, which no screen shows."""
+  return all(abs(a - b) < 1 for a, b in zip(before, after, strict=True))
+
+
+@pytest.mark.parametrize("size", VIEWPORTS, ids=lambda size: f"{size[0]}x{size[1]}")
+@pytest.mark.parametrize("alias", TENANTS)
+@pytest.mark.parametrize("page", ["screening list", "screening job", "intake"])
+def test_the_frame_keeps_its_layout_rules(
+  chromium: Browser, site: Site, alias: str, page: str, size: tuple[int, int]
+) -> None:
+  path = {
+    "screening list": "/screening/",
+    "screening job": site.screened[alias],
+    "intake": "/intake/",
+  }[page]
+  measured = measure(chromium, site, alias, path, size)
+  height = measured["viewport"][1]
+
+  if page == "screening list":
+    assert measured["scrolled"] > 0, "the seeded Screening list must be long enough to scroll"
+  assert measured["overflow_x"] <= 0, "the page scrolls sideways"
+  rail_top, rail_bottom = measured["rail"]
+  assert unmoved(rail_top, rail_bottom), "the rail moved when the page scrolled to the bottom"
+  assert (rail_top[0], rail_top[3]) == (0, height), "the rail is not the viewport tall at the top"
+  bar_top, bar_bottom = measured["bar"]
+  assert unmoved(bar_top, bar_bottom), "the top bar moved when the page scrolled to the bottom"
+  assert bar_top[0] == 0, "the top bar is not pinned to the top"
+  assert measured["shell"] == [0, measured["document_height"]], "space sits outside the frame"
+  html, body = measured["canvas"]
+  assert html == body != "rgba(0, 0, 0, 0)", "html and body must both paint the canvas"
+  assert min(measured["canvas_heights"]) >= height, "html or body is shorter than the viewport"
+  element, last_top, last_bottom, on_top = measured["last"]
+  assert bar_top[3] <= last_top and last_bottom <= height, f"{element} is cut off at full scroll"
+  assert on_top, f"{element} is covered at full scroll"

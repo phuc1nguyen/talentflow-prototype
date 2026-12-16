@@ -25,5 +25,7 @@ jobs:
       - uses: extractions/setup-just@v4
       - name: Install dependencies
         run: just sync
+      - name: Install the system libraries Chromium needs for the frame layout check
+        run: uv run playwright install-deps chromium
       - name: Run quality gate
         run: just ci
