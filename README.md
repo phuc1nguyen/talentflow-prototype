@@ -7,8 +7,8 @@ The shared core of TalentFlow, an applicant tracking system, serving two pilot T
 Both pilots need the same fixes: tenant isolation that holds, CV scoring that reads every page off the request thread, and a way to show candidates to reviewers without exposing personal data. This repo builds those fixes once, as the baseline for three stages:
 
 - **04 CV Screening** (Phuc): score a batch of CVs against a Requisition and route each Evaluation to human review.
-- **05 Guest Shortlist Links & Native CV Anonymizer** (Slav in the original plan): share a redacted Shortlist with a reviewer who has no account.
-- **07 Blind Scorecards & Structured Client Rubrics** (Slav in the original plan, after 05): reviewers score candidates against a rubric without seeing each other's scores.
+- **05 Guest Shortlist Links & Native CV Anonymizer** (Slav): share a redacted Shortlist with a reviewer who has no account.
+- **07 Blind Scorecards & Structured Client Rubrics** (Slav, after 05): reviewers score candidates against a rubric without seeing each other's scores.
 
 The architecture follows a course decision (ADR-2026-001) whose evidence comes from a private course data room. Neither is in this repo; [docs/adr/](docs/adr/) restates what this repo adopts and where it deviates.
 
@@ -33,7 +33,11 @@ lib/       redaction                              <- imports nothing from the ap
 
 The core holds the domain logic and its ports, and imports no framework or database driver. Adapters implement the ports, and `src/talentflow/__main__.py` wires them together. The import contracts in `pyproject.toml` fail CI when a dependency points the wrong way.
 
-Phuc ([@phuc1nguyen](https://github.com/phuc1nguyen)) owns every module today. In the original plan ([map #1](https://github.com/phuc1nguyen/talentflow-prototype/issues/1)), Slav owned the sharing and scorecards modules and co-owned the shared kernel with Phuc.
+| Owner | Modules |
+| :--- | :--- |
+| Phuc ([@phuc1nguyen](https://github.com/phuc1nguyen)) | every module: intake, screening, redaction, sharing, scorecards, the shared kernel, migrations, CI, docs |
+
+In the original plan ([map #1](https://github.com/phuc1nguyen/talentflow-prototype/issues/1)), Slav owned **05 Guest Shortlist Links & Native CV Anonymizer** and **07 Blind Scorecards & Structured Client Rubrics**, the sharing and scorecards modules, and co-owned the shared kernel with Phuc. Phuc now owns them.
 
 ## Run it locally
 
