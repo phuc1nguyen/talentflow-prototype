@@ -17,10 +17,18 @@ from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import PostgresJobQueue
-from talentflow.adapters.postgres.screening_handoff import BoundScreeningHandoff, HandedOffInputs
+from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand_off_to_screening
+from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.intake.model import CandidateName, CvUpload
-from talentflow.core.screening.queue import ClaimedJob, JobOutcome, JobState, TriageReason
-from talentflow.core.screening.worker import ScreeningInput, run_once, screen
+from talentflow.core.screening.queue import (
+  ClaimedJob,
+  ExhaustedJob,
+  JobState,
+  Screened,
+  TriageReason,
+  job_outcome,
+)
+from talentflow.core.screening.worker import ScreeningInput, infer, run_once
 from talentflow.core.tenancy import (
   ActorId,
   ClientPodId,
@@ -47,7 +55,7 @@ CONSENT = datetime(2026, 12, 1, 9, tzinfo=UTC)
 def queued(database: Database, postgres: Postgres) -> tuple[PostgresJobQueue, IntakeStore, JobId]:
   seed_requisitions(postgres)
   queue = PostgresJobQueue(database)
-  intake = IntakeStore(database, BoundScreeningHandoff)
+  intake = IntakeStore(database, hand_off_to_screening(MemorySink()))
   return queue, intake, submit(intake, 1)
 
 
@@ -72,11 +80,11 @@ def submit(
   return result
 
 
-def mock_processor(data: ScreeningInput) -> JobOutcome:
+def mock_processor(data: ScreeningInput) -> Screened:
   assert data.pdf == PDF
   assert data.name.family_accent_free == "Nguyen"
   assert data.policy.ref == "bp02-criteria-v1"
-  return screen(DeterministicInference(), ("SQL joins for case reconciliation",), data.policy)
+  return infer(DeterministicInference(), ("SQL joins for case reconciliation",), data.policy)
 
 
 def evaluation_counts(database: Database, job_id: JobId) -> list[int]:
@@ -112,7 +120,7 @@ def expire_lease(postgres: Postgres, job_id: JobId) -> None:
 
 def claim(queue: PostgresJobQueue) -> ClaimedJob:
   claimed = queue.claim(SCOPE)
-  assert claimed is not None
+  assert isinstance(claimed, ClaimedJob)
   return claimed
 
 
@@ -132,13 +140,13 @@ def test_a_scoped_worker_loads_the_committed_input_off_request_and_finishes_once
     recruiter(POD, clearance=ConfidentialityTier.standard),
   ):
     assert queue.status(denied, job_id) is None
-    assert not run_once(queue, HandedOffInputs(intake), mock_processor, denied)
+    assert not run_once(queue, HandedOffInputs(intake), mock_processor, denied, MemorySink())
 
-  assert run_once(queue, HandedOffInputs(intake), mock_processor, SCOPE)
+  assert run_once(queue, HandedOffInputs(intake), mock_processor, SCOPE, MemorySink())
   status = queue.status(SCOPE, job_id)
   assert status is not None
   assert (status.status, status.attempt) == (JobState.completed, 1)
-  assert not run_once(queue, HandedOffInputs(intake), mock_processor, SCOPE)
+  assert not run_once(queue, HandedOffInputs(intake), mock_processor, SCOPE, MemorySink())
   assert evaluation_counts(database, job_id) == [1, 0, 0, 0]
 
 
@@ -148,7 +156,7 @@ def test_two_concurrent_workers_cannot_both_claim_one_job(
   queue, _, job_id = queued
   barrier = Barrier(2)
 
-  def start() -> ClaimedJob | None:
+  def start() -> ClaimedJob | ExhaustedJob | None:
     barrier.wait(timeout=5)
     return queue.claim(SCOPE)
 
@@ -218,7 +226,7 @@ def test_expired_lease_is_fenced_and_retry_can_finish(
   first = claim(queue)
   data = HandedOffInputs(intake).load(first.scope, first.id)
   assert data is not None
-  result = mock_processor(data)
+  result = job_outcome(mock_processor(data))
 
   expire_lease(postgres, job_id)
   assert not queue.finish(first, result)
@@ -246,6 +254,8 @@ def test_final_abandoned_attempt_moves_to_triage_without_evaluation(
     assert leased.attempt == attempt
     expire_lease(postgres, job_id)
 
+  exhausted = queue.claim(SCOPE)
+  assert isinstance(exhausted, ExhaustedJob) and exhausted.id == job_id
   assert queue.claim(SCOPE) is None
   status = queue.status(SCOPE, job_id)
   assert status is not None
@@ -262,7 +272,7 @@ def test_processing_refusal_goes_to_actionable_triage_without_evaluation(
   reason: TriageReason, queued: tuple[PostgresJobQueue, IntakeStore, JobId], database: Database
 ) -> None:
   queue, intake, job_id = queued
-  assert run_once(queue, HandedOffInputs(intake), lambda _input: reason, SCOPE)
+  assert run_once(queue, HandedOffInputs(intake), lambda _input: reason, SCOPE, MemorySink())
   status = queue.status(SCOPE, job_id)
   assert status is not None
   assert (status.status, status.triage_reason) == (JobState.triage, reason)
@@ -316,8 +326,8 @@ def test_integrated_poll_requires_the_same_tenant_and_confidentiality_tier(
   assert queue.status(tier2, job_id) is None
   assert queue.status(SCOPE, job_id) is None
   assert queue.status(tier3, earlier_silico) is None
-  assert not run_once(queue, HandedOffInputs(intake), mock_processor, tier2)
-  assert run_once(queue, HandedOffInputs(intake), mock_processor, tier3)
+  assert not run_once(queue, HandedOffInputs(intake), mock_processor, tier2, MemorySink())
+  assert run_once(queue, HandedOffInputs(intake), mock_processor, tier3, MemorySink())
   status = queue.status(tier3, job_id)
   assert status is not None
   assert status.status == JobState.completed
@@ -402,7 +412,11 @@ def test_evaluation_insert_requires_a_completed_job(
   queue, intake, job_id = queued
   if initial is JobState.triage:
     assert run_once(
-      queue, HandedOffInputs(intake), lambda _input: TriageReason.unreadable_pdf, SCOPE
+      queue,
+      HandedOffInputs(intake),
+      lambda _input: TriageReason.unreadable_pdf,
+      SCOPE,
+      MemorySink(),
     )
   status = queue.status(SCOPE, job_id)
   assert status is not None and status.status is initial
@@ -439,7 +453,7 @@ def test_same_tenant_shortlist_and_reviewer_scopes_see_no_stage04_relations(
     req=RequisitionId("req_4d7yr5v2"),
     actor=ActorId("act_4d7yr5v2"),
   )
-  assert run_once(queue, HandedOffInputs(intake), mock_processor, allowed)
+  assert run_once(queue, HandedOffInputs(intake), mock_processor, allowed, MemorySink())
   status = queue.status(allowed, job_id)
   assert status is not None and status.status is JobState.completed
   counts = text("""

@@ -30,7 +30,7 @@ from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
-from talentflow.adapters.postgres.screening_handoff import BoundScreeningHandoff, HandedOffInputs
+from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand_off_to_screening
 from talentflow.adapters.postgres.shortlists import (
   BoundApprovedShortlists,
   PostgresApprovedShortlists,
@@ -45,6 +45,7 @@ from talentflow.adapters.postgres.shortlists.seed import (
   seed_stage05,
 )
 from talentflow.adapters.postgres.shortlists.seed_input import BILINGUAL_PAGES, OVERLAP_PAGES
+from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.screening.review import Decision
 from talentflow.core.sharing.projection import ApprovedShortlist
 from talentflow.core.tenancy import (
@@ -338,14 +339,15 @@ def _start_live_review(client: TestClient, database: Database, filename: str) ->
   assert (
     run_worker(
       queue,
-      HandedOffInputs(IntakeStore(database, BoundScreeningHandoff)),
+      HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink()))),
       DeterministicInference(),
       worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
+      MemorySink(),
     )
     == 0
   )
   job = JobId(response.json()["job_id"])
-  detail = PostgresScreeningReview(database).detail(_live_scope(), job)
+  detail = PostgresScreeningReview(database, MemorySink()).detail(_live_scope(), job)
   assert detail is not None and detail.evaluation is not None
   assert detail.evaluation.score == 0.85
   review = LiveReview(job, detail.shortlist)
@@ -385,7 +387,7 @@ def test_live_approval_publishes_only_the_exact_guest_safe_revision(
   assert review.approve(client, 2).status_code == 409
   assert _counts(database, scope) == (1, 0, 0, 0)
   assert review.approve(client).status_code == 303
-  detail = PostgresScreeningReview(database).detail(scope, review.job)
+  detail = PostgresScreeningReview(database, MemorySink()).detail(scope, review.job)
   assert detail is not None and detail.approval is not None and detail.disposition is not None
   [approved] = reader.list_available(scope)
   assert approved.source_shortlist_id == detail.shortlist == review.source
@@ -472,7 +474,7 @@ def test_model_safe_cv_can_still_refuse_guest_approval(
   scope = _live_scope()
   client = demo.browser("SI_RECRUITER")
   held = _start_live_review(client, database, LIVE_HELD)
-  store = PostgresScreeningReview(database)
+  store = PostgresScreeningReview(database, MemorySink())
   before = store.detail(scope, held.job)
   assert before is not None and before.disposition is not None
   assert before.disposition.decision is Decision.shortlist

@@ -37,6 +37,7 @@ from talentflow.adapters.http.sharing.guest_review import SESSION_COOKIE, VIEW
 from talentflow.adapters.identity.tokens import GuestContinuation, verify_guest_session
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.shortlists.seed import CARBON_SCOPE, seed_stage05
+from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.config import Settings
 from talentflow.core.tenancy import RecruiterScope, ReviewerActorScope
 
@@ -77,7 +78,7 @@ class Demo:
   keys: TokenKeys
 
   def app(self) -> FastAPI:
-    return build_app(self.settings)
+    return build_app(self.settings, MemorySink())
 
   def browser(self, app: FastAPI, stack: ExitStack, alias: str | None = None) -> TestClient:
     """A browser signed in as `alias`. No credential names a panel Reviewer until the scorecard

@@ -3,9 +3,11 @@
 from talentflow.adapters.pdf import read_text_pages
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import BoundCandidates
-from talentflow.adapters.postgres.screening import BoundScreeningApprovals
+from talentflow.adapters.postgres.screening import BoundScreeningApprovals, Replayed
+from talentflow.core.screening.events import approval_decided
 from talentflow.core.screening.review import Approval, ReviewFailure
 from talentflow.core.sharing.projection import ApprovedShortlist
+from talentflow.core.telemetry import EventSink
 from talentflow.core.tenancy import ActorId, JobId, RecruiterScope
 from talentflow.lib.redaction import Refused
 
@@ -33,8 +35,9 @@ def _matches(recorded: ApprovedShortlist, expected: ProjectionApproval, source: 
 
 
 class PostgresShortlistApprovals:
-  def __init__(self, database: Database) -> None:
+  def __init__(self, database: Database, events: EventSink) -> None:
     self._database = database
+    self._events = events
 
   def approve(
     self,
@@ -44,13 +47,28 @@ class PostgresShortlistApprovals:
     expected_revision: int,
     rationale: str,
   ) -> Approval | ReviewFailure:
+    outcome = self._approve(scope, actor, job_id, expected_revision, rationale)
+    if isinstance(outcome, Replayed):
+      return outcome.approval
+    self._events.emit(approval_decided(scope, actor, job_id, outcome))
+    return outcome
+
+  def _approve(
+    self,
+    scope: RecruiterScope,
+    actor: ActorId,
+    job_id: JobId,
+    expected_revision: int,
+    rationale: str,
+  ) -> Approval | Replayed | ReviewFailure:
     try:
       with self._database.transaction(scope) as connection:
-        approval = BoundScreeningApprovals(connection).approve(
+        outcome = BoundScreeningApprovals(connection).approve(
           scope, actor, job_id, expected_revision, rationale
         )
-        if isinstance(approval, ReviewFailure):
-          return approval
+        if isinstance(outcome, ReviewFailure):
+          return outcome
+        approval = outcome.approval if isinstance(outcome, Replayed) else outcome
 
         source = BoundCandidates(connection).consented_cv(job_id)
         if source is None:
@@ -70,7 +88,7 @@ class PostgresShortlistApprovals:
         if recorded is not None:
           if not _matches(recorded, provenance, approval):
             raise _PreparationFailed(ReviewFailure.conflict)
-          return approval
+          return outcome
 
         pages = read_text_pages(source.pdf)
         if pages is None:
@@ -83,7 +101,7 @@ class PostgresShortlistApprovals:
         if isinstance(prepared, Refused):
           raise _PreparationFailed(ReviewFailure.release_refused)
         writer.insert(prepared)
-        return approval
+        return outcome
     except _PreparationFailed as error:
       # Returning from inside the transaction would commit Screening approval on refusal.
       return error.reason

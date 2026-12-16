@@ -1,11 +1,13 @@
 """Read advisory evidence and persist append-only recruiter review history."""
 
+from dataclasses import dataclass
 from typing import Any, TypedDict, cast
 
 from sqlalchemy import Connection, Row, and_, insert, or_, select
 
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.screening.tables import approvals, dispositions, evaluations, jobs
+from talentflow.core.screening.events import approval_decided, disposition_saved
 from talentflow.core.screening.inference import Evaluation, Evidence
 from talentflow.core.screening.model import Band
 from talentflow.core.screening.queue import JobState, JobStatus, TriageReason
@@ -17,6 +19,7 @@ from talentflow.core.screening.review import (
   ReviewFailure,
   review_rationale,
 )
+from talentflow.core.telemetry import EventSink
 from talentflow.core.tenancy import (
   ActorId,
   CandidateId,
@@ -121,6 +124,13 @@ def _lock_reviewable_job(
   ).one_or_none()
 
 
+@dataclass(frozen=True)
+class Replayed:
+  """An approval an earlier call committed; this call wrote nothing."""
+
+  approval: Approval
+
+
 class BoundScreeningApprovals:
   """Write approval on a caller-owned, recruiter-scoped transaction."""
 
@@ -134,7 +144,7 @@ class BoundScreeningApprovals:
     job_id: JobId,
     expected_revision: int,
     rationale: str,
-  ) -> Approval | ReviewFailure:
+  ) -> Approval | Replayed | ReviewFailure:
     rationale = review_rationale(rationale)
     tenant, job = scope.tenant.value, job_id.value
     subject = _lock_reviewable_job(self._connection, scope, job_id)
@@ -151,7 +161,7 @@ class BoundScreeningApprovals:
     if prior is not None:
       if prior.actor_id != actor.value or prior.rationale != rationale:
         return ReviewFailure.conflict
-      return _approval(subject, prior)
+      return Replayed(_approval(subject, prior))
     record = self._connection.execute(
       insert(approvals)
       .values(
@@ -167,8 +177,9 @@ class BoundScreeningApprovals:
 
 
 class PostgresScreeningReview:
-  def __init__(self, database: Database) -> None:
+  def __init__(self, database: Database, events: EventSink) -> None:
     self._database = database
+    self._events = events
 
   def workbench(self, scope: RecruiterScope) -> tuple[JobStatus, ...]:
     with self._database.transaction(scope) as connection:
@@ -219,7 +230,8 @@ class PostgresScreeningReview:
     rationale = review_rationale(rationale)
     tenant, job = scope.tenant.value, job_id.value
     with self._database.transaction(scope) as connection:
-      if _lock_reviewable_job(connection, scope, job_id) is None:
+      subject = _lock_reviewable_job(connection, scope, job_id)
+      if subject is None:
         return ReviewFailure.unavailable
       current = _current_disposition(connection, tenant, job)
       revision = 0 if current is None else current.revision
@@ -237,7 +249,10 @@ class PostgresScreeningReview:
         )
         .returning(dispositions)
       ).one()
-      return _disposition(record)
+    saved = _disposition(record)
+    pod = ClientPodId(subject.pod_id) if subject.pod_id is not None else None
+    self._events.emit(disposition_saved(scope.tenant, pod, job_id, saved))
+    return saved
 
   def approve(
     self,
@@ -248,6 +263,10 @@ class PostgresScreeningReview:
     rationale: str,
   ) -> Approval | ReviewFailure:
     with self._database.transaction(scope) as connection:
-      return BoundScreeningApprovals(connection).approve(
+      outcome = BoundScreeningApprovals(connection).approve(
         scope, actor, job_id, expected_revision, rationale
       )
+    if isinstance(outcome, Replayed):
+      return outcome.approval
+    self._events.emit(approval_decided(scope, actor, job_id, outcome))
+    return outcome

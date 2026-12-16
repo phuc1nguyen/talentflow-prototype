@@ -1,21 +1,32 @@
 """Read the consented CV and process it outside the queue transaction."""
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from talentflow.core.screening.events import job_exhausted, job_screened
 from talentflow.core.screening.inference import (
   EvaluationPolicy,
   Inference,
+  Inferred,
   Scored,
   Unavailable,
   Unusable,
-  UnusableReason,
   valid_model_input,
   verify,
 )
-from talentflow.core.screening.queue import JobOutcome, JobQueue, TriageReason
-from talentflow.core.tenancy import JobId, RecruiterScope
+from talentflow.core.screening.queue import (
+  ClaimedJob,
+  ExhaustedJob,
+  JobOutcome,
+  JobQueue,
+  Screened,
+  TriageReason,
+  job_outcome,
+)
+from talentflow.core.telemetry import EventSink
+from talentflow.core.tenancy import JobId, RecruiterScope, RequisitionId
 from talentflow.lib.redaction import CandidateName
 
 
@@ -24,6 +35,7 @@ class ScreeningInput:
   pdf: bytes = field(repr=False)
   name: CandidateName = field(repr=False)
   policy: EvaluationPolicy
+  requisition: RequisitionId
 
 
 class ScreeningInputs(Protocol):
@@ -32,43 +44,46 @@ class ScreeningInputs(Protocol):
     ...
 
 
-def _triage(unusable: Unusable) -> TriageReason:
-  match unusable.reason:
-    case UnusableReason.malformed:
-      return TriageReason.model_output_malformed
-    case UnusableReason.score_out_of_range:
-      return TriageReason.model_score_out_of_range
-    case UnusableReason.evidence_not_on_page:
-      return TriageReason.model_evidence_not_on_page
-    case UnusableReason.unknown_criterion:
-      return TriageReason.model_unknown_criterion
+def infer(inference: Inference, pages: tuple[str, ...], policy: EvaluationPolicy) -> Screened:
+  """Evaluate `Profile.model` pages and verify the result, timing the model."""
+  if not valid_model_input(pages):
+    return TriageReason.invalid_model_input
+  started = time.perf_counter()
+  result = inference.evaluate(pages, policy)
+  latency_ms = (time.perf_counter() - started) * 1000
+  match result:
+    case Scored() as scored:
+      verified = verify(scored, pages, policy)
+    case Unusable() | Unavailable():
+      verified = result
+  return Inferred(verified, len(pages), latency_ms)
 
 
 def screen(inference: Inference, pages: tuple[str, ...], policy: EvaluationPolicy) -> JobOutcome:
   """Evaluate `Profile.model` pages. Every failure goes to manual triage, never to a low score."""
-  if not valid_model_input(pages):
-    return TriageReason.invalid_model_input
-  match inference.evaluate(pages, policy):
-    case Scored() as scored:
-      verified = verify(scored, pages, policy)
-      return _triage(verified) if isinstance(verified, Unusable) else verified
-    case Unusable() as unusable:
-      return _triage(unusable)
-    case Unavailable():
-      return TriageReason.model_unavailable
+  return job_outcome(infer(inference, pages, policy))
 
 
 def run_once(
   queue: JobQueue,
   inputs: ScreeningInputs,
-  processor: Callable[[ScreeningInput], JobOutcome],
+  processor: Callable[[ScreeningInput], Screened],
   poll_scope: RecruiterScope,
+  events: EventSink,
 ) -> bool:
-  """Process one acquired lease. Unexpected errors leave the lease eligible for recovery."""
-  claim = queue.claim(poll_scope)
-  if claim is None:
-    return False
-  data = inputs.load(claim.scope, claim.id)
-  outcome = TriageReason.input_unavailable if data is None else processor(data)
-  queue.finish(claim, outcome)
+  """Process one acquired lease. Unexpected errors leave the lease eligible for recovery.
+
+  An event is emitted only for an outcome the queue recorded, so a fenced-off retry emits none.
+  """
+  match queue.claim(poll_scope):
+    case None:
+      return False
+    case ExhaustedJob() as exhausted:
+      events.emit(job_exhausted(exhausted))
+    case ClaimedJob() as claim:
+      data = inputs.load(claim.scope, claim.id)
+      screened = TriageReason.input_unavailable if data is None else processor(data)
+      if queue.finish(claim, job_outcome(screened)):
+        requisition = data.requisition if data is not None else None
+        events.emit(job_screened(claim, requisition, screened))
   return True

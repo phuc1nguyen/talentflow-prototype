@@ -55,3 +55,27 @@ implements it. It composes the Screening approval, the consented CV pages, guest
 the Sharing projection in one Recruiter-scoped transaction. If that release is refused, the
 approval rolls back with `ReviewFailure.release_refused` and the Recruiter sees an actionable
 message on the review page. The previously saved Disposition remains available.
+
+## Events
+
+Screening emits usage events through the `EventSink` port; the builders are in
+`core/screening/events.py`. Each event is emitted only after the outcome it reports commits, so a
+rolled-back upload, a replayed upload, a replayed approval or a fenced-off worker attempt emits
+nothing. Every event names the job's Tenant and Client Pod, except a refused approval, which names
+only the Tenant. The composition root appends each event as one JSON line to `TELEMETRY_PATH`, by
+default `.data/telemetry.jsonl`, and wraps the sink in `GuardedSink`, which logs and drops any
+event the sink fails to take, so telemetry never fails the work it reports.
+
+| Event | Trigger | Refs | Properties |
+| :--- | :--- | :--- | :--- |
+| `screening.job_queued` | `upload_cv` | job, candidate, requisition | none |
+| `screening.evaluation_scored` | none | job, candidate, requisition | `band`, `score`, `matched_criteria`, `missing_criteria`, `page_count`, `latency_ms` |
+| `screening.evaluation_unusable` | none | job, candidate, requisition | `reason` (`UnusableReason`), `latency_ms` |
+| `screening.inference_unavailable` | none | job, candidate, requisition | `reason` (`UnavailableReason`), `latency_ms` |
+| `screening.job_triaged` | none | job, candidate, requisition when the input was read | `reason` (`TriageReason`): `input_unavailable`, `unreadable_pdf`, `model_input_refused`, `invalid_model_input` or `attempts_exhausted` |
+| `screening.disposition_saved` | `save_disposition` | job, actor | `decision` |
+| `screening.revision_approved` | `approve_revision` | job, source_shortlist, actor | none |
+| `screening.approval_refused` | `approve_revision` | job, actor | `reason` (`ReviewFailure`) |
+
+`latency_ms` times the `Inference` call alone. Which events prove which impact statement is
+decided in #19.

@@ -41,6 +41,7 @@ from talentflow.adapters.postgres.shortlists.seed import (
   approve_fixture_replacement,
   seed_stage05,
 )
+from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.config import Settings
 from talentflow.core.identity import Reviewer
 from talentflow.core.tenancy import (
@@ -88,7 +89,7 @@ class Demo:
   stack: ExitStack
 
   def app(self) -> FastAPI:
-    return build_app(self.settings)
+    return build_app(self.settings, MemorySink())
 
   def browser(
     self, app: FastAPI, *, alias: str | None = None, stack: ExitStack | None = None

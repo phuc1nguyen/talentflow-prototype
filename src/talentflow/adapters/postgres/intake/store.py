@@ -172,8 +172,9 @@ class IntakeStore:
         attempt.rollback()
         return candidate
       pod = ClientPodId(requisition.pod_id) if requisition.pod_id is not None else None
-      job = self._handoff(connection).request(
-        scope, ScreeningRequest(candidate, actor_id, pod, upload.tier)
+      handoff = self._handoff(connection)
+      job = handoff.request(
+        scope, ScreeningRequest(candidate, requisition_id, actor_id, pod, upload.tier)
       )
       recorded = connection.execute(
         insert(cv_uploads)
@@ -193,11 +194,12 @@ class IntakeStore:
         .on_conflict_do_nothing(index_elements=["tenant_id", "requester_id", "operation_key"])
         .returning(cv_uploads.c.job_id)
       ).scalar_one_or_none()
-      if recorded is not None:
-        attempt.commit()
-        return job
-      attempt.rollback()
-      return _replay(connection, receipt, fingerprint) or IntakeFailure.unavailable
+      if recorded is None:
+        attempt.rollback()
+        return _replay(connection, receipt, fingerprint) or IntakeFailure.unavailable
+      attempt.commit()
+    handoff.committed()
+    return job
 
 
 def _replay(

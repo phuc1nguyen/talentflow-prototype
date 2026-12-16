@@ -8,7 +8,8 @@ from support import CARBON_BANK, OTHER_POD, REFERENCE_POD, Postgres, recruiter, 
 
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
-from talentflow.adapters.postgres.screening_handoff import BoundScreeningHandoff
+from talentflow.adapters.postgres.screening_handoff import hand_off_to_screening
+from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.intake.model import CandidateName, CvUpload, IntakeFailure
 from talentflow.core.tenancy import ActorId, ConfidentialityTier, JobId, RequisitionId
 
@@ -30,7 +31,7 @@ COUNTS = text("""
 @pytest.fixture
 def intake(database: Database, postgres: Postgres) -> IntakeStore:
   seed_requisitions(postgres)
-  return IntakeStore(database, BoundScreeningHandoff)
+  return IntakeStore(database, hand_off_to_screening(MemorySink()))
 
 
 def upload(

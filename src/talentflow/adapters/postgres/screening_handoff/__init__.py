@@ -1,31 +1,51 @@
 """The joint hand-off from Intake to Screening: the only code that knows both modules.
 
 Intake admits a consented CV and asks for a Screening Job through its `ScreeningHandoff` port;
-`BoundScreeningHandoff` inserts that job on the upload's connection. Screening reads its input
-through its `ScreeningInputs` port; `HandedOffInputs` answers from Intake's `Candidates` port.
+`BoundScreeningHandoff` inserts that job on the upload's connection and reports it queued once the
+upload commits. Screening reads its input through its `ScreeningInputs` port; `HandedOffInputs`
+answers from Intake's `Candidates` port.
 """
+
+from collections.abc import Callable
 
 from sqlalchemy import Connection
 
 from talentflow.adapters.postgres.screening import BoundJobQueue
 from talentflow.core.intake.ports import Candidates, ScreeningRequest
+from talentflow.core.screening.events import job_queued
 from talentflow.core.screening.inference import Criterion, EvaluationPolicy
 from talentflow.core.screening.worker import ScreeningInput
+from talentflow.core.telemetry import EventSink, TelemetryEvent
 from talentflow.core.tenancy import JobId, RecruiterScope
 
 
 class BoundScreeningHandoff:
-  def __init__(self, connection: Connection) -> None:
+  def __init__(self, connection: Connection, events: EventSink) -> None:
     self._queue = BoundJobQueue(connection)
+    self._events = events
+    self._queued: TelemetryEvent | None = None
 
   def request(self, scope: RecruiterScope, request: ScreeningRequest) -> JobId:
-    return self._queue.enqueue(
+    job = self._queue.enqueue(
       scope,
       pod=request.pod,
       tier=request.tier,
       candidate=request.candidate,
       requester=request.requester,
     )
+    self._queued = job_queued(
+      scope.tenant, request.pod, job, request.candidate, request.requisition
+    )
+    return job
+
+  def committed(self) -> None:
+    if self._queued is not None:
+      self._events.emit(self._queued)
+
+
+def hand_off_to_screening(events: EventSink) -> Callable[[Connection], BoundScreeningHandoff]:
+  """The hand-off `IntakeStore` binds to each upload's connection."""
+  return lambda connection: BoundScreeningHandoff(connection, events)
 
 
 class HandedOffInputs:
@@ -43,4 +63,4 @@ class HandedOffInputs:
         for criterion in cv.policy.criteria
       ),
     )
-    return ScreeningInput(pdf=cv.pdf, name=cv.name, policy=policy)
+    return ScreeningInput(pdf=cv.pdf, name=cv.name, policy=policy, requisition=cv.requisition)

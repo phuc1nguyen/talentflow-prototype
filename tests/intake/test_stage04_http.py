@@ -16,6 +16,7 @@ from sqlalchemy import text
 from support import Postgres, TokenKeys, app_settings, recruiter_token, seed_requisitions, sign_in
 
 from talentflow.__main__ import build_app
+from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.config import Settings
 
 ORIGIN = "http://127.0.0.1:8095"
@@ -41,6 +42,7 @@ class Demo:
   settings: Settings
   keys: TokenKeys
   stack: ExitStack
+  events: MemorySink
 
   def browser(self, alias: str | None = None, *, app: FastAPI | None = None) -> TestClient:
     """A browser on the app, signed in as the Recruiter `alias` names when one does."""
@@ -54,8 +56,9 @@ class Demo:
 def demo(postgres: Postgres, token_keys: TokenKeys, tmp_path: Path) -> Iterator[Demo]:
   seed_requisitions(postgres)
   settings = app_settings(postgres, token_keys, tmp_path)
+  events = MemorySink()
   with ExitStack() as stack:
-    yield Demo(build_app(settings), settings, token_keys, stack)
+    yield Demo(build_app(settings, events), settings, token_keys, stack, events)
 
 
 def upload_fields() -> dict[str, str]:
@@ -129,7 +132,7 @@ def test_upload_persists_queued_result_without_evaluation(demo: Demo, postgres: 
   assert CANDIDATE_NAME not in state.text and FILENAME not in state.text
   assert _counts(postgres) == (1, 1, 1, 0)
 
-  restarted = build_app(demo.settings)
+  restarted = build_app(demo.settings, MemorySink())
   reconnected = demo.browser("SI_RECRUITER", app=restarted)
   assert reconnected.get(location).json() == state.json()
   assert job_location(upload_cv(reconnected, SI_SHARE, upload_fields())) == location

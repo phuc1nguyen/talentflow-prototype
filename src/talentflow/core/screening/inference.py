@@ -123,6 +123,15 @@ class Evaluation:
   model: str
 
 
+@dataclass(frozen=True)
+class Inferred:
+  """The verified result for the model-safe pages, and how long the model took to return it."""
+
+  result: Evaluation | Unusable | Unavailable
+  page_count: int
+  latency_ms: float
+
+
 def band(score: float) -> Band:
   if score >= 0.75:
     return Band.shortlist
