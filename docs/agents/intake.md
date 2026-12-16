@@ -20,7 +20,8 @@ Candidate is two tables, as [the tenancy guide](tenancy.md#locked-candidates) de
 `intake_candidates` (id, Confidentiality Tier from 1 to 3, CV sha256) and
 `intake_candidate_details` (the CV bytes and the name in parts with accent-free forms). The
 `intake_candidate_directory` view lists every Candidate within Clearance with `locked_at` and
-`locked`. It has no skills or seniority yet, because nothing extracts them from a CV.
+`locked`; while another pod holds a lock, both tables hide the Candidate and only the directory
+lists it (#49). It has no skills or seniority yet, because nothing extracts them from a CV.
 
 One scoped transaction selects the Requisition and checks the operation receipt. It then finds
 or creates the Candidate, asks the `ScreeningHandoff` port in `core/intake/ports.py` for a

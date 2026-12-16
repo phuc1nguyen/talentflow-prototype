@@ -81,17 +81,22 @@ and requires an integrated Tenant for null pods or the current pod for standalon
 
 ## Locked Candidates
 
-Row-level security filters rows, not columns, so a Candidate is two tables:
+Row-level security filters rows, not columns, so a Candidate is two tables, and both are hidden
+from the app while another Client Pod holds an Exclusivity Lock:
 
-- `candidates`: id, tier, skills, seniority. Every Recruiter within Clearance reads these columns,
-  locked or not. A column here is visible to every Client Pod.
-- `candidate_details`: everything else. It is readable only when no other pod holds an Exclusivity
-  Lock, and it reaches the tier through `candidates`, so Clearance is checked in one place.
+- `candidates`: id, tier, CV hash, skills, seniority. The app reads a row within Clearance only
+  when no other pod holds a lock on it, so another pod never learns a locked Candidate's tier or
+  CV hash.
+- `candidate_details`: everything else. It reaches the tier through `candidates`, so Clearance is
+  checked in one place.
 
-Search reads the `candidate_directory` view, which adds `locked_at` and `locked`. A Candidate's page
-joins the two tables; a locked Candidate's details row is absent. The app role reads only its own
-pods' lock rows, because another pod's row would name the pod. `app.foreign_lock_taken_at`
-returns only the date. A Recruiter with no pods sees every active lock as another pod's.
+Search reads the `candidate_directory` view, which lists every Candidate within Clearance, locked
+or not, with `locked_at` and `locked` and nothing else. The view is `security_invoker`; it reads
+`app.candidate_directory()`, a definer function owned by `talentflow_directory_reader`, the only
+role whose policy shows locked rows. A Candidate's page joins the two tables. The app role reads
+only its own pods' lock rows, because another pod's row would name the pod.
+`app.foreign_lock_taken_at` returns only the date. A Recruiter with no pods sees every active lock
+as another pod's.
 
 ## Roles and migrations
 
@@ -99,13 +104,15 @@ returns only the date. A Recruiter with no pods sees every active lock as anothe
 |---|---|---|
 | `talentflow_app` | no | what every policy names; the app's login role is a member |
 | `talentflow_lock_reader` | no | owns `app.foreign_lock_taken_at`; reads the Tenant's lock rows |
+| `talentflow_directory_reader` | no | owns `app.candidate_directory`; reads Candidate ids and tiers within Clearance, locked or not |
 | `talentflow_scorecard_reveal` | no | owns `app.reveal_scorecard_panel` and updates panel progress and reveal under tenant RLS |
 | the schema owner | yes | runs migrations; needs CREATEROLE the first time, not superuser |
 
 `just migrate` runs every migration against `MIGRATION_DATABASE_URL`, logged in as the schema
 owner. The roles belong to the cluster. Migrations create them if missing, validate existing
 roles and leave them in place on downgrade. The migration owner gets membership in the lock
-reader and scorecard reveal roles without INHERIT, so the owner never picks up their policies.
+reader, directory reader and scorecard reveal roles without INHERIT, so the owner never picks up
+their policies.
 
 Locally, the schema owner creates one login in `talentflow_app` after migration, and the app
 connects as it. See [the README](../../README.md#run-the-app-against-a-local-database).

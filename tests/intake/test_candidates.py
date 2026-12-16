@@ -110,12 +110,15 @@ def test_another_pods_lock_leaves_only_the_directory_row(
     ).one()
 
   directory = text("SELECT id, locked_at, locked FROM intake_candidate_directory")
+  record = text("SELECT id, confidentiality_tier, cv_sha256 FROM intake_candidates")
   details = text("SELECT count(*) FROM intake_candidate_details")
   with database.transaction(OTHER) as connection:
     assert connection.execute(directory).all() == [(candidate, taken_at, True)]
+    assert connection.execute(record).all() == []
     assert connection.execute(details).scalar_one() == 0
   with database.transaction(REFERENCE) as connection:
     assert connection.execute(directory).all() == [(candidate, None, False)]
+    assert [row.id for row in connection.execute(record)] == [candidate]
     assert connection.execute(details).scalar_one() == 1
 
   assert intake.submit(OTHER, OTHER_ACTOR, OTHER_SHARE, key(2), upload()) is (
