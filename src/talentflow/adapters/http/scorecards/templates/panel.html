@@ -1,9 +1,10 @@
 {% extends "reviewer.html" if reviewer else "recruiter.html" %}
+{% from "_time.html" import when %}
 {% from "_responses.html" import responses, rubric_anchors %}
 {% block title %}{{ review.candidate_label }} · Scorecards{% endblock %}
 {% block content %}
 <h1>{{ review.candidate_label }}</h1>
-<p>Interview completed <time datetime="{{ review.completed_at.isoformat() }}">{{ review.completed_at.strftime("%B %d, %Y at %H:%M %Z") }}</time></p>
+<p>Interview completed {{ when(review.completed_at) }}</p>
 <p>Requisition {{ review.requisition_id.value }}</p>
 {% if reviewer %}
 <section>

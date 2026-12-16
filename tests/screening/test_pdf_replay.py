@@ -51,9 +51,9 @@ CONTINUITY = "Disaster-recovery rehearsal"
 POLICY = EvaluationPolicy(
   "bp02-criteria-v1",
   (
-    Criterion("sql", 25, SQL),
-    Criterion("queue", 35, QUEUE),
-    Criterion("audit", 25, AUDIT),
+    Criterion("sql", 25, SQL, "SQL for case reconciliation"),
+    Criterion("queue", 35, QUEUE, "Async job queues"),
+    Criterion("audit", 25, AUDIT, "Audit trail reconciliation"),
     Criterion("continuity", 15, CONTINUITY),
   ),
 )
@@ -271,7 +271,10 @@ def test_silico_pdf_upload_and_installed_worker(
   _assert_evaluation(database, REFERENCE, location, pdf, variant)
   workbench = browser.get(_result_url(location))
   assert workbench.status_code == 200
-  assert all(literal not in workbench.text for literal in PRIVATE_LITERALS)
+  # The record names the Candidate from Intake's name parts; nothing else private leaves the CV.
+  name = "Đắc Vân Lam"
+  assert workbench.text.count(name) == 1
+  assert all(literal not in workbench.text.replace(name, "") for literal in PRIVATE_LITERALS)
   assert SQL in workbench.text
   assert (QUEUE in workbench.text) == ("queue" not in variant.missing)
   assert (AUDIT in workbench.text) == ("audit" not in variant.missing)

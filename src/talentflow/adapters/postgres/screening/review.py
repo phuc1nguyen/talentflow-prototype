@@ -43,6 +43,7 @@ class _EvaluationRecord(TypedDict):
   missing: list[str]
   model: str
   pages: NotRequired[list[str]]
+  labels: NotRequired[dict[str, str]]
 
 
 def _evaluation(result: object) -> Evaluation | None:
@@ -57,6 +58,7 @@ def _evaluation(result: object) -> Evaluation | None:
     tuple(data["missing"]),
     data["model"],
     tuple(data.get("pages", ())),
+    data.get("labels", {}),
   )
 
 

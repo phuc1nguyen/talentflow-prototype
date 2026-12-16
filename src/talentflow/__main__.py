@@ -25,7 +25,11 @@ from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.scorecards import PostgresScorecards
 from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
-from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand_off_to_screening
+from talentflow.adapters.postgres.screening_handoff import (
+  HandedOffInputs,
+  HandedOffSubjects,
+  hand_off_to_screening,
+)
 from talentflow.adapters.postgres.sharing import SharingStore
 from talentflow.adapters.postgres.shortlists import PostgresApprovedShortlists
 from talentflow.adapters.postgres.shortlists.approval import PostgresShortlistApprovals
@@ -92,12 +96,14 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
   events = GuardedSink(events)
   tokens = JwtTokenVerifier(recruiter_keys=recruiter_keys, guest_keys=guest_keys)
   app = create_app(tokens=tokens, recruiter_key=recruiter_key, lifespan=lifespan)
-  configure_intake(app, store=IntakeStore(database, hand_off_to_screening(events)))
+  intake = IntakeStore(database, hand_off_to_screening(events))
+  configure_intake(app, store=intake)
   configure_screening(
     app,
     PostgresScreeningReview(database, events),
     approvals=PostgresShortlistApprovals(database, events),
     queue=PostgresJobQueue(database),
+    subjects=HandedOffSubjects(intake),
   )
   configure_scorecards(app, PostgresScorecards(database))
   configure_sharing(

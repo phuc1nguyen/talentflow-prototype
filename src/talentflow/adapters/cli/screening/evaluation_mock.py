@@ -77,6 +77,7 @@ def main() -> int:
     return 2
   result = asdict(outcome)
   del result["pages"]  # the caller sent them
+  del result["labels"]  # this contract's criteria carry no labels
   print(json.dumps(result, ensure_ascii=False))
   return 0
 

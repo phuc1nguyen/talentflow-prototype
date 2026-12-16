@@ -1,9 +1,9 @@
 """Admit an upload, its Candidate and its hand-off to screening in one scoped transaction."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from hashlib import sha256
-from typing import Any, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 from uuid import uuid4
 
 from sqlalchemy import Connection, Row, select
@@ -24,6 +24,7 @@ from talentflow.core.intake.model import (
 )
 from talentflow.core.intake.ports import (
   ConsentedCv,
+  HandedOff,
   RequisitionCriterion,
   RequisitionPolicy,
   ScreeningHandoff,
@@ -46,6 +47,7 @@ class _CriterionRecord(TypedDict):
   key: str
   points: int
   span: str
+  label: NotRequired[str]
 
 
 def _fingerprint(
@@ -61,7 +63,7 @@ def _fingerprint(
     upload.name.middle,
     upload.name.given,
     upload.tier.value,
-    upload.consent_at.isoformat(),
+    None if upload.consent_stamped else upload.consent_at.isoformat(),
   )
   return sha256(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
@@ -131,6 +133,37 @@ class IntakeStore:
   def consented_cv(self, scope: RecruiterScope, job: JobId) -> ConsentedCv | None:
     with self._database.transaction(scope) as connection:
       return BoundCandidates(connection).consented_cv(job)
+
+  def handed_off(self, scope: RecruiterScope, jobs: Collection[JobId]) -> Mapping[JobId, HandedOff]:
+    with self._database.transaction(scope) as connection:
+      rows = connection.execute(
+        select(
+          cv_uploads.c.job_id,
+          requisitions.c.title,
+          candidate_details.c.family_name,
+          candidate_details.c.middle_name,
+          candidate_details.c.given_name,
+        )
+        .join(
+          requisitions,
+          (requisitions.c.tenant_id == cv_uploads.c.tenant_id)
+          & (requisitions.c.id == cv_uploads.c.requisition_id),
+        )
+        .outerjoin(
+          candidate_details,
+          (candidate_details.c.tenant_id == cv_uploads.c.tenant_id)
+          & (candidate_details.c.candidate_id == cv_uploads.c.candidate_id),
+        )
+        .where(cv_uploads.c.job_id.in_([job.value for job in jobs]))
+      )
+      return {
+        JobId(row.job_id): HandedOff(
+          " ".join(part for part in (row.family_name, row.middle_name, row.given_name) if part)
+          or None,
+          row.title,
+        )
+        for row in rows
+      }
 
   def submit(
     self,

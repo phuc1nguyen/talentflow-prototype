@@ -74,6 +74,9 @@ class CvUpload:
   content: bytes
   tier: ConfidentialityTier
   consent_at: datetime
+  # True when the server stamped `consent_at` as the request arrived. The receipt then matches a
+  # retry on everything else and keeps the first instant, so a second click replays the job.
+  consent_stamped: bool = False
 
   def __post_init__(self) -> None:
     if (

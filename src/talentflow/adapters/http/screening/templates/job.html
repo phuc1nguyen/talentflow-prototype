@@ -1,5 +1,6 @@
 {% extends "recruiter.html" %}
-{% from "_badges.html" import band_badge, state_badge, when %}
+{% from "_badges.html" import band_badge, state_badge %}
+{% from "_time.html" import when %}
 {% block title %}CV screening review{% endblock %}
 {% block content %}
 {% set record = review.record %}
@@ -7,7 +8,8 @@
 <p><a href="/screening/">Back to Screening</a></p>
 <h1>CV screening review</h1>
 <dl class="record" aria-label="System of record">
-  <div><dt>Candidate</dt><dd><code>{{ record.candidate.value }}</code></dd></div>
+  <div><dt>Candidate</dt><dd>{% if subject and subject.candidate_name %}{{ subject.candidate_name }} {% endif %}<code>{{ record.candidate.value }}</code></dd></div>
+  <div><dt>Requisition</dt><dd>{% if subject %}{{ subject.requisition_title }}{% else %}<span class="muted">Not in your scope</span>{% endif %}</dd></div>
   <div><dt>Client Pod</dt><dd>{% if record.pod %}<code>{{ record.pod.value }}</code>{% else %}<span class="muted">None, Tenant-wide</span>{% endif %}</dd></div>
   <div><dt>Confidentiality Tier</dt><dd class="num">{{ record.tier.value }}</dd></div>
   <div><dt>Screening Job</dt><dd><code>{{ job.id.value }}</code></dd></div>
@@ -42,7 +44,7 @@
         <ol class="evidence-list">
           {% for cited in evidence.cited %}
           <li data-criterion="{{ cited.evidence.criterion }}">
-            <span class="criterion">{{ cited.evidence.criterion | replace("_", " ") | capitalize }}</span>
+            <span class="criterion">{{ evaluation.label(cited.evidence.criterion) }}</span>
             <blockquote class="quote">{{ cited.evidence.quote }}</blockquote>
             {% if cited.anchor %}<a class="chip page-link" href="#{{ cited.anchor }}">Page {{ cited.evidence.page }}</a>{% else %}<span class="chip page-link">Page {{ cited.evidence.page }}</span>{% endif %}
           </li>
@@ -54,7 +56,7 @@
         <div class="missing">
           <h3 class="sub">Missing from the CV <span class="count num">{{ evaluation.missing | length }}</span></h3>
           {% if evaluation.missing %}
-          <ul>{% for criterion in evaluation.missing %}<li>{{ criterion | replace("_", " ") | capitalize }}</li>{% endfor %}</ul>
+          <ul>{% for criterion in evaluation.missing %}<li>{{ evaluation.label(criterion) }}</li>{% endfor %}</ul>
           {% else %}
           <p>Every criterion has Evidence.</p>
           {% endif %}

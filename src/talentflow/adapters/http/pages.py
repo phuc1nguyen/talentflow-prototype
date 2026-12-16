@@ -12,11 +12,13 @@ Recruiter's Tenant.
 import importlib
 import pkgutil
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import jinja2
 from fastapi import APIRouter, Request
@@ -85,15 +87,30 @@ def frame(request: Request) -> dict[str, Any]:
   }
 
 
+ICT = ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+def ict(moment: datetime) -> str:
+  """How a page shows a time: Vietnam's clock, where both Tenants' Recruiters work."""
+  return moment.astimezone(ICT).strftime("%d %b %Y, %H:%M ICT")
+
+
+def utc_iso(moment: datetime) -> str:
+  return moment.astimezone(UTC).isoformat()
+
+
 def _environment(page_dir: Path) -> jinja2.Environment:
-  """Layouts load first, so a module's template cannot shadow `recruiter.html`."""
-  return jinja2.Environment(
+  """Layouts load first, so a module's template cannot shadow `recruiter.html`. Every page shows a
+  time with the `when` macro in `layouts/_time.html`, built on the `ict` and `utc_iso` filters."""
+  environment = jinja2.Environment(
     loader=jinja2.ChoiceLoader(
       [jinja2.FileSystemLoader(LAYOUTS), jinja2.FileSystemLoader(page_dir)]
     ),
     autoescape=True,
     undefined=jinja2.StrictUndefined,
   )
+  environment.filters.update(ict=ict, utc_iso=utc_iso)
+  return environment
 
 
 class RecruiterPages:

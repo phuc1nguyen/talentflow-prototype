@@ -369,4 +369,9 @@ def test_worker_entrypoint_excludes_wrong_pod_and_finishes_its_job_once(
     "missing": ["queue", "audit", "continuity"],
     "model": MODEL,
     "pages": [SPAN],
+    "labels": {
+      "sql": "SQL for case reconciliation",
+      "queue": "Async job queues",
+      "audit": "Audit trail reconciliation",
+    },
   }

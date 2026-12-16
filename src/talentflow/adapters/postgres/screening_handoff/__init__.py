@@ -2,11 +2,12 @@
 
 Intake admits a consented CV and asks for a Screening Job through its `ScreeningHandoff` port;
 `BoundScreeningHandoff` inserts that job on the upload's connection and reports it queued once the
-upload commits. Screening reads its input through its `ScreeningInputs` port; `HandedOffInputs`
-answers from Intake's `Candidates` port.
+upload commits. Screening reads its input through its `ScreeningInputs` port, and the Candidate
+and Requisition its pages show through its `JobSubjects` port; `HandedOffInputs` and
+`HandedOffSubjects` answer from Intake's `Candidates` port.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 
 from sqlalchemy import Connection
 
@@ -14,6 +15,7 @@ from talentflow.adapters.postgres.screening import BoundJobQueue
 from talentflow.core.intake.ports import Candidates, ScreeningRequest
 from talentflow.core.screening.events import job_queued
 from talentflow.core.screening.inference import Criterion, EvaluationPolicy
+from talentflow.core.screening.review import JobSubject
 from talentflow.core.screening.worker import ScreeningInput
 from talentflow.core.telemetry import EventSink, TelemetryEvent
 from talentflow.core.tenancy import JobId, RecruiterScope
@@ -59,8 +61,19 @@ class HandedOffInputs:
     policy = EvaluationPolicy(
       cv.policy.version,
       tuple(
-        Criterion(criterion.key, criterion.points, criterion.span)
+        Criterion(criterion.key, criterion.points, criterion.span, criterion.label)
         for criterion in cv.policy.criteria
       ),
     )
     return ScreeningInput(pdf=cv.pdf, name=cv.name, policy=policy, requisition=cv.requisition)
+
+
+class HandedOffSubjects:
+  def __init__(self, candidates: Candidates) -> None:
+    self._candidates = candidates
+
+  def subjects(self, scope: RecruiterScope, jobs: Collection[JobId]) -> Mapping[JobId, JobSubject]:
+    return {
+      job: JobSubject(cv.candidate_name, cv.requisition_title)
+      for job, cv in self._candidates.handed_off(scope, jobs).items()
+    }

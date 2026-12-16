@@ -1,6 +1,6 @@
 ---
 title: Pages
-date: 2026-12-05
+date: 2026-12-16
 tags: [agents, adapters, http]
 status: active
 ---
@@ -60,6 +60,13 @@ account cards whose Tenant sections set `data-tenant`, so each card carries its 
 list filtered by job state, a screened job, a job whose Evidence quotes are long, and Intake. After scrolling to the bottom it asserts no horizontal scroll, the rail and
 top bar unmoved, `html` and `body` painting the canvas at least the viewport tall, no space outside
 the frame, and the last focusable element in `main` visible and uncovered. Add a new page there.
+
+## Times
+
+Show a time with `{% from "_time.html" import when %}` and `{{ when(moment) }}`. It renders
+`DD Mon YYYY, HH:mm ICT` on the Asia/Ho_Chi_Minh clock, with the ISO-8601 UTC instant in the
+`datetime` and `title` attributes. The `ict` and `utc_iso` filters behind it are registered on
+every page environment in `pages.py`.
 
 ## An htmx partial
 

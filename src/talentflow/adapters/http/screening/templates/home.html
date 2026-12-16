@@ -1,5 +1,6 @@
 {% extends "recruiter.html" %}
-{% from "_badges.html" import band_badge, state_badge, when %}
+{% from "_badges.html" import band_badge, state_badge %}
+{% from "_time.html" import when %}
 {% block title %}Screening{% endblock %}
 {% block content %}
 <h1>Screening</h1>
@@ -15,13 +16,14 @@
   {% endfor %}
 </nav>
 <table class="job-list">
-  <colgroup><col class="col-job"><col class="col-candidate"><col class="col-band"><col class="col-queued"></colgroup>
-  <thead><tr><th scope="col">Screening Job</th><th scope="col">Candidate</th><th scope="col">Band or state</th><th scope="col">Queued</th></tr></thead>
+  <colgroup><col class="col-candidate"><col class="col-requisition"><col class="col-band"><col class="col-queued"></colgroup>
+  <thead><tr><th scope="col">Candidate</th><th scope="col">Requisition</th><th scope="col">Band or state</th><th scope="col">Queued</th></tr></thead>
   <tbody>
     {% for job in shown %}
+    {% set subject = subjects.get(job.record.job.id) %}
     <tr>
-      <td><a href="{{ url_for('screening_job', job_id=job.record.job.id.value) }}"><code>{{ job.record.job.id.value }}</code></a></td>
-      <td><code>{{ job.record.candidate.value }}</code></td>
+      <td><a href="{{ url_for('screening_job', job_id=job.record.job.id.value) }}">{% if subject and subject.candidate_name %}{{ subject.candidate_name }}{% else %}<code>{{ job.record.candidate.value }}</code>{% endif %}</a></td>
+      <td>{% if subject %}{{ subject.requisition_title }}{% else %}<span class="muted">Not in your scope</span>{% endif %}</td>
       <td>{% if job.band %}{{ band_badge(job.band, job.score) }}{% else %}{{ state_badge(job.record.job) }}{% endif %}</td>
       <td>{{ when(job.record.queued_at) }}</td>
     </tr>
