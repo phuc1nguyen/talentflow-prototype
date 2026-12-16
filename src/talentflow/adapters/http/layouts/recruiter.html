@@ -1,16 +1,42 @@
 {% extends "base.html" %}
+{% block html_attributes %}{% if tenant and tenant.theme %} data-tenant="{{ tenant.theme }}"{% endif %}{% endblock %}
 {% block body %}
-<nav>
-  {% for item in nav %}
-  <a href="{{ item.href }}"{% if request.url.path.startswith(item.href) %} aria-current="page"{% endif %}>{{ item.label }}</a>
-  {% endfor %}
-</nav>
-<main>
-  {% if signed_in %}
-  <form method="post" action="/sign-out"><button type="submit">Sign out</button></form>
-  {% else %}
-  <p><a href="/sign-in">Sign in</a> to view protected data.</p>
-  {% endif %}
-  {% block content %}{% endblock %}
-</main>
+<div class="shell">
+  <aside class="rail">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">TF</span><span>TalentFlow{% if tenant %}<small>{{ tenant.name }}</small>{% endif %}</span></a>
+    <nav class="rail-nav" aria-label="Modules">
+      {% for item in nav %}
+      <a href="{{ item.href }}"{% if request.url.path.startswith(item.href) %} aria-current="page"{% endif %}>{{ item.label }}</a>
+      {% endfor %}
+    </nav>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        {% if section %}<a href="{{ section.href }}">{{ section.label }}</a>{% endif %}
+        {% if not section or self.title() != section.label %}<span aria-current="page">{{ self.title() }}</span>{% endif %}
+      </nav>
+      <div class="account">
+        {% if recruiter %}
+        <p class="scope-chip" aria-label="Your Scope">
+          <span class="scope-tenant">{{ tenant.name }}</span>
+          {% for pod in recruiter.scope.pods | sort(attribute="value") %}<span>Client Pod <code>{{ pod.value }}</code></span>{% endfor %}
+          <span>Clearance {{ recruiter.scope.clearance.value }}</span>
+        </p>
+        {% endif %}
+        {% if signed_in %}
+        <details class="menu">
+          <summary>{% if recruiter %}<code>{{ recruiter.actor.value }}</code>{% else %}Account{% endif %}</summary>
+          <div class="menu-panel">
+            <form method="post" action="/sign-out"><button class="secondary" type="submit">Sign out</button></form>
+          </div>
+        </details>
+        {% elif section %}
+        <a class="button" href="/sign-in">Sign in</a>
+        {% endif %}
+      </div>
+    </header>
+    <main class="canvas">{% block content %}{% endblock %}</main>
+  </div>
+</div>
 {% endblock %}

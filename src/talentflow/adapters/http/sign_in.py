@@ -16,7 +16,7 @@ from talentflow.adapters.http.auth import (
   set_browser_cookie,
   verifier,
 )
-from talentflow.adapters.http.pages import AUTH_HEADERS, LAYOUTS, nav
+from talentflow.adapters.http.pages import AUTH_HEADERS, LAYOUTS, frame
 from talentflow.core.identity import Rejection
 
 logger = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ def _page(request: Request, *, refused: bool = False) -> Response:
   return TEMPLATES.TemplateResponse(
     request,
     "sign_in.html",
-    {"nav": nav(), "signed_in": False, "refused": refused},
+    frame(request) | {"section": None, "refused": refused},
     status_code=status.HTTP_401_UNAUTHORIZED if refused else status.HTTP_200_OK,
     headers=AUTH_HEADERS,
   )

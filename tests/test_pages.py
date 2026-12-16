@@ -6,10 +6,12 @@ import jinja2
 import pytest
 from fastapi.testclient import TestClient
 from jinja2 import meta
+from support import ACTORS
 
 from talentflow.adapters.http.app import create_app
 from talentflow.adapters.http.pages import (
   HERE,
+  STATIC,
   GuestPages,
   NavItem,
   Pages,
@@ -17,9 +19,12 @@ from talentflow.adapters.http.pages import (
   discover,
   nav,
 )
+from talentflow.core.identity import Recruiter, Rejection, Reviewer
+from talentflow.core.tenancy import RecruiterScope
 
 client = TestClient(create_app())
 GUEST_REVIEW = "/guest/sharing/a-guest-review-link-token"
+RAIL = '<nav class="rail-nav" aria-label="Modules">'
 ESCAPE_HATCHES = {
   "*.html": re.compile(r"\|\s*safe\b|\{%-?\s*autoescape\s+(false|off)\b"),
   "*.py": re.compile(r"\bMarkup\(|markupsafe"),
@@ -52,7 +57,7 @@ def test_every_nav_link_opens_its_module_home_in_the_recruiter_layout(item: NavI
   response = client.get(item.href)
 
   assert response.status_code == 200
-  assert "<nav>" in response.text
+  assert RAIL in response.text
   assert all(f">{other.label}</a>" in response.text for other in nav())
   assert f'href="{item.href}" aria-current="page"' in response.text
 
@@ -68,7 +73,7 @@ def test_the_guest_review_page_renders_without_navigation_or_other_modules() -> 
   response = client.get(GUEST_REVIEW)
 
   assert response.status_code == 200
-  assert "<nav>" not in response.text
+  assert RAIL not in response.text
   assert not any(item.label in response.text for item in nav())
   assert "a-guest-review-link-token" not in response.text
   assert '<meta name="robots" content="noindex">' in response.text
@@ -147,3 +152,68 @@ def test_every_page_links_the_vendored_htmx() -> None:
 
 def test_pages_stay_out_of_the_api_contract() -> None:
   assert set(create_app().openapi()["paths"]) == {"/health"}
+
+
+class OneRecruiter:
+  """Accepts every recruiter token as one synthetic actor from `ACTORS`."""
+
+  def __init__(self, alias: str) -> None:
+    actor = ACTORS[alias]
+    assert isinstance(actor.scope, RecruiterScope)
+    self.signed_in = Recruiter(actor.actor_id, actor.scope)
+
+  def recruiter(self, token: str) -> Recruiter | Rejection:
+    return self.signed_in
+
+  def reviewer(self, token: str) -> Reviewer | Rejection:
+    return Rejection.unknown_key
+
+
+def signed_in_page(alias: str, path: str = "/intake/") -> str:
+  browser = TestClient(create_app(tokens=OneRecruiter(alias)))
+  response = browser.get(path, headers={"Authorization": "Bearer synthetic"})
+  assert response.status_code == 200
+  return response.text
+
+
+@pytest.mark.parametrize(("alias", "theme"), [("SI_RECRUITER", "silico"), ("CB_T3", "carbon_bank")])
+def test_the_signed_in_recruiters_tenant_themes_every_page(alias: str, theme: str) -> None:
+  assert f'<html lang="en" data-tenant="{theme}">' in signed_in_page(alias)
+  assert f'<html lang="en" data-tenant="{theme}">' in signed_in_page(alias, "/screening/")
+
+
+def test_a_signed_out_page_keeps_the_default_theme() -> None:
+  assert '<html lang="en">' in client.get(nav()[0].href).text
+  assert '<html lang="en">' in client.get("/sign-in").text
+
+
+def test_the_top_bar_shows_the_scope_and_the_actor_from_the_verified_token() -> None:
+  silico, carbon_bank = signed_in_page("SI_RECRUITER"), signed_in_page("CB_T3")
+
+  assert all(
+    text in silico
+    for text in ("Silico", "Client Pod <code>pod_7p2m</code>", "Clearance 2", "act_2c7hn5q8")
+  )
+  assert all(text in carbon_bank for text in ("Carbon Bank", "Clearance 3", "act_4d7yr5v2"))
+  assert "Client Pod" not in carbon_bank
+  assert all('action="/sign-out"' in page for page in (silico, carbon_bank))
+
+
+def test_the_breadcrumb_names_the_module_and_the_page() -> None:
+  crumbs = re.search(r'<nav class="crumbs".*?</nav>', client.get("/sign-in").text, re.S)
+
+  assert crumbs is not None
+  assert re.sub(r"\s+", " ", crumbs.group()).count("Sign in") == 1
+  assert '<a href="/intake/">Intake</a>' in client.get("/intake/").text
+
+
+def test_every_self_hosted_font_is_served_beside_its_license() -> None:
+  stylesheet = client.get("/static/fonts/fonts.css")
+  sources = re.findall(r"src: url\(([^)]+)\) format\('woff2'\)", stylesheet.text)
+  families = {source.split("/")[0] for source in sources}
+
+  assert families == {"inter", "be-vietnam-pro", "jetbrains-mono"}
+  for source in sources:
+    font = client.get(f"/static/fonts/{source}")
+    assert (font.status_code, font.content[:4]) == (200, b"wOF2"), source
+  assert all((STATIC / "fonts" / family / "OFL.txt").is_file() for family in families)

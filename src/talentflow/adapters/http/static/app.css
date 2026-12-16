@@ -1,34 +1,483 @@
-:root {
-  color-scheme: light dark;
-  font-family: system-ui, sans-serif;
-  line-height: 1.5;
+/* Every value comes from tokens.css. The frame keeps these layout rules, and
+   tests/test_frame_layout.py checks them in Chromium at 1366x768 and 1920x1080 for both Tenants:
+   1. html and body paint the canvas and are at least the viewport tall.
+   2. body has no margin or padding; space at the end of a page is padding inside main, so the
+      shell is the whole document and nothing slides the sticky rail or top bar at full scroll.
+   3. The rail is sticky at the top, the viewport tall, and scrolls on its own when it overflows.
+   4. The top bar is sticky inside the workspace. No ancestor of either sets overflow, or sticky
+      stops working.
+   5. The workspace is min-width 0 and long text wraps, so nothing scrolls the page sideways.
+   6. Tables use a fixed layout and wrap their cells. */
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  background: var(--tf-canvas);
 }
 
 body {
   margin: 0;
+  min-height: 100vh;
+  background: var(--tf-canvas);
+  color: var(--tf-text);
+  font-family: var(--tf-font-sans);
+  font-size: var(--tf-text-body);
+  line-height: var(--tf-lh-body);
+  -webkit-font-smoothing: antialiased;
 }
 
-nav {
-  display: flex;
-  gap: 1.5rem;
-  padding: 0.75rem 1.5rem;
-  border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+h1, h2, h3 {
+  margin: 0 0 var(--tf-space-3);
+  color: var(--tf-text);
+  font-weight: 600;
 }
 
-nav a {
-  color: inherit;
+h1 {
+  font-family: var(--tf-font-display);
+  font-size: var(--tf-text-title);
+  line-height: var(--tf-lh-heading);
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  font-size: var(--tf-text-section);
+  line-height: 1.4;
+}
+
+h3 {
+  margin-block-start: var(--tf-space-4);
+  font-size: var(--tf-text-body);
+}
+
+p {
+  margin: 0 0 var(--tf-space-2);
+}
+
+a {
+  color: var(--tf-brand);
   text-decoration: none;
 }
 
-nav a[aria-current="page"] {
-  font-weight: 600;
+a:hover {
+  color: var(--tf-brand-hover);
   text-decoration: underline;
 }
 
-main {
+:focus-visible {
+  outline: 2px solid var(--tf-brand);
+  outline-offset: 1px;
+}
+
+code, pre {
+  font-family: var(--tf-font-mono);
+  font-size: var(--tf-text-mono);
+  line-height: var(--tf-lh-compact);
+}
+
+time, .num {
+  font-variant-numeric: tabular-nums;
+}
+
+[role="alert"] {
+  padding: var(--tf-space-3) var(--tf-card-padding);
+  border: 1px solid var(--tf-alert-border);
+  border-radius: var(--tf-radius-md);
+  background: var(--tf-alert-bg);
+  color: var(--tf-alert-text);
+}
+
+[role="status"] {
+  padding: var(--tf-space-3) var(--tf-card-padding);
+  border: 1px solid var(--tf-info-border);
+  border-radius: var(--tf-radius-md);
+  background: var(--tf-info-bg);
+  color: var(--tf-info-text);
+}
+
+/* Controls */
+
+button, .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tf-control-height);
+  padding: 0 var(--tf-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--tf-radius-sm);
+  background: var(--tf-brand);
+  color: var(--tf-on-brand);
+  font: 500 var(--tf-text-body) / 1 var(--tf-font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--tf-transition), border-color var(--tf-transition);
+}
+
+button:hover, .button:hover {
+  background: var(--tf-brand-hover);
+  color: var(--tf-on-brand);
+  text-decoration: none;
+}
+
+button:active, .button:active {
+  background: var(--tf-brand-pressed);
+}
+
+button.secondary {
+  border-color: var(--tf-border-strong);
+  background: var(--tf-surface);
+  color: var(--tf-text);
+}
+
+button.secondary:hover {
+  border-color: var(--tf-border-hover);
+  background: var(--tf-canvas);
+}
+
+label {
+  display: block;
+  margin-block-end: var(--tf-space-3);
+  color: var(--tf-text-secondary);
+  font-size: var(--tf-text-label);
+  font-weight: 600;
+}
+
+input[type="text"], select, textarea {
+  display: block;
+  width: 100%;
+  min-height: var(--tf-control-height);
+  margin-block: var(--tf-space-1) var(--tf-space-3);
+  padding: 0 var(--tf-space-2);
+  border: 1px solid var(--tf-border-strong);
+  border-radius: var(--tf-radius-sm);
+  background: var(--tf-surface);
+  color: var(--tf-text);
+  font: 400 var(--tf-text-body) / var(--tf-lh-compact) var(--tf-font-sans);
+}
+
+label > input[type="text"], label > select, label > textarea {
+  margin-block-end: 0;
+}
+
+textarea {
+  padding: var(--tf-space-2);
+  resize: vertical;
+}
+
+input[type="file"] {
+  display: block;
+  max-width: 100%;
+  margin-block-start: var(--tf-space-1);
+  font: inherit;
+  font-weight: 400;
+}
+
+fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0 var(--tf-space-3);
+  align-items: end;
+  min-width: 0;
+  margin: 0 0 var(--tf-gutter);
+  padding: var(--tf-card-padding);
+  border: 1px solid var(--tf-border);
+  border-radius: var(--tf-radius-md);
+  background: var(--tf-surface);
+  box-shadow: var(--tf-shadow-card);
+}
+
+legend {
+  padding: 0 var(--tf-space-1);
+  color: var(--tf-text);
+  font-size: var(--tf-text-section);
+  font-weight: 600;
+}
+
+fieldset > button {
+  justify-self: start;
+  margin-block-end: var(--tf-space-3);
+}
+
+/* Data */
+
+table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  border: 1px solid var(--tf-border);
+  background: var(--tf-surface);
+  font-size: var(--tf-text-table);
+  line-height: var(--tf-lh-compact);
+  overflow-wrap: anywhere;
+}
+
+th {
+  height: var(--tf-header-row-height);
+  padding: 0 var(--tf-space-3);
+  border-bottom: 1px solid var(--tf-border);
+  background: var(--tf-surface-muted);
+  color: var(--tf-text-secondary);
+  font-size: var(--tf-text-label);
+  font-weight: 600;
+  text-align: left;
+}
+
+td {
+  height: var(--tf-row-height);
+  padding: var(--tf-space-1) var(--tf-space-3);
+  border-bottom: 1px solid var(--tf-border);
+}
+
+tbody tr:hover {
+  background: var(--tf-canvas);
+}
+
+dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--tf-space-1) var(--tf-gutter);
+  margin: 0 0 var(--tf-gutter);
+}
+
+dt {
+  color: var(--tf-text-muted);
+  font-size: var(--tf-text-label);
+  font-weight: 600;
+}
+
+dd {
+  margin: 0;
+}
+
+/* The frame: a sticky rail beside a workspace whose top bar is sticky above main. */
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--tf-rail-width) minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.rail {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tf-space-4);
+  height: 100vh;
+  align-self: start;
+  overflow-y: auto;
+  padding: var(--tf-space-3);
+  border-right: 1px solid var(--tf-border);
+  background: var(--tf-rail-bg);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tf-space-2);
+  padding: var(--tf-space-1) var(--tf-space-2);
+  color: var(--tf-text);
+  font-weight: 600;
+}
+
+.brand:hover {
+  color: var(--tf-text);
+  text-decoration: none;
+}
+
+.brand small {
+  display: block;
+  color: var(--tf-text-muted);
+  font-size: var(--tf-text-label);
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+.brand-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--tf-radius-sm);
+  background: var(--tf-brand);
+  color: var(--tf-on-brand);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rail-nav {
+  display: grid;
+  gap: 2px;
+}
+
+.rail-nav a {
+  padding: 6px var(--tf-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--tf-radius-sm);
+  color: var(--tf-text-secondary);
+  font-weight: 500;
+}
+
+.rail-nav a:hover {
+  background: var(--tf-surface);
+  text-decoration: none;
+}
+
+.rail-nav a[aria-current="page"] {
+  border-color: var(--tf-brand-border);
+  background: var(--tf-brand-subtle);
+  color: var(--tf-brand);
+}
+
+.workspace {
+  min-width: 0;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--tf-z-banner);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tf-gutter);
+  height: var(--tf-topbar-height);
+  padding: 0 var(--tf-gutter);
+  border-bottom: 1px solid var(--tf-chrome-border);
+  background: var(--tf-chrome-bg);
+  color: var(--tf-chrome-text);
+  box-shadow: var(--tf-shadow-sticky);
+}
+
+.crumbs {
+  display: flex;
+  gap: var(--tf-space-2);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--tf-chrome-muted);
+  white-space: nowrap;
+}
+
+.crumbs a {
+  color: inherit;
+}
+
+.crumbs > * + *::before {
+  content: "/";
+  margin-right: var(--tf-space-2);
+  opacity: 0.6;
+}
+
+.crumbs [aria-current="page"] {
+  overflow: hidden;
+  color: var(--tf-chrome-text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: var(--tf-space-3);
+}
+
+.scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tf-space-2);
+  min-height: var(--tf-badge-height);
+  margin: 0;
+  padding: 0 var(--tf-space-2);
+  border: 1px solid var(--tf-chrome-border);
+  border-radius: var(--tf-radius-sm);
+  font-size: var(--tf-text-label);
+  white-space: nowrap;
+}
+
+.scope-chip > span + span::before {
+  content: "·";
+  margin-right: var(--tf-space-2);
+  opacity: 0.6;
+}
+
+.scope-tenant {
+  font-weight: 600;
+}
+
+.menu {
+  position: relative;
+}
+
+.menu summary {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--tf-space-1) var(--tf-space-2);
+  border-radius: var(--tf-radius-sm);
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.menu summary:hover {
+  background: var(--tf-chrome-hover);
+}
+
+.menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: var(--tf-z-modal);
+  padding: var(--tf-space-3);
+  border: 1px solid var(--tf-border-strong);
+  border-radius: var(--tf-radius-md);
+  background: var(--tf-surface);
+  color: var(--tf-text);
+  box-shadow: var(--tf-shadow-overlay);
+}
+
+.menu-panel form {
+  margin: 0;
+}
+
+.canvas {
+  padding: var(--tf-gutter) var(--tf-gutter) var(--tf-space-8);
+  overflow-wrap: break-word;
+}
+
+.canvas > section, .panel {
+  margin: 0 0 var(--tf-gutter);
+  padding: var(--tf-card-padding);
+  border: 1px solid var(--tf-border);
+  border-radius: var(--tf-radius-md);
+  background: var(--tf-surface);
+  box-shadow: var(--tf-shadow-card);
+}
+
+.narrow {
+  max-width: 40rem;
+}
+
+/* The guest and panel Reviewer layouts: one centered column, no frame. */
+
+body > nav {
+  display: flex;
+  gap: var(--tf-space-6);
+  padding: var(--tf-space-3) var(--tf-space-6);
+  border-bottom: 1px solid var(--tf-border);
+  background: var(--tf-surface);
+}
+
+body > main {
   max-width: 48rem;
   margin: 0 auto;
-  padding: 1.5rem;
+  padding: var(--tf-space-6);
+  overflow-wrap: break-word;
 }
 
 /* htmx injects these rules as an inline <style>, which the CSP refuses; base.html turns that off. */
@@ -44,11 +493,14 @@ main {
   transition: opacity 200ms ease-in;
 }
 
+/* Sharing */
+
 .shortlist-card {
-  margin-block: 0.75rem;
-  padding: 1rem;
-  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-  border-radius: 0.5rem;
+  margin-block: var(--tf-space-3);
+  padding: var(--tf-card-padding);
+  border: 1px solid var(--tf-border);
+  border-radius: var(--tf-radius-md);
+  background: var(--tf-surface);
 }
 
 .shortlist-card > :first-child {
@@ -73,12 +525,11 @@ main {
 .sharing-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--tf-space-2);
 }
 
 .invitation-url {
-  box-sizing: border-box;
   display: block;
-  margin-block-start: 0.5rem;
+  margin-block-start: var(--tf-space-2);
   width: 100%;
 }
