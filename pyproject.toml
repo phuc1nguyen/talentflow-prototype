@@ -94,6 +94,27 @@ layers = [
 exhaustive = true
 
 [[tool.importlinter.contracts]]
+name = "sharing and scorecards never reach screening or intake"
+type = "forbidden"
+source_modules = [
+    "talentflow.core.sharing",
+    "talentflow.core.scorecards",
+    "talentflow.adapters.*.sharing",
+    "talentflow.adapters.*.scorecards",
+]
+forbidden_modules = [
+    "talentflow.core.screening",
+    "talentflow.core.intake",
+    "talentflow.adapters.*.screening",
+    "talentflow.adapters.*.intake",
+]
+broken_contract_guidance = """
+Sharing and scorecards must work with screening and intake deleted.
+Only the joint adapter talentflow.adapters.postgres.shortlists.approval may compose them;
+import it by its module path, never through a package __init__ that sharing also imports.
+"""
+
+[[tool.importlinter.contracts]]
 name = "lib imports nothing from the app"
 type = "forbidden"
 source_modules = ["talentflow.lib"]

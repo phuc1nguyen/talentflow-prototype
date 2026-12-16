@@ -56,7 +56,7 @@ class PostgresShortlistApprovals:
           approval.tenant, approval.candidate, approval.pod, approval.tier
         )
         if source is None:
-          raise _PreparationFailed(ReviewFailure.guest_source_unavailable)
+          raise _PreparationFailed(ReviewFailure.release_refused)
         provenance = ProjectionApproval(
           tenant_id=approval.tenant,
           client_pod_id=approval.pod,
@@ -76,14 +76,14 @@ class PostgresShortlistApprovals:
 
         pages = read_text_pages(source.pdf)
         if pages is None:
-          raise _PreparationFailed(ReviewFailure.guest_source_unavailable)
+          raise _PreparationFailed(ReviewFailure.release_refused)
         prepared = prepare_approval(
           provenance,
           (CandidatePages(approval.candidate, source.name, pages),),
           redaction_version=PROFILE_VERSION,
         )
         if isinstance(prepared, Refused):
-          raise _PreparationFailed(ReviewFailure.guest_redaction_refused)
+          raise _PreparationFailed(ReviewFailure.release_refused)
         writer.insert(prepared)
         return approval
     except _PreparationFailed as error:

@@ -28,10 +28,8 @@ from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.scorecards import PostgresScorecards
 from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
 from talentflow.adapters.postgres.sharing import SharingStore
-from talentflow.adapters.postgres.shortlists import (
-  PostgresApprovedShortlists,
-  PostgresShortlistApprovals,
-)
+from talentflow.adapters.postgres.shortlists import PostgresApprovedShortlists
+from talentflow.adapters.postgres.shortlists.approval import PostgresShortlistApprovals
 from talentflow.config import Settings
 from talentflow.core.identity import TokenVerifier
 
