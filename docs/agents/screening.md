@@ -46,6 +46,11 @@ page: `verify` accepts Evidence only when `locate` finds it, and the review page
 where `locate` finds it. An Evaluation saved before the pages were kept still renders, without
 the CV pages.
 
+The stored pages and quotes are CV text, so they follow the Exclusivity Lock like
+`intake_candidate_details` does. While another Client Pod holds the Candidate's lock,
+`PostgresScreeningReview.detail` returns the Evaluation without pages or quotes and sets
+`JobReview.cv_hidden`, and the job page says the CV is locked. The Band, score and criteria stay.
+
 A Recruiter reviews the saved Evaluation at `/screening/jobs/{job_id}`. The page shows the job's
 record (Candidate name and id, Requisition, Client Pod, Confidentiality Tier, job state and
 queued time), the model-safe

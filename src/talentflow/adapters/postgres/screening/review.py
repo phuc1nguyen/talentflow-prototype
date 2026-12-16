@@ -1,9 +1,9 @@
 """Read advisory evidence and persist append-only recruiter review history."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, NotRequired, TypedDict, cast
 
-from sqlalchemy import Connection, Row, and_, insert, or_, select
+from sqlalchemy import Connection, Row, and_, func, insert, or_, select
 
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.screening.tables import approvals, dispositions, evaluations, jobs
@@ -218,7 +218,11 @@ class PostgresScreeningReview:
     tenant, job = scope.tenant.value, job_id.value
     with self._database.transaction(scope) as connection:
       subject = connection.execute(
-        select(jobs, evaluations.c.result)
+        select(
+          jobs,
+          evaluations.c.result,
+          func.app.foreign_lock_taken_at(jobs.c.candidate_id).label("foreign_lock"),
+        )
         .outerjoin(
           evaluations,
           and_(jobs.c.tenant_id == evaluations.c.tenant_id, jobs.c.id == evaluations.c.job_id),
@@ -233,12 +237,21 @@ class PostgresScreeningReview:
       approved = (
         _read_approval(connection, tenant, job, current.revision) if current is not None else None
       )
+      evaluation = _evaluation(subject.result)
+      cv_hidden = subject.foreign_lock is not None
+      if cv_hidden and evaluation is not None:
+        evaluation = replace(
+          evaluation,
+          pages=(),
+          matched=tuple(Evidence(cited.criterion, cited.page, "") for cited in evaluation.matched),
+        )
       return JobReview(
         _job_record(subject),
-        _evaluation(subject.result),
+        evaluation,
         _source_shortlist(job_id),
         _disposition(current) if current is not None else None,
         _approval(subject, approved) if approved is not None else None,
+        cv_hidden,
       )
 
   def save_disposition(

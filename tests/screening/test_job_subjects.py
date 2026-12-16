@@ -135,3 +135,19 @@ def test_pages_name_the_candidate_and_requisition_with_labels_and_ict_times(
 
   denied = demo.browser("SI_RECRUITER_OTHER_POD").get("/screening/").text
   assert "Đắc Vân Lam" not in denied and "Silico case systems specialist" not in denied
+
+  # Another pod's Exclusivity Lock hides the stored CV pages and Evidence quotes, not the Band.
+  assert 'class="cv-page"' in page and '<blockquote class="quote">' in page
+  with postgres.bypassing_rls() as superuser:
+    superuser.execute(
+      text("""
+        INSERT INTO exclusivity_locks (tenant_id, candidate_id, client_pod_id)
+        SELECT tenant_id, candidate_id, :pod FROM intake_cv_uploads WHERE job_id = :job
+      """),
+      {"pod": OTHER_POD.value, "job": job_path.rsplit("/", 1)[-1]},
+    )
+  locked = browser.get(job_path).text
+  assert "Exclusivity Lock" in locked
+  assert 'class="cv-page"' not in locked and "<mark" not in locked
+  assert '<blockquote class="quote">' not in locked
+  assert "Strong" in locked

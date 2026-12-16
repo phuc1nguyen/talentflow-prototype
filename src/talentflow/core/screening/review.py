@@ -112,11 +112,15 @@ class JobSummary:
 
 @dataclass(frozen=True)
 class JobReview:
+  """`cv_hidden` is set while another Client Pod's Exclusivity Lock holds the Candidate: the
+  Evaluation then carries no CV pages and no Evidence quotes, only its Band and criteria."""
+
   record: JobRecord
   evaluation: Evaluation | None
   shortlist: SourceShortlistId
   disposition: Disposition | None
   approval: Approval | None
+  cv_hidden: bool = False
 
 
 @dataclass(frozen=True)

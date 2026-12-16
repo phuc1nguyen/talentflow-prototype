@@ -21,6 +21,9 @@
 <div class="evidence-split">
   <section class="panel cv-pages" aria-labelledby="cv-pages-title">
     <header class="panel-head"><h2 id="cv-pages-title">CV pages</h2><span class="muted">Model-safe text after Redaction, as the model read it</span></header>
+    {% if review.cv_hidden %}
+    <p class="muted">Another Client Pod holds this Candidate's Exclusivity Lock, so the CV text and Evidence quotes are hidden.</p>
+    {% else %}
     {% for page in evidence.pages %}
     <article class="cv-page" id="page-{{ page.number }}">
       <h3 class="page-number">Page {{ page.number }}</h3>
@@ -30,6 +33,7 @@
     {% else %}
     <p class="muted">The CV pages were not stored with this Evaluation.</p>
     {% endfor %}
+    {% endif %}
   </section>
   <div class="evidence-side">
     <section class="ai-card" aria-labelledby="evaluation-title">
@@ -45,7 +49,7 @@
           {% for cited in evidence.cited %}
           <li data-criterion="{{ cited.evidence.criterion }}">
             <span class="criterion">{{ evaluation.label(cited.evidence.criterion) }}</span>
-            <blockquote class="quote">{{ cited.evidence.quote }}</blockquote>
+            {% if not review.cv_hidden %}<blockquote class="quote">{{ cited.evidence.quote }}</blockquote>{% endif %}
             {% if cited.anchor %}<a class="chip page-link" href="#{{ cited.anchor }}">Page {{ cited.evidence.page }}</a>{% else %}<span class="chip page-link">Page {{ cited.evidence.page }}</span>{% endif %}
           </li>
           {% endfor %}
