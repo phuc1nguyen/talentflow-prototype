@@ -1,8 +1,9 @@
-"""Deterministic Evaluation of model-safe pages against versioned literal criteria."""
+"""The Inference port and the rules every adapter's result must pass to become an Evaluation."""
 
 import re
 from dataclasses import dataclass
-from typing import cast
+from enum import StrEnum
+from typing import Protocol, cast
 from unicodedata import normalize
 
 from talentflow.core.screening.model import Band
@@ -11,7 +12,7 @@ _INVALID_TEXT = re.compile(r"[\x00\ud800-\udfff]")
 
 
 class InvalidEvaluationInput(ValueError):
-  """A malformed or empty input cannot produce an Evaluation."""
+  """A malformed policy or page cannot be sent for Evaluation."""
 
 
 def _valid_text(value: object) -> bool:
@@ -60,13 +61,56 @@ class EvaluationPolicy:
       raise InvalidEvaluationInput("Total criterion points must be positive.")
 
 
+def valid_model_input(pages: tuple[str, ...]) -> bool:
+  """Whether the model-safe pages are valid Unicode and at least one has text."""
+  return all(_valid_text(page) for page in pages) and any(page.strip() for page in pages)
+
+
 @dataclass(frozen=True)
-class Citation:
+class Evidence:
+  """A quote the model cites for a criterion, on a one-based page of the model-safe text."""
+
   criterion: str
   page: int
-  start: int
-  end: int
-  excerpt: str
+  quote: str
+
+
+@dataclass(frozen=True)
+class Scored:
+  score: float
+  matched: tuple[Evidence, ...]
+  model: str
+
+
+class UnusableReason(StrEnum):
+  malformed = "malformed"
+  score_out_of_range = "score_out_of_range"
+  evidence_not_on_page = "evidence_not_on_page"
+  unknown_criterion = "unknown_criterion"
+
+
+@dataclass(frozen=True)
+class Unusable:
+  reason: UnusableReason
+
+
+class UnavailableReason(StrEnum):
+  error = "error"
+  timeout = "timeout"
+
+
+@dataclass(frozen=True)
+class Unavailable:
+  reason: UnavailableReason
+
+
+type InferenceResult = Scored | Unusable | Unavailable
+
+
+class Inference(Protocol):
+  def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> InferenceResult:
+    """Evaluate the `Profile.model` pages. A failure is Unusable or Unavailable, never a score."""
+    ...
 
 
 @dataclass(frozen=True)
@@ -74,37 +118,47 @@ class Evaluation:
   policy_version: str
   score: float
   band: Band
-  matched: tuple[Citation, ...]
+  matched: tuple[Evidence, ...]
   missing: tuple[str, ...]
+  model: str
 
 
-def evaluate(pages: tuple[str, ...], policy: EvaluationPolicy) -> Evaluation:
-  """Match each criterion once, in original page order and NFC Unicode coordinates."""
-  if not all(_valid_text(page) for page in _items(pages)):
-    raise InvalidEvaluationInput("Each model-safe page must contain valid Unicode text.")
-  if not any(page.strip() for page in pages):
-    raise InvalidEvaluationInput("At least one model-safe page must contain text.")
+def band(score: float) -> Band:
+  if score >= 0.75:
+    return Band.shortlist
+  if score >= 0.45:
+    return Band.review
+  return Band.triage
 
-  normalized_pages = tuple(normalize("NFC", page) for page in pages)
-  matched: list[Citation] = []
-  missing: list[str] = []
-  matched_points = 0
-  for criterion in policy.criteria:
-    for number, page in enumerate(normalized_pages, 1):
-      start = page.find(criterion.span)
-      if start >= 0:
-        end = start + len(criterion.span)
-        matched.append(Citation(criterion.key, number, start, end, page[start:end]))
-        matched_points += criterion.points
-        break
-    else:
-      missing.append(criterion.key)
 
-  total_points = sum(criterion.points for criterion in policy.criteria)
-  if matched_points * 100 >= 75 * total_points:
-    band = Band.shortlist
-  elif matched_points * 100 >= 45 * total_points:
-    band = Band.review
-  else:
-    band = Band.triage
-  return Evaluation(policy.ref, matched_points / total_points, band, tuple(matched), tuple(missing))
+def _comparable(text: str) -> str:
+  return " ".join(normalize("NFC", text).split())
+
+
+def _on_page(evidence: Evidence, pages: tuple[str, ...]) -> bool:
+  if not 1 <= evidence.page <= len(pages):
+    return False
+  quote = _comparable(evidence.quote)
+  return bool(quote) and quote in _comparable(pages[evidence.page - 1])
+
+
+def verify(
+  scored: Scored, pages: tuple[str, ...], policy: EvaluationPolicy
+) -> Evaluation | Unusable:
+  """Hold any adapter's score to the 0..1 range and its quotes to the pages it was sent."""
+  if not 0.0 <= scored.score <= 1.0:
+    return Unusable(UnusableReason.score_out_of_range)
+  keys = tuple(criterion.key for criterion in policy.criteria)
+  if any(evidence.criterion not in keys for evidence in scored.matched):
+    return Unusable(UnusableReason.unknown_criterion)
+  if not all(_on_page(evidence, pages) for evidence in scored.matched):
+    return Unusable(UnusableReason.evidence_not_on_page)
+  cited = {evidence.criterion for evidence in scored.matched}
+  return Evaluation(
+    policy.ref,
+    scored.score,
+    band(scored.score),
+    tuple(sorted(scored.matched, key=lambda evidence: keys.index(evidence.criterion))),
+    tuple(key for key in keys if key not in cited),
+    scored.model,
+  )

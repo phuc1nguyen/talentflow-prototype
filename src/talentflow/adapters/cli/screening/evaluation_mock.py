@@ -1,16 +1,14 @@
-"""Run the Evaluation mock against a synthetic JSON document on stdin."""
+"""Screen a synthetic JSON document on stdin with the deterministic Inference mock."""
 
 import json
 import sys
 from dataclasses import asdict
 from typing import cast
 
-from talentflow.core.screening.inference import (
-  Criterion,
-  EvaluationPolicy,
-  InvalidEvaluationInput,
-  evaluate,
-)
+from talentflow.adapters.inference.screening.mock import DeterministicInference
+from talentflow.core.screening.inference import Criterion, EvaluationPolicy, InvalidEvaluationInput
+from talentflow.core.screening.queue import TriageReason
+from talentflow.core.screening.worker import screen
 
 
 def _object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -58,7 +56,6 @@ def main() -> int:
       _string(policy_fields["ref"]),
       tuple(_criterion(criterion) for criterion in _array(policy_fields["criteria"])),
     )
-    result = evaluate(pages, policy)
   except ValueError, RecursionError:
     print(
       json.dumps(
@@ -71,7 +68,14 @@ def main() -> int:
     )
     return 2
 
-  print(json.dumps(asdict(result), ensure_ascii=False))
+  outcome = screen(DeterministicInference(), pages, policy)
+  if isinstance(outcome, TriageReason):
+    print(
+      json.dumps({"error": outcome.value, "action": "Route the CV to manual triage."}),
+      file=sys.stderr,
+    )
+    return 2
+  print(json.dumps(asdict(outcome), ensure_ascii=False))
   return 0
 
 

@@ -28,6 +28,7 @@ from support import APP_LOGIN, Postgres
 
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
 from talentflow.adapters.identity.course import DEMO_ACTORS
+from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
@@ -339,7 +340,10 @@ def _start_live_review(client: TestClient, database: Database, filename: str) ->
   queue = PostgresJobQueue(database)
   assert (
     run_worker(
-      queue, IntakeStore(database, queue), worker_options(["--scope", "silico-reference", "--once"])
+      queue,
+      IntakeStore(database, queue),
+      DeterministicInference(),
+      worker_options(["--scope", "silico-reference", "--once"]),
     )
     == 0
   )

@@ -23,6 +23,7 @@ from talentflow.adapters.http.screening import configure_screening
 from talentflow.adapters.http.sharing import configure_sharing
 from talentflow.adapters.identity.course import CourseSessions
 from talentflow.adapters.identity.tokens import JwtTokenVerifier, KeySet, SigningKey
+from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.scorecards import PostgresScorecards
@@ -140,7 +141,7 @@ def _run_screening_worker(settings: Settings, argv: list[str]) -> int:
     raise ValueError("The worker requires the migrated application login") from None
   queue = PostgresJobQueue(database)
   try:
-    return run_worker(queue, IntakeStore(database, queue), options)
+    return run_worker(queue, IntakeStore(database, queue), DeterministicInference(), options)
   finally:
     database.dispose()
 

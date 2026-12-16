@@ -19,11 +19,24 @@ from support import CARBON_BANK, Postgres, recruiter
 
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
 from talentflow.adapters.identity.course import OTHER_POD, REFERENCE_POD
+from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import PostgresJobQueue
 from talentflow.core.intake.model import CandidateName, CvUpload
-from talentflow.core.screening.inference import Citation, Criterion, Evaluation, EvaluationPolicy
+from talentflow.core.screening.inference import (
+  Criterion,
+  Evaluation,
+  EvaluationPolicy,
+  Evidence,
+  Inference,
+  InferenceResult,
+  Scored,
+  Unavailable,
+  UnavailableReason,
+  Unusable,
+  UnusableReason,
+)
 from talentflow.core.screening.model import Band
 from talentflow.core.screening.queue import ClaimedJob, JobOutcome, JobState, TriageReason
 from talentflow.core.screening.worker import ScreeningInput
@@ -112,13 +125,15 @@ class ProbeInputs:
     return self.data
 
 
-def screen_pdf(pdf: bytes, caplog: pytest.LogCaptureFixture) -> JobOutcome:
+def screen_pdf(
+  pdf: bytes, caplog: pytest.LogCaptureFixture, inference: Inference | None = None
+) -> JobOutcome:
   caplog.set_level(logging.WARNING, logger="pypdf")
   queue = ProbeQueue(job=CLAIM)
   inputs = ProbeInputs(ScreeningInput(pdf, NAME.for_redaction(), POLICY))
   options = worker_options(["--scope", "silico-reference", "--once"])
 
-  assert run_worker(queue, inputs, options) == 0
+  assert run_worker(queue, inputs, inference or DeterministicInference(), options) == 0
   (outcome,) = queue.outcomes
   return outcome
 
@@ -132,9 +147,55 @@ def test_worker_processes_a_readable_pdf_after_model_redaction(
     "synthetic-policy-v1",
     1.0,
     Band.shortlist,
-    (Citation("sql", 1, 16, 49, SPAN),),
+    (Evidence("sql", 1, SPAN),),
     (),
+    MODEL,
   )
+
+
+class FakeInference:
+  def __init__(self, result: InferenceResult) -> None:
+    self.result = result
+
+  def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> InferenceResult:
+    assert pages == ("[PII_NAME_01] - " + SPAN,) and policy == POLICY
+    return self.result
+
+
+@pytest.mark.parametrize(
+  ("result", "outcome"),
+  [
+    pytest.param(
+      Scored(0.3, (Evidence("sql", 1, "SQL joins"),), "synthetic-model"),
+      Evaluation(
+        "synthetic-policy-v1",
+        0.3,
+        Band.triage,
+        (Evidence("sql", 1, "SQL joins"),),
+        (),
+        "synthetic-model",
+      ),
+      id="scored",
+    ),
+    pytest.param(
+      Scored(0.9, (Evidence("sql", 1, "Nguyen Van An"),), "synthetic-model"),
+      TriageReason.model_evidence_not_on_page,
+      id="quote-not-in-model-safe-text",
+    ),
+    pytest.param(
+      Unusable(UnusableReason.malformed), TriageReason.model_output_malformed, id="unusable"
+    ),
+    pytest.param(
+      Unavailable(UnavailableReason.timeout), TriageReason.model_unavailable, id="unavailable"
+    ),
+  ],
+)
+def test_worker_finishes_each_inference_outcome(
+  result: InferenceResult, outcome: JobOutcome, caplog: pytest.LogCaptureFixture
+) -> None:
+  pdf = text_layer_pdf(b"Nguyen Van An - " + SPAN.encode("ascii"))
+
+  assert screen_pdf(pdf, caplog, FakeInference(result)) == outcome
 
 
 @pytest.mark.parametrize(
@@ -191,7 +252,7 @@ def test_worker_once_polls_all_scopes_even_if_one_fails(
     ["--scope", "silico-other", "--scope", "carbon-bank", "--scope", "silico-reference", "--once"]
   )
 
-  result = run_worker(queue, ProbeInputs(), options)
+  result = run_worker(queue, ProbeInputs(), DeterministicInference(), options)
   captured = capsys.readouterr()
 
   assert queue.polled == [OTHER_SCOPE, BANK_SCOPE, REFERENCE_SCOPE]
@@ -281,6 +342,7 @@ def test_worker_entrypoint_excludes_wrong_pod_and_finishes_its_job_once(
     "policy_version": "bp02-criteria-v1",
     "score": 0.25,
     "band": "triage",
-    "matched": [{"criterion": "sql", "page": 1, "start": 0, "end": 33, "excerpt": SPAN}],
+    "matched": [{"criterion": "sql", "page": 1, "quote": SPAN}],
     "missing": ["queue", "audit", "continuity"],
+    "model": MODEL,
   }
