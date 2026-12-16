@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from intake.test_stage04_http import FORM_HEADERS, SI_SHARE, Demo, upload_cv, upload_fields
 from intake.test_stage04_http import demo as demo
@@ -30,6 +31,7 @@ from screening.test_worker import (
 from sqlalchemy import text
 from support import ACTORS, Postgres, seed_requisitions
 
+from talentflow.__main__ import build_app
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
 from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.postgres import Database
@@ -232,9 +234,11 @@ def test_the_worker_command_appends_events_to_the_telemetry_path(
   assert event["properties"]["reason"] == "unreadable_pdf"
 
 
-def screened(demo: Demo, database: Database) -> tuple[TestClient, JobId]:
+def screened(
+  demo: Demo, database: Database, app: FastAPI | None = None
+) -> tuple[TestClient, JobId]:
   """A Silico Recruiter's upload of a high-band CV, screened by the worker."""
-  browser = demo.browser("SI_RECRUITER")
+  browser = demo.browser("SI_RECRUITER", app=app)
   accepted = upload_cv(
     browser,
     SI_SHARE,
@@ -298,3 +302,19 @@ def test_a_replayed_approval_reports_nothing(demo: Demo, database: Database) -> 
   assert review(browser, job, "approve", APPROVE) == 303
 
   only(demo.events, "screening.revision_approved")
+
+
+def test_a_failing_sink_never_fails_the_approval_it_reports(
+  demo: Demo, database: Database, caplog: pytest.LogCaptureFixture
+) -> None:
+  class FailingSink:
+    def emit(self, event: TelemetryEvent) -> None:
+      raise RuntimeError("collector down")
+
+  browser, job = screened(demo, database, build_app(demo.settings, FailingSink()))
+
+  assert review(browser, job, "disposition", SHORTLIST) == 303
+  assert review(browser, job, "approve", APPROVE) == 303
+  assert "Approved revision</dt><dd>1" in browser.get(f"/screening/jobs/{job.value}").text
+  dropped = [record for record in caplog.records if record.message == "telemetry event dropped"]
+  assert [type(record.exc_info[1]) for record in dropped if record.exc_info] == [RuntimeError] * 3

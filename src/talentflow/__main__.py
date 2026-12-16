@@ -28,6 +28,7 @@ from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand
 from talentflow.adapters.postgres.sharing import SharingStore
 from talentflow.adapters.postgres.shortlists import PostgresApprovedShortlists
 from talentflow.adapters.postgres.shortlists.approval import PostgresShortlistApprovals
+from talentflow.adapters.telemetry.guarded import GuardedSink
 from talentflow.adapters.telemetry.json_lines import JsonLinesSink
 from talentflow.config import Settings
 from talentflow.core.telemetry import EventSink
@@ -81,6 +82,7 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
     finally:
       database.dispose()
 
+  events = GuardedSink(events)
   tokens = JwtTokenVerifier(recruiter_keys=recruiter_keys, guest_keys=guest_keys)
   app = create_app(tokens=tokens, lifespan=lifespan)
   configure_intake(app, store=IntakeStore(database, hand_off_to_screening(events)))
@@ -124,7 +126,8 @@ def _run_screening_worker(settings: Settings, argv: list[str]) -> int:
   except ValueError, SQLAlchemyError:
     raise ValueError("The worker requires the migrated application login") from None
   try:
-    with _telemetry(settings.telemetry_path) as events:
+    with _telemetry(settings.telemetry_path) as sink:
+      events = GuardedSink(sink)
       inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(events)))
       queue = PostgresJobQueue(database)
       return run_worker(queue, inputs, DeterministicInference(), options, events)
