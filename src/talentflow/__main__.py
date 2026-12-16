@@ -34,16 +34,18 @@ from talentflow.config import Settings
 from talentflow.core.telemetry import EventSink
 
 
-def _load_signing_key(path: Path, key_set: KeySet) -> SigningKey:
+def _load_signing_key(path: Path, key_set: KeySet, kind: str) -> SigningKey:
+  """`kind` is `guest` or `recruiter`, which names the settings in an error."""
+  setting = f"{kind.upper()}_SIGNING_KEY_PATH"
   try:
     private = load_pem_private_key(path.read_bytes(), password=None)
   except (OSError, ValueError, TypeError) as error:
-    raise ValueError("Cannot load the guest signing key at GUEST_SIGNING_KEY_PATH") from error
+    raise ValueError(f"Cannot load the {kind} signing key at {setting}") from error
   if not isinstance(private, Ed25519PrivateKey):
-    raise ValueError("The guest signing key must be Ed25519")
+    raise ValueError(f"The {kind} signing key must be Ed25519")
   key = SigningKey(private)
   if key.kid not in {public.kid for public in key_set.keys}:
-    raise ValueError("The guest signing key must match GUEST_TOKEN_KEYS")
+    raise ValueError(f"The {kind} signing key must match {kind.upper()}_TOKEN_KEYS")
   return key
 
 
@@ -59,17 +61,21 @@ def _telemetry(path: Path) -> Generator[EventSink]:
 
 
 def build_app(settings: Settings, events: EventSink) -> FastAPI:
-  """Every module's pages, backed by Postgres. Sharing signs Guest Review Links, so it needs the
-  guest signing key as well as the public keys every token is verified with."""
+  """Every module's pages, backed by Postgres. Sharing signs Guest Review Links and the sign-in page
+  signs demo accounts' recruiter tokens, so both signing keys are needed as well as the public
+  keys every token is verified with."""
   database_url, guest_path = settings.database_url, settings.guest_signing_key_path
+  recruiter_path = settings.recruiter_signing_key_path
   recruiter_keys, guest_keys = settings.recruiter_token_keys, settings.guest_token_keys
   if database_url is None:
     raise ValueError("Set DATABASE_URL to the migrated application login")
-  if guest_path is None or recruiter_keys is None or guest_keys is None:
+  if guest_path is None or recruiter_path is None or recruiter_keys is None or guest_keys is None:
     raise ValueError(
-      "Set RECRUITER_TOKEN_KEYS, GUEST_TOKEN_KEYS and GUEST_SIGNING_KEY_PATH, which `just dev` sets"
+      "Set RECRUITER_TOKEN_KEYS, GUEST_TOKEN_KEYS, RECRUITER_SIGNING_KEY_PATH and"
+      " GUEST_SIGNING_KEY_PATH, which `just dev` sets"
     )
-  guest_key = _load_signing_key(guest_path, guest_keys)
+  guest_key = _load_signing_key(guest_path, guest_keys, "guest")
+  recruiter_key = _load_signing_key(recruiter_path, recruiter_keys, "recruiter")
   try:
     database = Database(database_url.get_secret_value())
   except ValueError, SQLAlchemyError:
@@ -84,7 +90,7 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
 
   events = GuardedSink(events)
   tokens = JwtTokenVerifier(recruiter_keys=recruiter_keys, guest_keys=guest_keys)
-  app = create_app(tokens=tokens, lifespan=lifespan)
+  app = create_app(tokens=tokens, recruiter_key=recruiter_key, lifespan=lifespan)
   configure_intake(app, store=IntakeStore(database, hand_off_to_screening(events)))
   configure_screening(
     app,

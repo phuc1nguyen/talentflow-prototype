@@ -83,20 +83,20 @@ VALUES ('ten_silico', 'req_2c7hn5q8', 'pod_7p2m', 'Case systems specialist', 'lo
 SQL
 ```
 
-Then mint a recruiter token, serve the app and run the worker, each in its own shell:
+Then serve the app and run the worker, each in its own shell:
 
 ```sh
 export DATABASE_URL=postgresql://talentflow_local:local@127.0.0.1:55432/talentflow
-just token recruiter ten_silico --actor act_2c7hn5q8 --pod pod_7p2m --clearance 2
 just dev                                   # serves http://127.0.0.1:8090 (HOST and PORT override)
 just worker --scope ten_silico:pod_7p2m:2  # TENANT:PODS:CLEARANCE, repeat --scope for more
 ```
 
-Open `/sign-in`, paste the token and open **Intake** to upload a synthetic CV from
-`tests/screening/fixtures/`. The worker screens it, and **Screening** shows the review. The token
-is valid for 8 hours. Its `sub` is the actor id that every audit column records. `just token`
-keeps its signing keys in the ignored `.keys/` folder, and `just dev` exports the matching public
-keys and the guest signing key. See [the identity guide](docs/agents/identity.md).
+Open `/sign-in`, pick a demo account, such as the Silico Recruiter in `pod_7p2m`, and open
+**Intake** to upload a synthetic CV from `tests/screening/fixtures/`. The worker screens it, and
+**Screening** shows the review. Sign out to pick another account. A sign-in lasts 8 hours, and the
+account's actor id is what every audit column records. `just token` keeps the signing keys in the
+ignored `.keys/` folder and still signs tokens for scripts, and `just dev` exports the matching
+public keys and both signing keys. See [the identity guide](docs/agents/identity.md).
 
 ## Who reviews what
 

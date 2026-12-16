@@ -26,7 +26,7 @@
         {% endif %}
         {% if signed_in %}
         <details class="menu">
-          <summary>{% if recruiter %}<code>{{ recruiter.actor.value }}</code>{% else %}Account{% endif %}</summary>
+          <summary>{% if account_name %}{{ account_name }}{% elif recruiter %}<code>{{ recruiter.actor.value }}</code>{% else %}Account{% endif %}</summary>
           <div class="menu-panel">
             <form method="post" action="/sign-out"><button class="secondary" type="submit">Sign out</button></form>
           </div>

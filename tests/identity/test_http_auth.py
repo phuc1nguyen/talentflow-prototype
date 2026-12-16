@@ -1,5 +1,5 @@
 """The page dependencies: a recruiter page needs a bearer token or the sign-in cookie, a guest page
-its path token."""
+its path token. Signing in picks a demo account, whose token the server signs into the cookie."""
 
 import time
 from datetime import timedelta
@@ -179,43 +179,59 @@ def loopback(token_keys: TokenKeys) -> TestClient:
   verifier = JwtTokenVerifier(
     recruiter_keys=token_keys.recruiter.key_set(), guest_keys=token_keys.guest.key_set()
   )
-  return with_probes(create_app(tokens=verifier), ORIGIN)
+  return with_probes(create_app(tokens=verifier, recruiter_key=token_keys.recruiter), ORIGIN)
 
 
-def sign_in(client: TestClient, token: str) -> Response:
-  return client.post("/sign-in", headers=SAME_ORIGIN, data={"token": token}, follow_redirects=False)
+def pick(client: TestClient, actor: str, headers: dict[str, str] = SAME_ORIGIN) -> Response:
+  return client.post("/sign-in", headers=headers, data={"actor": actor}, follow_redirects=False)
 
 
-def test_signing_in_puts_the_token_in_a_strict_http_only_cookie_every_route_accepts(
-  loopback: TestClient, token_keys: TokenKeys
+def test_picking_an_account_puts_its_token_in_a_strict_http_only_cookie_every_route_accepts(
+  loopback: TestClient,
 ) -> None:
   client = loopback
-  token = sign_recruiter(token_keys.recruiter, RECRUITER, lifetime=timedelta(hours=1))
 
-  signed_in = sign_in(client, token)
+  signed_in = pick(client, "act_2c7hn5q8")
 
   assert (signed_in.status_code, signed_in.headers["location"]) == (303, "/")
   cookie = signed_in.headers["set-cookie"].lower()
-  assert cookie.startswith(f"{RECRUITER_COOKIE}={token}".lower())
+  assert cookie.startswith(f"{RECRUITER_COOKIE}=")
   assert "httponly" in cookie and "samesite=strict" in cookie and "secure" not in cookie
   assert client.get("/probe/recruiter").json()["actor"] == "act_2c7hn5q8"
   assert client.post("/probe/recruiter", headers=SAME_ORIGIN).status_code == 200
+
+
+def test_a_signed_in_recruiter_opening_sign_in_goes_to_the_app(loopback: TestClient) -> None:
+  client = loopback
+  assert pick(client, "act_2c7hn5q8").status_code == 303
+
+  picker = client.get("/sign-in", follow_redirects=False)
+
+  assert (picker.status_code, picker.headers["location"]) == (303, "/")
+
+
+def test_signing_out_clears_the_cookie_and_returns_to_the_picker(loopback: TestClient) -> None:
+  client = loopback
+  assert pick(client, "act_2c7hn5q8").status_code == 303
+
   signed_out = client.post("/sign-out", headers=SAME_ORIGIN, follow_redirects=False)
-  assert signed_out.status_code == 303
+
+  assert (signed_out.status_code, signed_out.headers["location"]) == (303, "/sign-in")
   assert client.get("/probe/recruiter").status_code == 401
+  picker = client.get("/sign-in", follow_redirects=False)
+  assert picker.status_code == 200
+  assert 'name="actor" value="act_2c7hn5q8"' in picker.text
 
 
 def test_the_cookie_is_secure_on_any_host_but_loopback(token_keys: TokenKeys) -> None:
-  token = sign_recruiter(token_keys.recruiter, RECRUITER, lifetime=timedelta(hours=1))
   verifier = JwtTokenVerifier(
     recruiter_keys=token_keys.recruiter.key_set(), guest_keys=token_keys.guest.key_set()
   )
-  client = TestClient(create_app(tokens=verifier), base_url="https://talentflow.invalid")
+  app = create_app(tokens=verifier, recruiter_key=token_keys.recruiter)
+  client = TestClient(app, base_url="https://talentflow.invalid")
   headers = {"Origin": "https://talentflow.invalid", "Sec-Fetch-Site": "same-origin"}
 
-  signed_in = client.post(
-    "/sign-in", headers=headers, data={"token": token}, follow_redirects=False
-  )
+  signed_in = pick(client, "act_2c7hn5q8", headers)
 
   assert signed_in.status_code == 303
   assert "; secure" in signed_in.headers["set-cookie"].lower()
@@ -226,7 +242,7 @@ def test_a_cookie_write_from_another_origin_is_refused_but_a_bearer_write_needs_
 ) -> None:
   client = loopback
   token = sign_recruiter(token_keys.recruiter, RECRUITER, lifetime=timedelta(hours=1))
-  assert sign_in(client, token).status_code == 303
+  client.cookies.set(RECRUITER_COOKIE, token)
 
   for headers in (
     {},
@@ -239,33 +255,32 @@ def test_a_cookie_write_from_another_origin_is_refused_but_a_bearer_write_needs_
   assert client.post("/probe/recruiter").status_code == 401
 
 
-def test_sign_in_refuses_a_token_every_route_would_refuse(
+def test_sign_in_refuses_an_admin_an_unknown_actor_a_pasted_token_and_another_origin(
   loopback: TestClient, token_keys: TokenKeys
 ) -> None:
   client = loopback
-  now = int(time.time())
-  without_sub = {
-    "iss": "talentflow",
-    "aud": "talentflow",
-    "iat": now,
-    "exp": now + 3600,
-    "tenant_id": "ten_silico",
-    "pod_ids": ["pod_alpha"],
-    "clearance": 2,
-  }
-
-  for token in (
-    "",
-    "garbage",
-    sign_claims(token_keys.recruiter, without_sub),
-    sign_guest(token_keys.guest, LINK, SHORTLIST),
-  ):
-    refused = sign_in(client, token)
-    assert refused.status_code == 401
-    assert "set-cookie" not in refused.headers
-    assert "This recruiter token is invalid or expired." in refused.text
-  genuine = sign_recruiter(token_keys.recruiter, RECRUITER, lifetime=timedelta(hours=1))
+  token = sign_recruiter(token_keys.recruiter, RECRUITER, lifetime=timedelta(hours=1))
   outside = {"Origin": "http://elsewhere.invalid", "Sec-Fetch-Site": "cross-site"}
-  forged = client.post("/sign-in", headers=outside, data={"token": genuine})
-  assert forged.status_code == 403
-  assert "set-cookie" not in forged.headers
+  picker = client.get("/sign-in").text
+
+  refused = [
+    pick(client, "act_8s3vn6q1"),
+    pick(client, "act_6c4md2k7"),
+    pick(client, ""),
+    client.post("/sign-in", headers=SAME_ORIGIN, data={"token": token}, follow_redirects=False),
+    pick(client, "act_2c7hn5q8", outside),
+  ]
+
+  assert [response.status_code for response in refused] == [400, 400, 400, 400, 403]
+  assert all("set-cookie" not in response.headers for response in refused)
+  assert 'value="act_8s3vn6q1"' not in picker
+  assert 'name="token"' not in picker
+
+
+def test_picking_an_account_without_a_signing_key_is_unavailable(token_keys: TokenKeys) -> None:
+  verifier = JwtTokenVerifier(
+    recruiter_keys=token_keys.recruiter.key_set(), guest_keys=token_keys.guest.key_set()
+  )
+  client = TestClient(create_app(tokens=verifier), base_url=ORIGIN)
+
+  assert pick(client, "act_2c7hn5q8").status_code == 503

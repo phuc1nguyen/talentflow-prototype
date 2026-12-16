@@ -13,6 +13,7 @@ from talentflow import VERSION
 from talentflow.adapters.http import sign_in
 from talentflow.adapters.http.auth import RefuseAllTokens
 from talentflow.adapters.http.pages import STATIC, discover, nav
+from talentflow.adapters.identity.tokens import SigningKey
 from talentflow.core.identity import TokenVerifier
 
 
@@ -24,11 +25,16 @@ class HealthResponse(BaseModel):
 def create_app(
   *,
   tokens: TokenVerifier | None = None,
+  recruiter_key: SigningKey | None = None,
   lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
 ) -> FastAPI:
-  """`tokens` backs `RecruiterAuth` and `ReviewerAuth`; without it every token is refused."""
+  """`tokens` backs `RecruiterAuth` and `ReviewerAuth`; without it every token is refused.
+
+  `recruiter_key` signs the token of the demo account picked at sign-in; without it, picking one
+  answers 503."""
   app = FastAPI(title="TalentFlow", version=VERSION, lifespan=lifespan)
   app.state.tokens = tokens or RefuseAllTokens()
+  app.state.recruiter_key = recruiter_key
 
   @app.get("/health", tags=["health"])
   async def health() -> HealthResponse:

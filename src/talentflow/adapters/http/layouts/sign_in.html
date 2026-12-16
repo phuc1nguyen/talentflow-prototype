@@ -1,11 +1,46 @@
-{% extends "recruiter.html" %}
+{% extends "base.html" %}
 {% block title %}Sign in{% endblock %}
-{% block content %}
-<h1>Sign in</h1>
-{% if refused %}<p role="alert">This recruiter token is invalid or expired.</p>{% endif %}
-<form class="panel narrow" method="post" action="/sign-in">
-  <label for="token">Recruiter token</label>
-  <textarea id="token" name="token" rows="4" cols="60" required autofocus autocomplete="off" spellcheck="false"></textarea>
-  <button type="submit">Sign in</button>
-</form>
+{% block body %}
+<main class="picker">
+  <header class="picker-head">
+    <span class="brand-mark" aria-hidden="true">TF</span>
+    <div>
+      <h1>Choose a demo account</h1>
+      <p class="muted">Each account opens TalentFlow in its own Tenant and Scope. Sign out to come back here.</p>
+    </div>
+  </header>
+  <div class="picker-tenants">
+    {% for look, accounts in tenants %}
+    <section{% if look.theme %} data-tenant="{{ look.theme }}"{% endif %} aria-labelledby="tenant-{{ loop.index }}">
+      <h2 id="tenant-{{ loop.index }}"><span class="swatch" aria-hidden="true"></span>{{ look.name }} Recruiters</h2>
+      <div class="account-grid">
+        {% for account in accounts %}
+        {% set scope = account.recruiter.scope %}
+        <form method="post" action="/sign-in">
+          <button class="account-card" type="submit" name="actor" value="{{ account.recruiter.actor.value }}">
+            <span class="account-name">{{ account.name }}</span>
+            <span class="account-scope">{% for pod in scope.pods | sort(attribute="value") %}Client Pod {{ pod.value }} · {% endfor %}Clearance {{ scope.clearance.value }}</span>
+            <span class="account-demo">{{ account.demonstrates }}</span>
+          </button>
+        </form>
+        {% endfor %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+  <section class="picker-admins" aria-labelledby="admins">
+    <h2 id="admins">Admins</h2>
+    <p class="muted">Admin sign-in comes with the Admin pages (#51).</p>
+    <div class="account-grid">
+      {% for account in admins %}
+      {% set look = looks[account.tenant] %}
+      <div class="account-card" aria-disabled="true"{% if look.theme %} data-tenant="{{ look.theme }}"{% endif %}>
+        <span class="account-name">{{ account.name }}</span>
+        <span class="account-scope">{{ look.name }} Admin</span>
+        <span class="account-demo">{{ account.demonstrates }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+</main>
 {% endblock %}

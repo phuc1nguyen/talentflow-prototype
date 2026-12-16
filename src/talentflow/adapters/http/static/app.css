@@ -533,3 +533,124 @@ body > main {
   margin-block-start: var(--tf-space-2);
   width: 100%;
 }
+
+/* Sign-in: the demo account picker, signed out and in the default theme. Each Tenant's section
+   and Admin card sets data-tenant, so its cards carry that Tenant's brand color. */
+
+body > main.picker {
+  max-width: 70rem;
+  padding: var(--tf-space-8) var(--tf-space-6);
+}
+
+.picker-head {
+  display: flex;
+  gap: var(--tf-space-3);
+  align-items: flex-start;
+  margin-bottom: var(--tf-space-6);
+}
+
+.picker-head p {
+  margin: 0;
+}
+
+.muted {
+  color: var(--tf-text-muted);
+}
+
+.picker-tenants {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: var(--tf-space-6);
+}
+
+.picker-tenants h2, .picker-admins h2 {
+  display: flex;
+  align-items: center;
+  font-size: var(--tf-text-section);
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  margin-right: var(--tf-space-2);
+  border-radius: 2px;
+  background: var(--tf-brand);
+}
+
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: var(--tf-gutter);
+}
+
+.account-grid form {
+  display: grid;
+  margin: 0;
+}
+
+button.account-card, .account-card {
+  display: grid;
+  align-content: start;
+  justify-content: stretch;
+  gap: var(--tf-space-1);
+  min-height: 0;
+  padding: var(--tf-card-padding);
+  border: 1px solid var(--tf-border);
+  border-top: 3px solid var(--tf-brand);
+  border-radius: var(--tf-radius-md);
+  background: var(--tf-surface);
+  box-shadow: var(--tf-shadow-card);
+  color: var(--tf-text);
+  font: var(--tf-text-body) / var(--tf-lh-body) var(--tf-font-sans);
+  text-align: left;
+  white-space: normal;
+}
+
+button.account-card:hover {
+  border-color: var(--tf-border-hover);
+  border-top-color: var(--tf-brand-hover);
+  background: var(--tf-surface);
+  color: var(--tf-text);
+}
+
+button.account-card:active {
+  background: var(--tf-brand-subtle);
+}
+
+.account-card[aria-disabled="true"] {
+  border-top-color: var(--tf-border-strong);
+  color: var(--tf-text-disabled);
+}
+
+.account-name {
+  font-size: var(--tf-text-section);
+  font-weight: 600;
+}
+
+.account-scope {
+  color: var(--tf-brand);
+  font-size: var(--tf-text-label);
+  font-weight: 600;
+}
+
+.account-card[aria-disabled="true"] .account-scope {
+  color: var(--tf-text-disabled);
+}
+
+.account-demo {
+  color: var(--tf-text-secondary);
+}
+
+.account-card[aria-disabled="true"] .account-demo {
+  color: var(--tf-text-disabled);
+}
+
+.picker-admins {
+  margin-top: var(--tf-space-8);
+  padding-top: var(--tf-space-6);
+  border-top: 1px solid var(--tf-border);
+}
+
+.picker-admins > p {
+  margin: 0 0 var(--tf-space-3);
+}

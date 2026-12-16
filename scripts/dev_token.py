@@ -25,7 +25,12 @@ from cryptography.hazmat.primitives.serialization import (
   load_pem_private_key,
 )
 
-from talentflow.adapters.identity.tokens import SigningKey, sign_guest, sign_recruiter
+from talentflow.adapters.identity.tokens import (
+  RECRUITER_LIFETIME,
+  SigningKey,
+  sign_guest,
+  sign_recruiter,
+)
 from talentflow.core.identity import GUEST_REVIEW_LINK_LIFETIME_MAX, GuestReviewLinkId, Recruiter
 from talentflow.core.tenancy import (
   ActorId,
@@ -39,7 +44,6 @@ from talentflow.core.tenancy import (
 
 KEYS = Path(__file__).parents[1] / ".keys"
 KINDS = ("recruiter", "guest")
-RECRUITER_LIFETIME = timedelta(hours=8)
 
 
 def signing_key(keys: Path, kind: str) -> SigningKey:

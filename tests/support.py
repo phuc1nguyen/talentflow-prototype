@@ -21,6 +21,7 @@ from pydantic import SecretStr
 from sqlalchemy import Connection
 from sqlalchemy.pool import NullPool
 
+from talentflow.adapters.http.auth import RECRUITER_COOKIE
 from talentflow.adapters.identity.tokens import SigningKey, sign_recruiter
 from talentflow.adapters.postgres import sqlalchemy_url
 from talentflow.config import Settings
@@ -276,16 +277,19 @@ class TokenKeys:
 
 
 def app_settings(postgres: Postgres, keys: TokenKeys, key_dir: Path) -> Settings:
-  """What `build_app` needs: the app login, both public key sets and the guest signing key."""
-  guest_pem = key_dir / "guest.pem"
-  guest_pem.write_bytes(
-    keys.guest.private.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
-  )
-  guest_pem.chmod(0o600)
+  """What `build_app` needs: the app login, both public key sets and both signing keys."""
+  pems: dict[str, Path] = {}
+  for kind, key in (("guest", keys.guest), ("recruiter", keys.recruiter)):
+    pems[kind] = key_dir / f"{kind}.pem"
+    pems[kind].write_bytes(
+      key.private.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
+    )
+    pems[kind].chmod(0o600)
   return Settings(
     recruiter_token_keys=keys.recruiter.key_set(),
     guest_token_keys=keys.guest.key_set(),
-    guest_signing_key_path=guest_pem,
+    guest_signing_key_path=pems["guest"],
+    recruiter_signing_key_path=pems["recruiter"],
     database_url=SecretStr(postgres.app_url),
   )
 
@@ -301,12 +305,6 @@ def recruiter_token(
 
 
 def sign_in(browser: TestClient, token: str) -> None:
-  """Sign in through the page, as a browser does, so the client holds the recruiter cookie."""
-  origin = str(browser.base_url).rstrip("/")
-  response = browser.post(
-    "/sign-in",
-    headers={"Origin": origin, "Sec-Fetch-Site": "same-origin"},
-    data={"token": token},
-    follow_redirects=False,
-  )
-  assert response.status_code == 303, response.text
+  """Hold `token` in the recruiter cookie, as a browser does after signing in. Many `ACTORS` are
+  not demo accounts, so this sets the cookie rather than picking one on `/sign-in`."""
+  browser.cookies.set(RECRUITER_COOKIE, token)

@@ -64,12 +64,26 @@ does not check revocation: sharing checks `reviewer.link` before it reads the Sh
 
 ## Signing in from a browser
 
-`GET /sign-in` shows a form that takes a recruiter token. `POST /sign-in` verifies the token with
-the same `TokenVerifier` as `RecruiterAuth`, so the form accepts exactly the tokens every recruiter
-route accepts. A refused token gets 401 and the form again. An accepted token goes into the
-`talentflow_recruiter` cookie, which is HttpOnly, SameSite=Strict, and Secure on every host but
-`localhost`, `127.0.0.1` and `::1`. `POST /sign-out` clears it. The cookie holds the token itself,
-so it stops working when the token expires, and nothing is stored on the server.
+`GET /sign-in` shows the demo accounts as cards: Recruiters grouped by Tenant, and the two Admins
+in a separate section below, shown disabled until the Admin pages (#51) exist. The catalog is code,
+not a table: frozen dataclasses in
+[`adapters/identity/demo_accounts.py`](../../src/talentflow/adapters/identity/demo_accounts.py),
+each with an actor id, a synthetic name and one line on what switching to it demonstrates. The four
+Recruiters reuse the actor ids and scopes of `tests/support.py`.
+
+Picking a Recruiter card posts its actor id to `POST /sign-in`. The server signs the recruiter token
+`just token` would sign for that actor and scope, with the key from `RECRUITER_SIGNING_KEY_PATH`,
+and puts it in the `talentflow_recruiter` cookie, which is HttpOnly, SameSite=Strict, and Secure on
+every host but `localhost`, `127.0.0.1` and `::1`. An Admin or unknown actor id gets 400. Every
+route then verifies the cookie with the same `TokenVerifier` as a bearer token, so row-level
+security sees exactly that scope. The cookie holds the token itself, so it stops working when the
+token expires after 8 hours, and nothing is stored on the server.
+
+There is no demo-mode switch: anyone who can open the page can sign in as any demo account, a
+trade-off the prototype accepts (#53). A signed-in Recruiter who opens `/sign-in` is sent to the
+app. `POST /sign-out` clears the cookie and returns to `/sign-in`. The frame's account menu shows
+the demo account's name, or the actor id for a token outside the catalog, such as one from
+`just token`.
 
 A state-changing request that authenticates with the cookie must come from the app's own origin:
 `Origin` must equal the request's scheme and host, and `Sec-Fetch-Site`, when present, must be
@@ -84,8 +98,10 @@ header. Sign-in and sign-out check the origin the same way. See
 `RECRUITER_TOKEN_KEYS` and `GUEST_TOKEN_KEYS` hold each family's public keys as JWKS JSON, one key or
 two during a rotation, each `kid` its RFC 7638 thumbprint. Set both or neither: one alone stops
 startup. Serving the app needs both, plus `GUEST_SIGNING_KEY_PATH`, the PEM that sharing signs Guest
-Review Links with, which must match `GUEST_TOKEN_KEYS`. `create_app()` without a verifier uses
-`RefuseAllTokens`, so page tests run with no keys and every token is refused.
+Review Links with, which must match `GUEST_TOKEN_KEYS`, and `RECRUITER_SIGNING_KEY_PATH`, the PEM
+the sign-in page signs demo accounts' tokens with, which must match `RECRUITER_TOKEN_KEYS`.
+`create_app()` without a verifier uses `RefuseAllTokens`, so page tests run with no keys and every
+token is refused; without a `recruiter_key`, picking an account answers 503.
 
 ## Tokens for local use
 
@@ -93,15 +109,17 @@ Review Links with, which must match `GUEST_TOKEN_KEYS`. `create_app()` without a
 `just token guest ten_silico shl_demo --hours 24` print one synthetic token each. `--actor` is
 required and becomes `sub`. `just token keys recruiter` prints the JWKS for a kind. Keys live in
 `.keys/`, which is gitignored, and are made on first use. `just dev` serves the app verifying
-against them.
+against them and signing demo accounts' tokens with `.keys/recruiter.pem`.
 
 ## Tests
 
 The `token_keys` fixture makes fresh Ed25519 keys per run, one per family. The token tests check
 signing, audience separation, claim validation (`sub` included) and expiry with synthetic
 credentials. `tests/identity/test_http_auth.py` checks the sign-in cookie, its flags and the origin
-check. `tests/support.py` mints a token for each synthetic actor in `ACTORS`, and the module HTTP
-tests sign in through `/sign-in` with it.
+check, and picking, refusing and signing out on `/sign-in`. `tests/identity/test_demo_accounts.py`
+picks each Recruiter account on the app `build_app` serves against Postgres and checks the cookie's
+verified scope. `tests/support.py` mints a token for each synthetic actor in `ACTORS`, most of which
+are not demo accounts, and its `sign_in` puts the token in the client's cookie.
 
 ## Panel Reviewers
 
