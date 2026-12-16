@@ -37,6 +37,7 @@ _Avoid_: JD, job, opening, req
 **Screening Job**:
 A scoped, durable request to evaluate one consented CV under a fixed Requisition policy.
 Its states are queued, running, completed, and manual triage.
+_Avoid_: Screening Run, run, batch
 
 **Candidate**:
 A person who may be matched to requisitions, held once per tenant.
@@ -52,12 +53,8 @@ _Avoid_: Fixture (in the app), demo upload
 
 ## Screening
 
-**Screening Run**:
-One batch of up to 150 CVs evaluated against a requisition.
-_Avoid_: Workflow run, job, batch
-
 **Evaluation**:
-One candidate's result within a screening run: a score, a band and evidence cited from the CV's pages.
+One candidate's result for a Screening Job: a score, a band and evidence cited from the CV's pages.
 _Avoid_: Score, match, rating
 
 **Evidence**:
