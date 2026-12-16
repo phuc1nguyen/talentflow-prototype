@@ -10,7 +10,6 @@ import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
 from io import BytesIO
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -28,7 +27,15 @@ from intake.test_stage04_http import (
 )
 from playwright.sync_api import Browser, sync_playwright
 from pypdf import PdfWriter
-from support import Cluster, TokenKeys, app_settings, recruiter_token, seed_requisitions, sign_in
+from support import (
+  SAMPLE_CVS,
+  Cluster,
+  TokenKeys,
+  app_settings,
+  recruiter_token,
+  seed_requisitions,
+  sign_in,
+)
 
 from talentflow.__main__ import build_app
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
@@ -47,9 +54,8 @@ from talentflow.core.screening.inference import (
   Scored,
 )
 
-FIXTURES = Path(__file__).parent / "screening" / "fixtures"
-SCREENED_CV = FIXTURES / "fixture-s04-si-high-cv.pdf"
-LONG_QUOTE_CV = FIXTURES / "fixture-s04-si-low-cv.pdf"
+SCREENED_CV = SAMPLE_CVS / "fixture-s04-si-high-cv.pdf"
+LONG_QUOTE_CV = SAMPLE_CVS / "fixture-s04-si-low-cv.pdf"
 QUEUED_JOBS = 40
 VIEWPORTS = [(1366, 768), (1920, 1080)]
 FAMILY_NAMES = ["Nguyễn", "Trần", "Lê", "Phạm", "Hoàng", "Huỳnh", "Phan", "Vũ"]

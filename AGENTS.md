@@ -24,7 +24,8 @@ just ci     # the gate CI runs; run it before every push
 `just ci` runs `fmt-check` (ruff format), `lint` (ruff, `lint-imports` for the import contracts,
 codespell for American spelling), `check` (strict pyright) and `test` (pytest). `just fmt` fixes
 formatting, `just` lists every recipe, and `just dev` serves the app on port 8090 against the
-local database [the README](README.md#run-the-app-against-a-local-database) sets up.
+local database `just db`, `just migrate` and `just seed-demo` set up
+([the README](README.md#run-the-app-against-a-local-database)).
 
 ## Layout
 

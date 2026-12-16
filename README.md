@@ -55,48 +55,36 @@ installs them with sudo.
 ### Run the app against a local database
 
 The app needs Postgres 16, a schema owner that runs the migrations, and a login in the
-`talentflow_app` role that the app connects as. The commands below use Docker, the repository's
-`uv` and `just`, and synthetic data only.
+`talentflow_app` role that the app connects as. These recipes need Docker, and use synthetic data
+only:
 
 ```sh
-docker run -d --name talentflow-db -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:16
-docker exec -i talentflow-db psql -U postgres <<'SQL'
-CREATE ROLE talentflow_owner LOGIN CREATEROLE PASSWORD 'owner';
-CREATE DATABASE talentflow OWNER talentflow_owner;
-SQL
-MIGRATION_DATABASE_URL=postgresql://talentflow_owner:owner@127.0.0.1:55432/talentflow just migrate
-docker exec -i talentflow-db psql -U talentflow_owner -d talentflow \
-  -c "CREATE ROLE talentflow_local LOGIN PASSWORD 'local' IN ROLE talentflow_app"
+just db         # start or reuse the talentflow-db container on 127.0.0.1:55432, with its logins
+just migrate    # migrate it to the latest revision as the schema owner
+just seed-demo  # the demo Client Pods and a Requisition for each demo account
 ```
 
-Intake needs a Client Pod and a Requisition. Insert a synthetic one as the superuser:
+Each one is safe to run again. `TALENTFLOW_DB_CONTAINER` and `TALENTFLOW_DB_PORT` run a second
+container beside the first. Then serve the app and run the worker, each in its own shell:
 
 ```sh
-docker exec -i talentflow-db psql -U postgres -d talentflow <<'SQL'
-INSERT INTO client_pods (id, tenant_id, name) VALUES ('pod_7p2m', 'ten_silico', 'Reference Pod');
-INSERT INTO intake_requisitions (tenant_id, id, pod_id, title, policy_version, criteria)
-VALUES ('ten_silico', 'req_2c7hn5q8', 'pod_7p2m', 'Case systems specialist', 'local-v1',
-  '[{"key": "sql", "points": 25, "span": "SQL joins for case reconciliation"},
-    {"key": "queue", "points": 35, "span": "async job queue"},
-    {"key": "audit", "points": 25, "span": "audit trail reconciliation"},
-    {"key": "continuity", "points": 15, "span": "Disaster-recovery rehearsal"}]');
-SQL
-```
-
-Then serve the app and run the worker, each in its own shell:
-
-```sh
-export DATABASE_URL=postgresql://talentflow_local:local@127.0.0.1:55432/talentflow
 just dev                                   # serves http://127.0.0.1:8090 (HOST and PORT override)
-just worker --scope ten_silico:pod_7p2m:2  # TENANT:PODS:CLEARANCE, repeat --scope for more
+just worker --scope ten_silico:pod_7p2m:2 --scope ten_silico:pod_8v6n:2 \
+  --scope ten_carbon_bank::3 --scope ten_carbon_bank::2
 ```
+
+Both connect to `just db`'s database unless `DATABASE_URL` is set. Each `--scope` is
+`TENANT:PODS:CLEARANCE`. A job is claimed only by a worker polling its uploader's exact scope, so
+the command names one scope per demo Recruiter.
 
 Open `/sign-in`, pick a demo account, such as the Silico Recruiter in `pod_7p2m`, and open
-**Intake** to upload a synthetic CV from `tests/screening/fixtures/`. The worker screens it, and
-**Screening** shows the review. Sign out to pick another account. A sign-in lasts 8 hours, and the
+**Intake**. It lists Sample CVs, each with what it demonstrates and the Band it is expected to
+get. Tick consent and press **Screen this CV** on one. The worker screens it, and **Screening**
+shows the review. Sign out to pick another account. A sign-in lasts 8 hours, and the
 account's actor id is what every audit column records. `just token` keeps the signing keys in the
 ignored `.keys/` folder and still signs tokens for scripts, and `just dev` exports the matching
-public keys and both signing keys. See [the identity guide](docs/agents/identity.md).
+public keys and both signing keys. See [the identity guide](docs/agents/identity.md) and
+[the intake guide](docs/agents/intake.md#sample-cvs).
 
 ## Who reviews what
 

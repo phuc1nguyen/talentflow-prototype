@@ -29,7 +29,7 @@ from screening.test_worker import (
   worker_command,
 )
 from sqlalchemy import text
-from support import ACTORS, Postgres, seed_requisitions
+from support import ACTORS, SAMPLE_CVS, Postgres, seed_requisitions
 
 from talentflow.__main__ import build_app
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
@@ -59,7 +59,7 @@ from talentflow.lib.redaction import CandidateName
 
 REDACTION_NAME = NAME.for_redaction()
 SILICO_POD = TenantContext(Ref("ten_silico"), Ref("pod_7p2m"))
-HIGH_CV = Path(__file__).with_name("fixtures") / "fixture-s04-si-high-cv.pdf"
+HIGH_CV = SAMPLE_CVS / "fixture-s04-si-high-cv.pdf"
 READABLE = text_layer_pdf(b"Nguyen Van An - " + SPAN.encode("ascii"))
 CLAIM_REFS = {"job": CLAIM.id.ref, "candidate": CLAIM.candidate.ref, "requisition": REQUISITION.ref}
 

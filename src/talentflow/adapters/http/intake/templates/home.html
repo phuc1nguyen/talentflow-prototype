@@ -5,29 +5,44 @@
 {% if requisitions is none %}
 <p>Requisitions and Candidates will appear here.</p>
 {% elif not requisitions %}
-<p>There are no Requisitions in your scope.</p>
+<p>There are no Requisitions in your scope. Run <code>just seed-demo</code> to add the demo Requisitions.</p>
 {% else %}
-<p>Upload a synthetic PDF and enter the recorded consent time with its time zone.</p>
-{% for requisition in requisitions %}
-<form method="post" action="/intake/requisitions/{{ requisition.id.value }}/uploads" enctype="multipart/form-data">
+<p class="muted">Screen a synthetic sample CV. Each one goes through the same intake as an uploaded CV, and the worker screens it.</p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/intake/samples" class="sample-form">
+  <input type="hidden" name="operation_key" value="{{ operation_key }}">
   <fieldset>
-    <legend>{{ requisition.title }}</legend>
-    <input type="hidden" name="operation_key" value="{{ new_operation_key() }}">
-    <label>Family name <input type="text" name="family_name" required></label>
-    <label>Middle name <input type="text" name="middle_name"></label>
-    <label>Given name <input type="text" name="given_name" required></label>
+    <legend>Screen against</legend>
+    <label>Requisition
+      <select name="requisition" required>
+        {% for requisition in requisitions %}<option value="{{ requisition.id.value }}">{{ requisition.title }}</option>{% endfor %}
+      </select>
+    </label>
     <label>Confidentiality Tier
       <select name="confidentiality_tier" required>
         {% for tier in tiers %}<option>{{ tier }}</option>{% endfor %}
       </select>
     </label>
-    <label>Recorded consent time
-      <input type="text" name="pdpa_consent_ts" placeholder="2026-12-01T09:00:00Z" required>
-    </label>
-    <label>CV <input type="file" name="cv" accept="application/pdf,.pdf" required></label>
-    <button type="submit">Upload CV</button>
+    <label class="check"><input type="checkbox" name="pdpa_consent" value="recorded" required> The Candidate consented to screening. Consent is recorded when you press Screen.</label>
   </fieldset>
+  <table class="sample-list">
+    <thead><tr><th scope="col">Sample</th><th scope="col">Demonstrates</th><th scope="col">Pages</th><th scope="col">Fits</th><th scope="col">Expected</th><th scope="col">Actions</th></tr></thead>
+    <tbody>
+      {% for sample in samples %}
+      <tr>
+        <th scope="row">{{ sample.label }}</th>
+        <td>{{ sample.demonstrates }}</td>
+        <td class="num">{{ sample.pages }}</td>
+        <td>{{ sample.fits }}</td>
+        <td>{{ "Manual triage" if sample.outcome == "triage" else sample.outcome | capitalize }}</td>
+        <td class="sample-actions">
+          <a href="/intake/samples/{{ sample.filename }}" download>PDF</a>
+          <button type="submit" name="sample" value="{{ sample.filename }}">Screen this CV</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </form>
-{% endfor %}
 {% endif %}
 {% endblock %}

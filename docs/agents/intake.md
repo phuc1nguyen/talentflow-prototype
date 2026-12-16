@@ -1,15 +1,16 @@
 ---
 title: Intake
-date: 2026-12-06
+date: 2026-12-16
 tags: [agents, intake, postgres]
 status: active
 ---
 
 # Intake
 
-Intake owns the Requisition, the CV bytes and filename, and the consented upload. The app
-accepts one PDF in a multipart request from a signed-in Recruiter, whose token's `sub` becomes
-the uploading actor. A cookie-authenticated upload must come from the app's own origin. Consent is an explicit timestamp with an offset.
+Intake owns the Requisition, the CV bytes and filename, and the consented upload. A signed-in
+Recruiter, whose token's `sub` becomes the uploading actor, sends a CV one of two ways. The
+Intake page lists the Sample CVs and posts one to `/intake/samples`. Scripts and tests post one
+PDF in a multipart request to `/intake/requisitions/{id}/uploads`, which the page no longer shows. A cookie-authenticated upload must come from the app's own origin. Consent is an explicit timestamp with an offset.
 Structured names are normalized and have accent-free variants for redaction. Intake keeps
 the original file bytes upstream and only queues after validating the request.
 
@@ -38,3 +39,24 @@ Intake imports nothing from Screening; an import contract fails `just lint` othe
 answers Screening's input port from Intake's `Candidates` port, which reads the consented CV and
 frozen policy for a job under the requester's scope. The filename and the optional tier-3
 fixture clearance marker stay in Intake. See [the screening guide](screening.md).
+
+## Sample CVs
+
+`adapters/http/intake/samples.py` is the catalog of Sample CVs: for each PDF in
+`adapters/http/intake/sample_cvs/`, a neutral label, what it demonstrates, its page count, the
+Requisition it fits, the outcome the deterministic mock gives (a Band, or manual triage) and the
+name parts the PDF prints. The catalog is the allowlist: `/intake/samples/{filename}` serves only
+a listed file name, and `/intake/samples` screens only a listed one. No path from the request
+reaches the file system.
+
+Screening a sample builds the same `CvUpload` an upload does and calls the same
+`IntakeStore.submit`, so the Candidate by CV hash, the operation receipt and the hand-off to
+Screening do not change. Only the bytes come from the catalog. The form posts the Requisition,
+the Confidentiality Tier, the consent checkbox and the operation key rendered with the page;
+consent is recorded as the server time when Screen is pressed. The catalog's name parts are what
+Redaction removes, so they must match the name the PDF prints. Screening the same sample again
+with another Confidentiality Tier is a conflict, as for an upload, and the page says so.
+
+Every sample fits the `bp02-criteria-v1` Requisitions `just seed-demo` inserts for both Tenants
+(`scripts/seed_demo.sql`); `tests/test_sample_cvs.py` screens each one with the installed worker
+in both Tenants and checks the outcome its row promises. Per-Tenant sample sets wait for #9.

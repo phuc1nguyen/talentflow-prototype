@@ -36,6 +36,7 @@ from talentflow.core.tenancy import (
 )
 
 ROOT = Path(__file__).parents[1]
+SAMPLE_CVS = ROOT / "src" / "talentflow" / "adapters" / "http" / "intake" / "sample_cvs"
 TEMPLATE = "talentflow_template"
 OWNER = "talentflow_owner"
 APP_LOGIN = "talentflow_tester"

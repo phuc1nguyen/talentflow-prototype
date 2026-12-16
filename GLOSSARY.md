@@ -46,6 +46,10 @@ _Avoid_: Applicant, profile, resume
 The document a candidate supplies, read in full on every page.
 _Avoid_: Resume, profile
 
+**Sample CV**:
+A synthetic CV the Intake page lists for a demo, with the Band the deterministic mock is expected to give it; screening one goes through the same intake as an upload.
+_Avoid_: Fixture (in the app), demo upload
+
 ## Screening
 
 **Screening Run**:
