@@ -115,7 +115,7 @@ reader, directory reader and scorecard reveal roles without INHERIT, so the owne
 their policies.
 
 Locally, the schema owner creates one login in `talentflow_app` after migration, and the app
-connects as it. See [the README](../../README.md#run-the-app-against-a-local-database).
+connects as it. See [the README](../../README.md#run-it-locally).
 
 ## Tests
 
