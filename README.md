@@ -44,11 +44,13 @@ In the original plan ([map #1](https://github.com/phuc1nguyen/talentflow-prototy
 ## Run it locally
 
 ```sh
-just sync   # install the locked dependencies
+just sync   # install the locked dependencies and Playwright's Chromium
 just ci     # format check, lint and import contracts, strict type-check, tests
 ```
 
-`just` with no arguments lists every recipe.
+`just` with no arguments lists every recipe. The tests drive the pages in headless Chromium to check
+the layout. On Linux, Chromium needs system libraries: `uv run playwright install-deps chromium`
+installs them with sudo.
 
 ### Run the app against a local database
 
