@@ -235,16 +235,8 @@ def test_only_the_database_seam_opens_a_connection_or_sets_context() -> None:
 
 SCRIPTS = frozenset(path.stem for path in (ROOT / "scripts").glob("*.py"))
 COURSE_IDENTITY = "talentflow.adapters.identity.course"
-COURSE_IDENTITY_TESTS = frozenset(
-  {
-    "tests/identity/test_course_http.py",
-    "tests/identity/test_course_startup.py",
-    "tests/sharing/test_course_picker.py",
-  }
-)
 SCRIPT_SUBJECTS = {
   "tests/identity/test_dev_token.py": {"dev_token"},
-  "tests/scorecards/test_seed_stage07.py": {"seed_stage07"},
   "tests/test_bp09_bench_erp.py": {"bp09_bench_erp"},
   "tests/test_bp09_vn_paysync.py": {"bp09_vn_paysync"},
   "tests/test_check_owner_review.py": {"check_owner_review", "codeowners"},
@@ -254,15 +246,13 @@ SCRIPT_SUBJECTS = {
 
 
 def test_the_walk_finds_the_scripts() -> None:
-  assert {"local_demo_db", "seed_stage07"} <= SCRIPTS
+  assert {"dev_token", "check_pr"} <= SCRIPTS
 
 
 def test_tests_take_synthetic_fixtures_from_support_not_scripts_or_the_course_identity() -> None:
   offending: set[str] = set()
   for file in (ROOT / "tests").rglob("*.py"):
     path = file.relative_to(ROOT).as_posix()
-    if path in COURSE_IDENTITY_TESTS:
-      continue
     for name in imported_names(file):
       script = name.split(".")[0]
       if script in SCRIPTS and script not in SCRIPT_SUBJECTS.get(path, set()):
@@ -273,4 +263,14 @@ def test_tests_take_synthetic_fixtures_from_support_not_scripts_or_the_course_id
   assert sorted(offending) == [], (
     "Take synthetic Tenants, Client Pods, actors and seeded rows from tests/support.py. A test"
     " imports a script only when that script is its subject, listed in SCRIPT_SUBJECTS"
+  )
+
+
+def test_the_local_course_identity_stays_deleted() -> None:
+  leftovers = sorted(
+    path.relative_to(ROOT).as_posix() for path in (ROOT / "src" / "talentflow").rglob("*course*")
+  )
+
+  assert leftovers == [], (
+    "Recruiters sign in with a recruiter token in a cookie (#7); there are no local course actors"
   )

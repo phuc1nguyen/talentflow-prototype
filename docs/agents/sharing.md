@@ -30,7 +30,7 @@ guest pages. The app login can insert only the packet matching the current proje
 row holds the exact opaque link ID and timestamps. The URL credential never enters storage.
 See [the Sharing migration](../../migrations/versions/0004_sharing.py).
 
-The course recruiter opens `/sharing/` to preview approved revisions and manage saved
+A signed-in Recruiter opens `/sharing/` to preview approved revisions and manage saved
 publications. Publish returns a copyable link once. Retrying the same action with its original
 operation key returns the saved result. A reused key with changed inputs returns 409. Reissue
 creates a fresh grant for the same packet. Replacement publishes a newer approved revision
@@ -45,7 +45,7 @@ clock in the same scoped query that reads the immutable packet.
 An invitation with less than one second left stays unspent so the exchange cannot set
 a continuation cookie that expires immediately.
 
-The course issuer sets invitation expiry 24 hours after the scoped transaction's Postgres
+The sharing issuer sets invitation expiry 24 hours after the scoped transaction's Postgres
 `CURRENT_TIMESTAMP`. Signing uses those database timestamps. The general invitation maximum
 is 72 hours. A guest session expires at the earlier of 15 minutes after the redemption
 transaction's clock or the grant's expiry. Revocation uses the transaction clock with a floor
@@ -53,22 +53,8 @@ at the grant's existing issuance or redemption time when requests overlap.
 
 ## Replay locally
 
-Use the synthetic demo setup in the checkout. Give each rehearsal its own database profile.
-
-```sh
-just db-up stage05-demo
-source .keys/demo-stage05-demo.env
-just migrate
-just seed-stage05
-just demo
-```
-
-Sign in with the synthetic recruiter code from the local credentials file. Publish the approved
-revision and open its copied link in a separate browser profile. Confirm the exchange and refresh
-the resulting clean view. Restart the listener with the same profile and signing keys to check
-persistence. To exercise replacement, run `just seed-stage05-replacement` with the same profile
-environment, then publish the newer approved revision using the replacement action.
-
-For a separate Carbon Bank Stage 05 control, use a fresh profile and
-`just seed-stage05-carbon` instead of `just seed-stage05`. Publish using the Carbon Bank
-tier-2 recruiter and redeem in a separate no-seat guest profile.
+Run the app against a local database as [the README](../../README.md#run-the-app-against-a-local-database)
+describes. Sign in with a recruiter token, approve a Shortlist in **Screening**, then publish it in
+**Sharing** and open the copied link in a separate browser profile. Confirm the exchange and refresh
+the resulting clean view. Restart the app with the same database and signing keys to check
+persistence.
