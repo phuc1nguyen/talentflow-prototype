@@ -1,0 +1,11 @@
+{% macro band_badge(band, score) %}<span class="badge band-{{ band.value }}"><span class="dot" aria-hidden="true"></span><span class="num">{{ "%.2f" | format(score) }}</span> {{ band.value | capitalize }}</span>{% endmacro %}
+
+{% macro state_badge(job) %}
+{% if job.status.value == "triage" %}<span class="badge status-alert"><span class="dot" aria-hidden="true"></span>Manual triage</span>
+{% elif job.status.value == "running" %}<span class="badge status-info"><span class="dot" aria-hidden="true"></span>Running, attempt {{ job.attempt }}</span>
+{% elif job.status.value == "queued" %}<span class="badge status-info"><span class="dot" aria-hidden="true"></span>Queued</span>
+{% else %}<span class="badge">{{ job.status.value | capitalize }}</span>
+{% endif %}
+{% endmacro %}
+
+{% macro when(moment) %}<time datetime="{{ moment.isoformat() }}">{{ moment.strftime("%Y-%m-%d %H:%M UTC") }}</time>{% endmacro %}

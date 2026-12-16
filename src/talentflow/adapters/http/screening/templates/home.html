@@ -1,16 +1,32 @@
 {% extends "recruiter.html" %}
+{% from "_badges.html" import band_badge, state_badge, when %}
 {% block title %}Screening{% endblock %}
 {% block content %}
 <h1>Screening</h1>
 {% if jobs %}
-<table>
-  <thead><tr><th scope="col">CV job</th><th scope="col">Status</th></tr></thead>
+<p class="muted">{{ shown | length }} of {{ jobs | length }} Screening Jobs in your scope</p>
+<nav class="filter-chips" aria-label="Filter by Band or job state">
+  <a class="filter-chip" href="/screening/"{% if not band_filter and not state_filter %} aria-current="true"{% endif %}>All <span class="num">{{ jobs | length }}</span></a>
+  {% for band in bands %}
+  <a class="filter-chip" href="?band={{ band.value }}"{% if band_filter == band %} aria-current="true"{% endif %}><span class="dot band-dot band-{{ band.value }}" aria-hidden="true"></span>{{ band.value | capitalize }} <span class="num">{{ jobs | selectattr("band", "equalto", band) | list | length }}</span></a>
+  {% endfor %}
+  {% for state in states %}
+  <a class="filter-chip" href="?state={{ state.value }}"{% if state_filter == state %} aria-current="true"{% endif %}>{{ "Manual triage" if state.value == "triage" else state.value | capitalize }} <span class="num">{{ jobs | map(attribute="record.job.status") | select("equalto", state) | list | length }}</span></a>
+  {% endfor %}
+</nav>
+<table class="job-list">
+  <colgroup><col class="col-job"><col class="col-candidate"><col class="col-band"><col class="col-queued"></colgroup>
+  <thead><tr><th scope="col">Screening Job</th><th scope="col">Candidate</th><th scope="col">Band or state</th><th scope="col">Queued</th></tr></thead>
   <tbody>
-    {% for job in jobs %}
+    {% for job in shown %}
     <tr>
-      <td><a href="{{ url_for('screening_job', job_id=job.id.value) }}">{{ job.id.value }}</a></td>
-      <td>{{ ("Manual triage" if job.triage_reason else job.status.value | capitalize) }}</td>
+      <td><a href="{{ url_for('screening_job', job_id=job.record.job.id.value) }}"><code>{{ job.record.job.id.value }}</code></a></td>
+      <td><code>{{ job.record.candidate.value }}</code></td>
+      <td>{% if job.band %}{{ band_badge(job.band, job.score) }}{% else %}{{ state_badge(job.record.job) }}{% endif %}</td>
+      <td>{{ when(job.record.queued_at) }}</td>
     </tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">No Screening Jobs match this filter. <a href="/screening/">Show all</a>.</td></tr>
     {% endfor %}
   </tbody>
 </table>

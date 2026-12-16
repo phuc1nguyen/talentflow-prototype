@@ -75,7 +75,9 @@ def main() -> int:
       file=sys.stderr,
     )
     return 2
-  print(json.dumps(asdict(outcome), ensure_ascii=False))
+  result = asdict(outcome)
+  del result["pages"]  # the caller sent them
+  print(json.dumps(result, ensure_ascii=False))
   return 0
 
 

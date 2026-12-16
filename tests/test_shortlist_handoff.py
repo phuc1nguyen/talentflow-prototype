@@ -391,7 +391,7 @@ def test_live_approval_publishes_only_the_exact_guest_safe_revision(
   assert approved.approved_by_actor_id == detail.approval.actor
   assert approved.requisition_id.value == SI_SHARE
   [candidate] = approved.candidates
-  assert candidate.candidate_id == detail.candidate
+  assert candidate.candidate_id == detail.record.candidate
   assert candidate.pages[2].page_number == 3 and AUDIT_LINE in candidate.pages[2].text
   assert candidate.pages[3].page_number == 4 and LIVE_LINE in candidate.pages[3].text
   _assert_no_raw_text(repr(approved))
@@ -475,7 +475,10 @@ def test_model_safe_cv_can_still_refuse_guest_approval(
   assert PostgresApprovedShortlists(database).get(scope, held.source, 1) is None
   assert held.source.value not in client.get("/sharing/").text
   assert _publish(client, held.source, 1).status_code == 404
-  _assert_no_raw_text(refused.text + caplog.text, "Quillforge Ops", "Ops.join@bp02.invalid")
+  # The Recruiter's page shows the model-safe CV, which keeps the company name guests never see.
+  assert "Quillforge Ops" in refused.text
+  _assert_no_raw_text(refused.text, "Ops.join@bp02.invalid")
+  _assert_no_raw_text(caplog.text, "Quillforge Ops", "Ops.join@bp02.invalid")
   assert _counts(database, scope) == (1, 0, 0, 0)
 
 

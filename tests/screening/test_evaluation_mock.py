@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from dataclasses import replace
 from unicodedata import normalize
 
 import pytest
@@ -51,12 +52,14 @@ def test_literal_matches_the_first_occurrence_in_normalized_page_order() -> None
     matched=(Evidence("sql", 1, SQL_SPAN), Evidence("queue", 3, QUEUE_SPAN)),
     missing=("audit", "continuity"),
     model=MODEL,
+    pages=pages,
   )
+  normalized = tuple(normalize("NFC", page) for page in pages)
   later = evaluate((pages[0], "", "", pages[3]), POLICY)
   insufficient = evaluate((SQL_SPAN, "synthetic other experience"), POLICY)
 
   assert evaluate(pages, POLICY) == expected
-  assert evaluate(tuple(normalize("NFC", page) for page in pages), POLICY) == expected
+  assert evaluate(normalized, POLICY) == replace(expected, pages=normalized)
   assert isinstance(later, Evaluation) and later.matched[1].page == 4
   assert isinstance(insufficient, Evaluation) and insufficient.band is Band.insufficient
 

@@ -56,8 +56,8 @@ account cards whose Tenant sections set `data-tenant`, so each card carries its 
   Vietnamese subsets), each beside its OFL license. `just vendor-fonts` downloads them again.
 
 `tests/test_frame_layout.py` checks the layout rules in headless Chromium at 1366x768 and
-1920x1080, for a Silico and a Carbon Bank Recruiter, on a Screening list long enough to scroll, a
-screened job and Intake. After scrolling to the bottom it asserts no horizontal scroll, the rail and
+1920x1080, for a Silico and a Carbon Bank Recruiter, on a Screening list long enough to scroll, the
+list filtered by job state, a screened job, a job whose Evidence quotes are long, and Intake. After scrolling to the bottom it asserts no horizontal scroll, the rail and
 top bar unmoved, `html` and `body` painting the canvas at least the viewport tall, no space outside
 the frame, and the last focusable element in `main` visible and uncovered. Add a new page there.
 

@@ -38,7 +38,27 @@ Neither is retried or turned into a low score. An adapter that raises instead le
 expire and retry. See [the intake guide](intake.md) and
 [the Inference port resolution](https://github.com/phuc1nguyen/talentflow-prototype/issues/3#issuecomment-7759996939).
 
-A Recruiter reviews the saved Evaluation at `/screening/jobs/{job_id}`. A Disposition appends
+The completed Evaluation keeps the model-safe pages its Evidence was verified against, in the
+`pages` key of `screening_evaluations.result`. Nothing else stores them: Screening never reads
+Intake, and running the PDF and Redaction again could produce different pages from the ones the
+model read. `locate` in `core/screening/inference.py` is the one rule for where a quote sits on a
+page: `verify` accepts Evidence only when `locate` finds it, and the review page marks the quote
+where `locate` finds it. An Evaluation saved before the pages were kept still renders, without
+the CV pages.
+
+A Recruiter reviews the saved Evaluation at `/screening/jobs/{job_id}`. The page shows the job's
+record (Candidate, Client Pod, Confidentiality Tier, job state and queued time), the model-safe
+CV pages on the left with each Evidence quote marked and anchored as `#evidence-N`, and the
+Evaluation on the right in the model-output colors: the Band and score, pages with text out of
+all pages, each matched criterion with its quote and a link to its page's mark, the missing
+criteria, and the model and policy version. The Disposition and approval forms sit below. A job
+in `queued`, `running` or `triage` shows its state in place of the Evaluation. The list at
+`/screening/` filters by `?band=` and `?state=` on the server.
+
+A Disposition for an Evaluation in Band `low` or `insufficient` needs a rationale of at least 20
+characters after trimming, for either decision. `save_disposition` enforces it under the job lock
+with `disposition_rationale`, and the page answers 422 with the form error and the typed
+rationale kept. A Disposition appends
 a new revision for the job's single-Candidate source Shortlist. The Recruiter supplies the
 rationale and the expected current revision. The database records the actor and time, then
 a separate action approves the exact current Shortlist revision. A hold cannot be approved.
