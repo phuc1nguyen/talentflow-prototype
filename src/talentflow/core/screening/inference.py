@@ -34,10 +34,13 @@ class Criterion:
   key: str
   points: int
   span: str
+  label: str | None = None
 
   def __post_init__(self) -> None:
     if not (_valid_text(self.key) and self.key.strip()):
       raise InvalidEvaluationInput("Each criterion needs a key.")
+    if self.label is not None and not (_valid_text(self.label) and self.label.strip()):
+      raise InvalidEvaluationInput("A criterion label, when given, needs text.")
     if not _nonnegative_integer(self.points):
       raise InvalidEvaluationInput("Criterion points must be nonnegative integers.")
     if not (_valid_text(self.span) and self.span.strip()):
@@ -124,6 +127,12 @@ class Evaluation:
   missing: tuple[str, ...]
   model: str
   pages: tuple[str, ...] = field(repr=False)
+  labels: dict[str, str] = field(default_factory=dict[str, str])
+  """Each labeled criterion's label, from the policy the CV was screened under."""
+
+  def label(self, criterion: str) -> str:
+    """How a Recruiter reads a criterion key: its frozen label, else the key in words."""
+    return self.labels.get(criterion) or criterion.replace("_", " ").capitalize()
 
 
 @dataclass(frozen=True)
@@ -181,4 +190,5 @@ def verify(
     tuple(key for key in keys if key not in cited),
     scored.model,
     pages,
+    {criterion.key: criterion.label for criterion in policy.criteria if criterion.label},
   )

@@ -7,5 +7,3 @@
 {% else %}<span class="badge">{{ job.status.value | capitalize }}</span>
 {% endif %}
 {% endmacro %}
-
-{% macro when(moment) %}<time datetime="{{ moment.isoformat() }}">{{ moment.strftime("%Y-%m-%d %H:%M UTC") }}</time>{% endmacro %}

@@ -802,12 +802,12 @@ button.account-card:active {
   margin-inline-end: var(--tf-space-2);
 }
 
-.job-list .col-job {
-  width: 34%;
+.job-list .col-candidate {
+  width: 28%;
 }
 
-.job-list .col-candidate {
-  width: 26%;
+.job-list .col-requisition {
+  width: 32%;
 }
 
 .job-list .col-band {

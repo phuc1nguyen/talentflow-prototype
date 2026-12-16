@@ -1,6 +1,7 @@
 """Pages, checked against the modules found by walking `talentflow.adapters.http`."""
 
 import re
+from datetime import UTC, datetime, timedelta, timezone
 
 import jinja2
 import pytest
@@ -217,3 +218,22 @@ def test_every_self_hosted_font_is_served_beside_its_license() -> None:
     font = client.get(f"/static/fonts/{source}")
     assert (font.status_code, font.content[:4]) == (200, b"wOF2"), source
   assert all((STATIC / "fonts" / family / "OFL.txt").is_file() for family in families)
+
+
+@pytest.mark.parametrize(
+  ("moment", "shown"),
+  [
+    (datetime(2026, 12, 16, 9, 5, tzinfo=UTC), "16 Dec 2026, 16:05 ICT"),
+    (datetime(2026, 12, 31, 17, 30, tzinfo=UTC), "01 Jan 2027, 00:30 ICT"),
+    (datetime(2026, 12, 16, 23, 0, tzinfo=timezone(timedelta(hours=-5))), "17 Dec 2026, 11:00 ICT"),
+  ],
+)
+def test_pages_show_times_on_the_vietnam_clock_with_utc_in_the_title(
+  moment: datetime, shown: str
+) -> None:
+  utc = moment.astimezone(UTC).isoformat()
+  for pages in discover():
+    template = pages.templates.env.from_string(
+      '{% from "_time.html" import when %}{{ when(moment) }}'
+    )
+    assert template.render(moment=moment) == f'<time datetime="{utc}" title="{utc}">{shown}</time>'

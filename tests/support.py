@@ -163,10 +163,26 @@ ACTORS: Mapping[str, Actor] = MappingProxyType(
   }
 )
 
+# `continuity` has no label, so the pages show it by its key.
 _CRITERIA = [
-  {"key": "sql", "points": 25, "span": "SQL joins for case reconciliation"},
-  {"key": "queue", "points": 35, "span": "Hàng đợi bất đồng bộ / async job queue"},
-  {"key": "audit", "points": 25, "span": "Đối soát nhật ký / audit trail reconciliation"},
+  {
+    "key": "sql",
+    "label": "SQL for case reconciliation",
+    "points": 25,
+    "span": "SQL joins for case reconciliation",
+  },
+  {
+    "key": "queue",
+    "label": "Async job queues",
+    "points": 35,
+    "span": "Hàng đợi bất đồng bộ / async job queue",
+  },
+  {
+    "key": "audit",
+    "label": "Audit trail reconciliation",
+    "points": 25,
+    "span": "Đối soát nhật ký / audit trail reconciliation",
+  },
   {"key": "continuity", "points": 15, "span": "Disaster-recovery rehearsal"},
 ]
 _REQUISITIONS = [

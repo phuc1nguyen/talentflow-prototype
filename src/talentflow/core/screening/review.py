@@ -1,5 +1,6 @@
 """Recruiter review is independent of the advisory Evaluation."""
 
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -111,8 +112,27 @@ class JobSummary:
 
 @dataclass(frozen=True)
 class JobReview:
+  """`cv_hidden` is set while another Client Pod's Exclusivity Lock holds the Candidate: the
+  Evaluation then carries no CV pages and no Evidence quotes, only its Band and criteria."""
+
   record: JobRecord
   evaluation: Evaluation | None
   shortlist: SourceShortlistId
   disposition: Disposition | None
   approval: Approval | None
+  cv_hidden: bool = False
+
+
+@dataclass(frozen=True)
+class JobSubject:
+  """Who and what a Screening Job screens, as Intake holds them. `candidate_name` is None while
+  another Client Pod's Exclusivity Lock hides the Candidate's full record."""
+
+  candidate_name: str | None
+  requisition_title: str
+
+
+class JobSubjects(Protocol):
+  def subjects(self, scope: RecruiterScope, jobs: Collection[JobId]) -> Mapping[JobId, JobSubject]:
+    """The subject of each job in `jobs` that `scope` may read; any other job is absent."""
+    ...

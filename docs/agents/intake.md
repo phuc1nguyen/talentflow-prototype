@@ -27,7 +27,9 @@ or creates the Candidate, asks the `ScreeningHandoff` port in `core/intake/ports
 Screening Job, and records the upload with that job id. The upload row is the receipt: it holds
 the operation key, the fingerprint, the consent, the filename and the frozen Requisition policy.
 The operation key is unique to a Tenant and verified actor. Its fingerprint covers the
-Requisition, policy version, CV sha256, filename, normalized name, tier and consent instant. An
+Requisition, policy version, CV sha256, filename, normalized name, tier and consent instant,
+except a consent instant the server stamped (`CvUpload.consent_stamped`, set for a Sample CV):
+a retry carries a fresh stamp, so the receipt matches on the rest and keeps the first instant. An
 exact retry returns the existing job. An authorized change returns a conflict, and a retry whose
 prior receipt is outside current scope fails closed. A CV already held with another tier or
 name is a conflict. A CV held above the Recruiter's Clearance, or locked by another pod, is
@@ -36,8 +38,14 @@ or upload.
 
 Intake imports nothing from Screening; an import contract fails `just lint` otherwise.
 `adapters/postgres/screening_handoff/` implements the hand-off on the upload's connection, and
-answers Screening's input port from Intake's `Candidates` port, which reads the consented CV and
-frozen policy for a job under the requester's scope. The filename and the optional tier-3
+answers Screening's ports from Intake's `Candidates` port. `consented_cv` reads the consented CV
+and frozen policy for a job under the requester's scope. `handed_off` reads, under the Recruiter's
+scope, the Candidate's display name (family, middle and given name parts) and the Requisition's
+title for the jobs the Screening pages list. RLS decides both: a job whose upload is outside the
+scope is absent, and another Client Pod's Exclusivity Lock leaves the name out.
+
+A Requisition criterion is a `key`, `points`, a literal `span` and an optional `label`, the human
+name the Screening pages show. The criteria are frozen into the upload with the policy. The filename and the optional tier-3
 fixture clearance marker stay in Intake. See [the screening guide](screening.md).
 
 ## Sample CVs
@@ -53,7 +61,8 @@ Screening a sample builds the same `CvUpload` an upload does and calls the same
 `IntakeStore.submit`, so the Candidate by CV hash, the operation receipt and the hand-off to
 Screening do not change. Only the bytes come from the catalog. The form posts the Requisition,
 the Confidentiality Tier, the consent checkbox and the operation key rendered with the page;
-consent is recorded as the server time when Screen is pressed. The catalog's name parts are what
+consent is recorded as the server time when Screen is first pressed; pressing it again with the
+same form replays the first job. The catalog's name parts are what
 Redaction removes, so they must match the name the PDF prints. Screening the same sample again
 with another Confidentiality Tier is a conflict, as for an upload, and the page says so.
 

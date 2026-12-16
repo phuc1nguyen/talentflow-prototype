@@ -477,7 +477,9 @@ def test_model_safe_cv_can_still_refuse_guest_approval(
   assert _publish(client, held.source, 1).status_code == 404
   # The Recruiter's page shows the model-safe CV, which keeps the company name guests never see.
   assert "Quillforge Ops" in refused.text
-  _assert_no_raw_text(refused.text, "Ops.join@bp02.invalid")
+  # The record names the Candidate from Intake's name parts; the CV pages stay redacted.
+  assert refused.text.count("Đắc Vân Lam") == 1
+  _assert_no_raw_text(refused.text.replace("Đắc Vân Lam", ""), "Ops.join@bp02.invalid")
   _assert_no_raw_text(caplog.text, "Quillforge Ops", "Ops.join@bp02.invalid")
   assert _counts(database, scope) == (1, 0, 0, 0)
 

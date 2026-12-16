@@ -1,0 +1,1 @@
+{% macro when(moment) %}<time datetime="{{ moment | utc_iso }}" title="{{ moment | utc_iso }}">{{ moment | ict }}</time>{% endmacro %}

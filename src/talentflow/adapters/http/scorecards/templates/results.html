@@ -1,10 +1,11 @@
 {% extends "reviewer.html" if reviewer else "recruiter.html" %}
+{% from "_time.html" import when %}
 {% from "_responses.html" import responses %}
 {% block title %}Panel results · {{ review.candidate_label }}{% endblock %}
 {% block content %}
 <p><a href="/scorecards/{{ review.panel_id.value }}">Back to panel</a></p>
 <h1>Panel results · {{ review.candidate_label }}</h1>
-<p>Revealed <time datetime="{{ review.revealed_at.isoformat() }}">{{ review.revealed_at.strftime("%B %d, %Y at %H:%M %Z") }}</time></p>
+<p>Revealed {{ when(review.revealed_at) }}</p>
 {% for submission in review.submissions %}
 <section>
   <h2>{% if reviewer and submission.actor == actor %}Your scorecard{% else %}Reviewer {{ loop.index }}{% endif %}</h2>
@@ -17,7 +18,7 @@
   {% if review.debrief %}
   <p><strong>{{ review.debrief.decision.label }}</strong></p>
   <p>{{ review.debrief.reason }}</p>
-  <p>Recorded <time datetime="{{ review.debrief.recorded_at.isoformat() }}">{{ review.debrief.recorded_at.strftime("%B %d, %Y at %H:%M %Z") }}</time></p>
+  <p>Recorded {{ when(review.debrief.recorded_at) }}</p>
   {% elif form %}
   <form method="post" action="/scorecards/{{ review.panel_id.value }}/debrief">
     <p>

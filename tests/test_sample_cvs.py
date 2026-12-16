@@ -175,3 +175,23 @@ def test_a_browser_sees_acceptance_and_a_tier_conflict_on_the_page(browser: Test
   assert conflict.status_code == 409
   assert "already held with another Confidentiality Tier" in conflict.text
   assert "Screen this CV" in conflict.text
+
+
+def test_pressing_screen_twice_replays_the_first_job(
+  browser: TestClient, postgres: Postgres
+) -> None:
+  listed = next(iter(SAMPLES))
+  fields = screen_form(browser, listed, "req_2c7hn5q8")
+  first = job_location(browser.post("/intake/samples", headers=FORM_HEADERS, data=fields))
+  with postgres.bypassing_rls() as superuser:
+    consent = superuser.execute(text("SELECT pdpa_consent_ts FROM intake_cv_uploads")).scalar_one()
+
+  assert job_location(browser.post("/intake/samples", headers=FORM_HEADERS, data=fields)) == first
+  with postgres.bypassing_rls() as superuser:
+    assert superuser.execute(
+      text("SELECT count(*), max(pdpa_consent_ts) FROM intake_cv_uploads")
+    ).one() == (1, consent)
+    assert superuser.execute(text("SELECT count(*) FROM screening_jobs")).scalar_one() == 1
+
+  changed = fields | {"confidentiality_tier": "2"}
+  assert browser.post("/intake/samples", headers=FORM_HEADERS, data=changed).status_code == 409

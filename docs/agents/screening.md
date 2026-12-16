@@ -1,6 +1,6 @@
 ---
 title: Screening
-date: 2026-12-06
+date: 2026-12-16
 tags: [agents, screening, worker]
 status: active
 ---
@@ -46,14 +46,25 @@ page: `verify` accepts Evidence only when `locate` finds it, and the review page
 where `locate` finds it. An Evaluation saved before the pages were kept still renders, without
 the CV pages.
 
+The stored pages and quotes are CV text, so they follow the Exclusivity Lock like
+`intake_candidate_details` does. While another Client Pod holds the Candidate's lock,
+`PostgresScreeningReview.detail` returns the Evaluation without pages or quotes and sets
+`JobReview.cv_hidden`, and the job page says the CV is locked. The Band, score and criteria stay.
+
 A Recruiter reviews the saved Evaluation at `/screening/jobs/{job_id}`. The page shows the job's
-record (Candidate, Client Pod, Confidentiality Tier, job state and queued time), the model-safe
+record (Candidate name and id, Requisition, Client Pod, Confidentiality Tier, job state and
+queued time), the model-safe
 CV pages on the left with each Evidence quote marked and anchored as `#evidence-N`, and the
 Evaluation on the right in the model-output colors: the Band and score, pages with text out of
 all pages, each matched criterion with its quote and a link to its page's mark, the missing
-criteria, and the model and policy version. The Disposition and approval forms sit below. A job
+criteria, and the model and policy version. A criterion shows by its label from the policy the CV
+was screened under: `verify` copies the labels into the Evaluation's `labels`, and
+`Evaluation.label` falls back to the key in words for a criterion without one. The Disposition and approval forms sit below. A job
 in `queued`, `running` or `triage` shows its state in place of the Evaluation. The list at
-`/screening/` filters by `?band=` and `?state=` on the server.
+`/screening/` shows each job's Candidate, Requisition, Band or state and queued time, and filters
+by `?band=` and `?state=` on the server. Screening reads the Candidate's name and the Requisition's
+title through its `JobSubjects` port, which the joint `HandedOffSubjects` answers from Intake under
+the Recruiter's scope; a name hidden by another pod's Exclusivity Lock shows as the Candidate id.
 
 A Disposition for an Evaluation in Band `low` or `insufficient` needs a rationale of at least 20
 characters after trimming, for either decision. `save_disposition` enforces it under the job lock

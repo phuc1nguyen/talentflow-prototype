@@ -20,6 +20,7 @@ from talentflow.core.screening.review import (
   MIN_REASONED_RATIONALE_LENGTH,
   REASONED_BANDS,
   Decision,
+  JobSubjects,
   JobSummary,
   RationaleTooShort,
   ReviewFailure,
@@ -39,6 +40,7 @@ class _Screening:
   review: PostgresScreeningReview
   approvals: ScreeningApprovals
   queue: PostgresJobQueue
+  subjects: JobSubjects
 
 
 def configure_screening(
@@ -47,8 +49,9 @@ def configure_screening(
   *,
   approvals: ScreeningApprovals,
   queue: PostgresJobQueue,
+  subjects: JobSubjects,
 ) -> None:
-  app.state.screening = _Screening(store, approvals, queue)
+  app.state.screening = _Screening(store, approvals, queue, subjects)
 
 
 def _store(request: Request) -> _Screening | None:
@@ -88,13 +91,15 @@ def home(
   state: JobState | None = None,
 ) -> HTMLResponse:
   store = _store(request)
-  jobs = None
+  jobs = subjects = None
   if store is not None and recruiter is not None:
     jobs = store.review.workbench(recruiter.scope)
+    subjects = store.subjects.subjects(recruiter.scope, [job.record.job.id for job in jobs])
   return pages.render(
     request,
     "home.html",
     jobs=jobs,
+    subjects=subjects,
     shown=[job for job in jobs or () if _shown(job, band, state)],
     band_filter=band,
     state_filter=state,
@@ -138,13 +143,15 @@ def _render_detail(
   rationale: str = "",
   decision: Decision | None = None,
 ) -> HTMLResponse:
-  review = _required_store(request).review.detail(recruiter.scope, job_id)
+  store = _required_store(request)
+  review = store.review.detail(recruiter.scope, job_id)
   if review is None:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=AUTH_HEADERS)
   response = pages.render(
     request,
     "job.html",
     review=review,
+    subject=store.subjects.subjects(recruiter.scope, [job_id]).get(job_id),
     evidence=evidence_view(review.evaluation) if review.evaluation is not None else None,
     reasoned=review.evaluation is not None and review.evaluation.band in REASONED_BANDS,
     max_rationale_length=MAX_RATIONALE_LENGTH,

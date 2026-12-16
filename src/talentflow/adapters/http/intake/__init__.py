@@ -127,6 +127,7 @@ async def screen_sample(request: Request, recruiter: RecruiterAuth) -> Response:
     content=sample.content(),
     tier=tier,
     consent_at=datetime.now(UTC),
+    consent_stamped=True,
   )
   return await _admit(request, intake, recruiter, requisition, operation_key, cv)
 
