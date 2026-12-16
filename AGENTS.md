@@ -101,6 +101,8 @@ convention, an unknown type or scope, a commit with a body, and an attribution l
   on. Follow the links from the map.
 - **ADRs** in [`docs/adr/`](docs/adr/): why the architecture is the way it is. They cite course
   ADR-2026-001; it never cites them.
+- **[ADR 0003](docs/adr/0003-module-contracts.md)**: the contract between each pair of modules
+  and the one joint adapter allowed to know both sides.
 - **[GLOSSARY.md](GLOSSARY.md)**: the domain terms. Use them in code, docs, issues and PRs, and
   never the words listed under _Avoid_ (Evaluation, not score; Requisition, not JD).
 - **Module guides** in [`docs/agents/`](docs/agents/): read the guide for any module you touch
