@@ -1,0 +1,191 @@
+/*
+ * TalentFlow design tokens, light mode only. Pages style themselves with these names only.
+ *
+ * :root carries the default theme (Carbon Bank): teal brand, blue-slate neutrals, compact density.
+ * [data-tenant="carbon_bank"] repeats it, so a Carbon Bank subtree inside a Silico page resets.
+ * [data-tenant="silico"] overrides brand, neutrals, density, radii, elevation and the top chrome.
+ * Band and alert colors are locked: an Evaluation's Band must look the same in every Tenant, so
+ * no Tenant block may override a --tf-band-* token.
+ *
+ * The faces are self-hosted in fonts/fonts.css, because the CSP allows same-origin assets only.
+ */
+
+:root,
+[data-tenant="carbon_bank"] {
+  color-scheme: light;
+
+  /* Brand */
+  --tf-brand: #0f766e;
+  --tf-brand-hover: #0d9488;
+  --tf-brand-pressed: #115e59;
+  --tf-brand-subtle: #f0fdfa;
+  --tf-brand-border: #99f6e4;
+  --tf-on-brand: #ffffff;
+
+  /* Neutrals */
+  --tf-canvas: #f8fafc;
+  --tf-surface: #ffffff;
+  --tf-surface-muted: #f1f5f9;
+  --tf-border: #e2e8f0;
+  --tf-border-strong: #cbd5e1;
+  --tf-border-hover: #94a3b8;
+  --tf-text: #0f172a;
+  --tf-text-secondary: #334155;
+  --tf-text-muted: #64748b;
+  --tf-text-disabled: #94a3b8;
+
+  /* Top chrome: the bar above the workspace. Light by default, dark for Silico. */
+  --tf-chrome-bg: #ffffff;
+  --tf-chrome-text: #0f172a;
+  --tf-chrome-muted: #64748b;
+  --tf-chrome-border: #e2e8f0;
+  --tf-chrome-hover: #f1f5f9;
+
+  /* Side rail */
+  --tf-rail-bg: #f1f5f9;
+  --tf-rail-width: 220px;
+
+  /* Model output: frames advisory AI content apart from system-of-record data */
+  --tf-ai-accent: #4338ca;
+  --tf-ai-bg: #eef2ff;
+  --tf-ai-border: #c7d2fe;
+
+  /* Bands (locked) */
+  --tf-band-strong-solid: #059669;
+  --tf-band-strong-text: #065f46;
+  --tf-band-strong-bg: #ecfdf5;
+  --tf-band-strong-border: #a7f3d0;
+
+  --tf-band-partial-solid: #d97706;
+  --tf-band-partial-text: #92400e;
+  --tf-band-partial-bg: #fffbeb;
+  --tf-band-partial-border: #fde68a;
+
+  --tf-band-low-solid: #475569;
+  --tf-band-low-text: #334155;
+  --tf-band-low-bg: #f1f5f9;
+  --tf-band-low-border: #cbd5e1;
+
+  --tf-band-insufficient-solid: #dc2626;
+  --tf-band-insufficient-text: #991b1b;
+  --tf-band-insufficient-bg: #fef2f2;
+  --tf-band-insufficient-border: #fecaca;
+
+  /* Status semantics (locked) */
+  --tf-info-solid: #0369a1;
+  --tf-info-text: #075985;
+  --tf-info-bg: #f0f9ff;
+  --tf-info-border: #bae6fd;
+
+  --tf-alert-solid: #b91c1c;
+  --tf-alert-text: #7f1d1d;
+  --tf-alert-bg: #fef2f2;
+  --tf-alert-border: #fca5a5;
+
+  /* Type. Line heights never drop below 1.45, so Vietnamese diacritics do not clip. */
+  --tf-font-sans: "Inter", "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --tf-font-display: var(--tf-font-sans);
+  --tf-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --tf-text-title: 20px;
+  --tf-text-section: 15px;
+  --tf-text-body: 13px;
+  --tf-text-table: 12.5px;
+  --tf-text-label: 12px;
+  --tf-text-mono: 11.5px;
+
+  --tf-lh-heading: 1.35;
+  --tf-lh-body: 1.5;
+  --tf-lh-compact: 1.45;
+
+  /* Spacing: a 4px grid */
+  --tf-space-1: 4px;
+  --tf-space-2: 8px;
+  --tf-space-3: 12px;
+  --tf-space-4: 16px;
+  --tf-space-5: 20px;
+  --tf-space-6: 24px;
+  --tf-space-8: 32px;
+
+  /* Density */
+  --tf-gutter: 16px;
+  --tf-card-padding: 12px;
+  --tf-control-height: 32px;
+  --tf-control-height-sm: 28px;
+  --tf-row-height: 38px;
+  --tf-header-row-height: 34px;
+  --tf-topbar-height: 48px;
+  --tf-badge-height: 22px;
+
+  /* Radii */
+  --tf-radius-sm: 4px;
+  --tf-radius-md: 6px;
+  --tf-radius-lg: 8px;
+  --tf-radius-pill: 9999px;
+
+  /* Elevation: flat, no blur */
+  --tf-shadow-card: none;
+  --tf-shadow-sticky: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --tf-shadow-overlay: 0 4px 12px rgba(15, 23, 42, 0.1);
+  --tf-scrim: rgba(15, 23, 42, 0.45);
+
+  /* Layers */
+  --tf-z-sticky: 10;
+  --tf-z-banner: 20;
+  --tf-z-drawer: 40;
+  --tf-z-modal: 50;
+  --tf-z-toast: 60;
+
+  /* Motion */
+  --tf-transition: 120ms ease-out;
+}
+
+[data-tenant="silico"] {
+  /* Brand: cobalt */
+  --tf-brand: #2563eb;
+  --tf-brand-hover: #1d4ed8;
+  --tf-brand-pressed: #1e40af;
+  --tf-brand-subtle: #eff6ff;
+  --tf-brand-border: #bfdbfe;
+
+  /* Neutrals: zinc */
+  --tf-canvas: #fafafa;
+  --tf-surface: #ffffff;
+  --tf-surface-muted: #f4f4f5;
+  --tf-border: #e4e4e7;
+  --tf-border-strong: #d4d4d8;
+  --tf-border-hover: #a1a1aa;
+  --tf-text: #09090b;
+  --tf-text-secondary: #3f3f46;
+  --tf-text-muted: #71717a;
+  --tf-text-disabled: #a1a1aa;
+
+  /* Top chrome: graphite */
+  --tf-chrome-bg: #18181b;
+  --tf-chrome-text: #fafafa;
+  --tf-chrome-muted: #a1a1aa;
+  --tf-chrome-border: #27272a;
+  --tf-chrome-hover: #27272a;
+
+  --tf-rail-bg: #f4f4f5;
+
+  --tf-ai-accent: #4f46e5;
+
+  --tf-text-title: 22px;
+
+  /* Density: roomier */
+  --tf-gutter: 20px;
+  --tf-card-padding: 20px;
+  --tf-control-height: 36px;
+  --tf-control-height-sm: 32px;
+  --tf-row-height: 44px;
+  --tf-header-row-height: 38px;
+  --tf-topbar-height: 56px;
+  --tf-badge-height: 24px;
+
+  --tf-radius-sm: 6px;
+  --tf-radius-md: 8px;
+  --tf-radius-lg: 12px;
+
+  --tf-shadow-card: 0 1px 3px rgba(9, 9, 11, 0.06), 0 1px 2px rgba(9, 9, 11, 0.04);
+}
