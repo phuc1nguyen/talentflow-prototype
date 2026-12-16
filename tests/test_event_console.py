@@ -59,6 +59,26 @@ def test_a_file_with_two_tenants_shows_only_the_signed_in_scope_newest_first(
     _event("screening.job_queued", TenantContext(Ref("ten_carbon_bank")), 1, job=Ref("job_cb")),
     _event("screening.job_queued", TenantContext(Ref("ten_silico"), Ref("pod_8v6n")), 2),
     "not json\n",
+    json.dumps(
+      {
+        "event_name": "x.y",
+        "tenant_context": {"tenant": "ten_silico", "pod": []},
+        "properties": {},
+        "ui_trigger": None,
+        "occurred_at": START.isoformat(),
+      }
+    )
+    + "\n",
+    json.dumps(
+      {
+        "event_name": "x.naive",
+        "tenant_context": {"tenant": "ten_silico", "pod": None},
+        "properties": {},
+        "ui_trigger": None,
+        "occurred_at": "2026-12-16T09:00:00",
+      }
+    )
+    + "\n",
     json.dumps({"event_name": "<script>alert(1)</script>"}) + "\n",
     _event("screening.evaluation_scored", SILICO_POD, 3, job=job, latency_ms=120.0),
     _event("screening.approval_refused", TenantContext(Ref("ten_silico")), 4, job=job),
@@ -68,7 +88,7 @@ def test_a_file_with_two_tenants_shows_only_the_signed_in_scope_newest_first(
 
   assert page.status_code == 200
   assert "job_cb" not in page.text and "pod_8v6n" not in page.text
-  assert "<script>alert" not in page.text
+  assert "<script>alert" not in page.text and "x.naive" not in page.text
   shown = [
     page.text.index(f"<code>{name}</code>")
     for name in (
@@ -121,6 +141,7 @@ def test_the_figures_follow_the_19_formulas(tmp_path: Path) -> None:
       **model,
     ),
     _event("screening.job_triaged", SILICO_POD, 12, job=second),
+    _event("screening.job_triaged", SILICO_POD, 13, job=Ref("job_queued_before_the_tail")),
     _event("screening.disposition_saved", SILICO_POD, 40, job=first),
   )
   assert isinstance(SI_RECRUITER.scope, RecruiterScope)
@@ -135,7 +156,7 @@ def test_the_figures_follow_the_19_formulas(tmp_path: Path) -> None:
     "Reviewer step time, p50": "30.0 s",
     "Manual triage rate": "50%",
     "AI cost per Evaluation": "$0.0200",
-    "Share of pages parsed": "50%",
+    "Share of pages parsed, readable CVs": "50%",
   }
 
 

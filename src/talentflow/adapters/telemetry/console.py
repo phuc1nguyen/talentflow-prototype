@@ -24,6 +24,7 @@ MODEL_EVENTS = frozenset(
 )
 
 type Scalar = bool | int | float | str | None
+SCALARS = (bool, int, float, str, type(None))
 
 
 @dataclass(frozen=True)
@@ -48,15 +49,24 @@ def _row(line: str) -> tuple[str, ConsoleRow] | None:
   try:
     raw = json.loads(line)
     context, properties = raw["tenant_context"], raw["properties"]
+    tenant, pod, trigger = context["tenant"], context["pod"], raw["ui_trigger"]
+    occurred_at = datetime.fromisoformat(raw["occurred_at"])
+    texts = (tenant, raw["event_name"], *properties)
+    if not all(isinstance(text, str) for text in texts) or occurred_at.tzinfo is None:
+      return None
+    if not all(value is None or isinstance(value, str) for value in (pod, trigger)):
+      return None
+    if not all(isinstance(value, SCALARS) for value in properties.values()):
+      return None
     row = ConsoleRow(
-      event_name=str(raw["event_name"]),
-      ui_trigger=raw["ui_trigger"],
-      pod=context["pod"],
-      occurred_at=datetime.fromisoformat(raw["occurred_at"]),
+      event_name=raw["event_name"],
+      ui_trigger=trigger,
+      pod=pod,
+      occurred_at=occurred_at,
       refs={name: value for name, value in properties.items() if _is_ref(value)},
       measures={name: value for name, value in properties.items() if not _is_ref(value)},
     )
-    return str(context["tenant"]), row
+    return tenant, row
   except ValueError, KeyError, TypeError, AttributeError:
     return None
 
@@ -135,7 +145,7 @@ def figures(rows: Sequence[ConsoleRow]) -> tuple[Figure, ...]:
   review = [(saved[job] - at).total_seconds() for job, at in scored.items() if job in saved]
   model = [row for row in rows if row.event_name in MODEL_EVENTS]
   latency = _numbers(model, "latency_ms")
-  triaged = sum(row.event_name == "screening.job_triaged" for row in rows)
+  triaged = _first(rows, "screening.job_triaged").keys() & queued.keys()
   cost, scored_count = sum(_numbers(model, "token_cost_usd")), len(scored)
   pages, text_pages = sum(_numbers(model, "page_count")), sum(_numbers(model, "text_page_count"))
   return (
@@ -156,8 +166,8 @@ def figures(rows: Sequence[ConsoleRow]) -> tuple[Figure, ...]:
     ),
     Figure(
       "Manual triage rate",
-      f"{triaged / len(queued):.0%}" if queued else "No data",
-      "job_triaged ÷ job_queued",
+      f"{len(triaged) / len(queued):.0%}" if queued else "No data",
+      "jobs triaged ÷ jobs queued, overall",
     ),
     Figure(
       "AI cost per Evaluation",
@@ -165,7 +175,7 @@ def figures(rows: Sequence[ConsoleRow]) -> tuple[Figure, ...]:
       "Σ token_cost_usd ÷ evaluation_scored; target $0.08",
     ),
     Figure(
-      "Share of pages parsed",
+      "Share of pages parsed, readable CVs",
       f"{text_pages / pages:.0%}" if pages else "No data",
       "Σ text_page_count ÷ Σ page_count",
     ),

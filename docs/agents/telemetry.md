@@ -52,7 +52,8 @@ Recruiter's Tenant, and of that Tenant only the events outside any Client Pod or
 Recruiter's. A line that does not parse is skipped, and the page escapes every value.
 
 Above the events, the page computes the 04 CV Screening figures by #19's formulas over the same
-events: time to screen a CV and model latency (p50 and p95), reviewer step time, the manual triage
-rate, AI cost per Evaluation and the share of pages parsed.
+events in the file's tail: time to screen a CV and model latency (p50 and p95), reviewer step time, the overall manual triage
+rate (not split by reason), AI cost per Evaluation and the share of pages parsed among readable
+CVs.
 
 Which events prove which impact statement is decided in the map's impact-events ticket.
