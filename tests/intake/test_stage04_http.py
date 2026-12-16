@@ -252,6 +252,7 @@ def test_browser_receipt_links_to_job_status(demo: Demo) -> None:
   assert accepted.headers["cache-control"] == "no-store"
   location = accepted.headers["location"]
   assert f'<a href="{location}">Check job status</a>' in accepted.text
+  assert f'hx-get="{location}/state" hx-trigger="load"' in accepted.text
   job = recruiter.get(location, headers=accept)
   assert job.status_code == 200
   assert "<p>Queued</p>" in job.text

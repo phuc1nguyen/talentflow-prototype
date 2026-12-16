@@ -21,6 +21,11 @@ An exact retry returns the existing job. An authorized change returns a conflict
 whose prior receipt is outside current scope fails closed. The database enforces Tenant, Client
 Pod and Clearance on each persisted row. Each distinct operation has its own CV row.
 
+The upload answers `202 Accepted` with the job status URL. In the browser, the receipt and the
+job status page load the `/intake/jobs/{job_id}/state` partial. While the job is queued or
+running, the partial polls itself every 2 seconds with htmx. A completed or manual-triage job
+renders without the polling attributes, so polling stops.
+
 The intake adapter implements screening's consented input read port. It loads the input and the
 frozen policy under the requester scope. The original filename and optional tier-3
 fixture clearance marker stay in Intake and are excluded from the worker input.

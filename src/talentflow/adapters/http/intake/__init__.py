@@ -4,8 +4,9 @@ import secrets
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Request, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse
 from python_multipart.multipart import parse_options_header
 from starlette.concurrency import run_in_threadpool
@@ -24,6 +25,7 @@ from talentflow.core.intake.model import (
   IntakeFailure,
   valid_operation_key,
 )
+from talentflow.core.screening.queue import JobStatus
 from talentflow.core.tenancy import ConfidentialityTier, JobId, RecruiterScope, RequisitionId
 
 pages = RecruiterPages(__name__, label="Intake")
@@ -203,7 +205,8 @@ async def upload(request: Request, requisition: str, recruiter: CourseRecruiterA
   status_url = str(request.app.url_path_for("intake_job_status", job_id=result.value))
   headers = PRIVATE | {"Location": status_url}
   if "text/html" in request.headers.get("accept", ""):
-    response = pages.render(request, "accepted.html", status_url=status_url)
+    state_url = request.app.url_path_for("intake_job_state", job_id=result.value)
+    response = pages.render(request, "accepted.html", status_url=status_url, state_url=state_url)
     response.status_code = status.HTTP_202_ACCEPTED
     response.headers.update(headers)
     return response
@@ -214,8 +217,7 @@ async def upload(request: Request, requisition: str, recruiter: CourseRecruiterA
   )
 
 
-@pages.router.get("/jobs/{job_id}", name="intake_job_status")
-def job_status(request: Request, job_id: str, recruiter: CourseRecruiterAuth) -> Response:
+def _job(request: Request, job_id: str, recruiter: CourseRecruiterAuth) -> JobStatus:
   intake = _intake(request)
   if intake is None:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE)
@@ -226,6 +228,14 @@ def job_status(request: Request, job_id: str, recruiter: CourseRecruiterAuth) ->
   job = intake.queue.status(recruiter.scope, requested)
   if job is None:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE)
+  return job
+
+
+ScopedJob = Annotated[JobStatus, Depends(_job)]
+
+
+@pages.router.get("/jobs/{job_id}", name="intake_job_status")
+def job_status(request: Request, job: ScopedJob) -> Response:
   if "text/html" in request.headers.get("accept", ""):
     return pages.render(request, "job.html", job=job)
   return JSONResponse(
@@ -237,3 +247,8 @@ def job_status(request: Request, job_id: str, recruiter: CourseRecruiterAuth) ->
     },
     headers=PRIVATE,
   )
+
+
+@pages.router.get("/jobs/{job_id}/state", name="intake_job_state")
+def job_state(request: Request, job: ScopedJob) -> HTMLResponse:
+  return pages.render(request, "job_state.html", job=job)

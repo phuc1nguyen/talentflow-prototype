@@ -66,8 +66,7 @@ Expected standard output (exit `0`):
 
 Start from a fresh synthetic profile. The multipart form at `/intake/` requires a signed local
 Recruiter session, structured CandidateName, Confidentiality Tier, and the recorded consent time.
-Keep the worker stopped while checking the returned `202`, its relative status URL, and the
-`queued` state before processing.
+The upload returns `202` with a relative status URL and a `queued` job.
 
 ```sh
 just db-up screening-demo
@@ -77,13 +76,17 @@ just seed-demo
 PORT=8095 just demo
 ```
 
-In a second shell, activate the same database profile. Select a precise synthetic poll scope.
-Use `--once` to poll each selected scope once, or omit it to keep polling.
+`just demo` runs the app listener and a worker that polls every synthetic scope:
+`silico-reference`, `silico-other`, `carbon-bank-tier2` and `carbon-bank`. Both use the sourced
+profile, and Ctrl-C stops both. The job status page polls every 2 seconds until the job is
+**Completed** or in **Manual triage**, then stops polling.
+
+`just worker` still polls selected scopes on its own. Use `--once` to poll each selected scope
+once, or omit it to keep polling.
 
 ```sh
 source .keys/demo-screening-demo.env
 just worker --scope silico-reference --once
-# Other scopes: silico-other, carbon-bank-tier2 and carbon-bank.
 ```
 
 The worker calls the same `run_once` used by tests. A claim leases one job for 60 seconds.
@@ -100,7 +103,7 @@ Open `/sign-in` on the demo listener. Local one-time actor codes are in
 [high-fit PDF](../../../tests/screening/fixtures/fixture-s04-si-high-cv.pdf) to the Silico case
 systems specialist Requisition. Set family name to **Đắc**, middle name to **Vân**, given name to
 **Lam**, tier to **1**, and consent to **2026-12-01T09:00:00Z**. Open the status page and confirm
-it is queued. Run the worker for `silico-reference`, then follow **Open screening review**.
+it is queued. Wait for **Completed**, then follow **Open screening review**.
 
 | PDF content | Advisory result | Matched PDF pages | Missing qualifications |
 | --- | --- | --- | --- |
@@ -124,7 +127,7 @@ approval. The low-fit CV remains available for human review after completion. Th
 records only the advisory result. This prototype has no rejection notification path.
 
 Replay the high-fit CV as `CB_T3` in the Carbon Bank reconciliation analyst Requisition
-with tier **3** and `just worker --scope carbon-bank --once`. A Carbon Bank Recruiter with
+with tier **3**, which the `carbon-bank` poll processes. A Carbon Bank Recruiter with
 clearance 2 can process a separate tier-2 upload through the same Requisition and the
 `carbon-bank-tier2` poll. Review and approval are scoped to the Recruiter's tenant, Client Pod
 where required, and clearance. The same workbench puts unreadable and
@@ -154,9 +157,8 @@ PORT=8095 just demo
 ```
 
 1. Upload the [live Shortlist CV](../../../tests/screening/fixtures/fixture-s05-live-approved-cv.pdf)
-   with the Silico Requisition, CandidateName, tier and consent described above. In another
-   shell, load the same profile with `source .keys/demo-screening-sharing-demo.env` and run
-   `just worker --scope silico-reference --once`.
+   with the Silico Requisition, CandidateName, tier and consent described above. Wait for
+   the job status to reach **Completed**.
 2. Open the Screening review, save a **Shortlist** Disposition and approve its exact
    revision. Approval runs native guest Redaction on the consented source PDF. Screening
    approval and the guest-safe projection commit together.

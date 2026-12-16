@@ -52,7 +52,7 @@ seed-stage05-carbon:
 seed-stage07:
     uv run --locked python scripts/local_demo_db.py seed-stage07
 
-# serve the opt-in loopback demo; sign-in codes are written to the local key directory
+# serve the opt-in loopback demo with the Stage 04 worker; sign-in codes are written to the local key directory
 demo:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -60,7 +60,7 @@ demo:
     export RECRUITER_TOKEN_KEYS="$(uv run --locked python scripts/dev_token.py keys recruiter)"
     export GUEST_TOKEN_KEYS="$(uv run --locked python scripts/dev_token.py keys guest)"
     export GUEST_SIGNING_KEY_PATH="${GUEST_SIGNING_KEY_PATH:-.keys/guest.pem}"
-    exec uv run --locked talentflow
+    exec uv run --locked python scripts/demo_launcher.py
 
 # poll one or more explicit synthetic Stage 04 worker scopes with the app login
 worker *args:

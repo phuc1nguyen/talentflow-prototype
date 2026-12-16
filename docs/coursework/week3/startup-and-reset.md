@@ -8,9 +8,10 @@ just sync
 ```
 
 Use a fresh name for each replay. Every database is a separate local PostgreSQL 16 profile.
-Run one app listener per checkout at a time. Stop the listener with Ctrl-C before changing
-profiles. If port 8090 is already in use, prefix `just demo` with a free loopback port, such
-as `PORT=8095`, and change the port in the browser URL.
+`just demo` starts the app listener and the Stage 04 screening worker against the sourced
+profile. Ctrl-C stops both. Run one `just demo` per checkout at a time and stop it before
+changing profiles. If port 8090 is already in use, prefix `just demo` with a free loopback
+port, such as `PORT=8095`, and change the port in the browser URL.
 
 Open [local sign-in](http://127.0.0.1:8090/sign-in) after each startup. The alias values in the
 ignored `.keys/course-credentials.json` file are one-time codes. Use a separate browser profile
@@ -51,13 +52,13 @@ just demo
 ```
 
 Follow the [four-page PDF walkthrough](evaluation-mock.md#four-page-cv-and-human-review-replay).
-Upload the high-fit PDF as `SI_RECRUITER` at tier 1. Verify the queued job before running the
-installed worker. In a second terminal at the repository root, source the same profile and run
-`just worker --scope silico-reference --once`. Open the finished review, check the page 3
-citation and missing qualification, save a **Shortlist** Disposition and approve revision 1.
-Compare the changed and low-fit fixtures using another upload and worker poll for each.
+Upload the high-fit PDF as `SI_RECRUITER` at tier 1. The upload returns **CV accepted** with
+the job at **Queued**. The status updates on its own to **Completed** or **Manual triage**
+within a few seconds. Open the finished review, check the page 3 citation and missing
+qualification, save a **Shortlist** Disposition and approve revision 1. Compare the changed
+and low-fit fixtures with one upload each.
 
-Repeat the high-fit review as `CB_T3` at tier 3 using `just worker --scope carbon-bank --once`.
+Repeat the high-fit review as `CB_T3` at tier 3.
 Use `CB_T2` in a separate browser profile to check denial on the tier-3 review. The full
 [fixture inventory](../../../tests/screening/fixtures/README.md) identifies the refusal case.
 
@@ -73,9 +74,9 @@ just demo
 
 Follow the [live handoff](evaluation-mock.md#live-screening-to-guest-review). Start from the
 empty Sharing picker. Use the [live positive PDF](../../../tests/screening/fixtures/fixture-s05-live-approved-cv.pdf)
-and run the installed worker. In **Screening**, save a **Shortlist** Disposition and approve
-its exact revision to create the first guest-safe projection. Publish that revision, redeem
-in a separate no-seat profile and reload. Then upload and process the
+and wait for its status to reach **Completed**. In **Screening**, save a **Shortlist**
+Disposition and approve its exact revision to create the first guest-safe projection.
+Publish that revision, redeem in a separate no-seat profile and reload. Then upload and process the
 [guest refusal PDF](../../../tests/screening/fixtures/fixture-s05-live-held-cv.pdf). Save a new
 human Disposition and try to approve it. The review retains the Disposition and provides
 correction guidance. The refused revision stays out of the picker.
@@ -118,9 +119,9 @@ The migration graph should have one head, `0006`.
 
 ## Reset one synthetic database
 
-The database persists across listener restarts. To start over, stop the listener and any
-worker for the profile and replace the example name below with the exact synthetic profile
-you intend to erase. This removes that profile's Docker container and volume.
+The database persists across listener restarts. To start over, stop `just demo` and any
+separate worker for the profile. Replace the example name below with the exact synthetic
+profile you intend to erase. This removes that profile's Docker container and volume.
 
 ```sh
 just db-reset week3-live-silico

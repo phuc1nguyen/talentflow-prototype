@@ -1,0 +1,10 @@
+{% set settled = job.status in ("completed", "triage") %}
+<div id="job-state" aria-live="polite"{% if not settled %} hx-get="{{ url_for('intake_job_state', job_id=job.id.value).path }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <p>{{ "Manual triage" if job.triage_reason else job.status.value | capitalize }}</p>
+  {% if job.triage_reason %}
+  <p>{{ job.triage_reason.value | replace("_", " ") | capitalize }}. Review the CV manually.</p>
+  {% elif not settled %}
+  <p>This status updates when the worker finishes.</p>
+  {% endif %}
+  <p><a href="{{ url_for('screening_job', job_id=job.id.value) }}">Open screening review</a></p>
+</div>

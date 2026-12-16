@@ -2,5 +2,6 @@
 {% block title %}CV accepted{% endblock %}
 {% block content %}
 <h1>CV accepted</h1>
+<div hx-get="{{ state_url }}" hx-trigger="load" hx-swap="outerHTML"></div>
 <p><a href="{{ status_url }}">Check job status</a></p>
 {% endblock %}

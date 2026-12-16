@@ -15,6 +15,10 @@ the lease token, attempt and expiry again before it records completion and one a
 or a manual-triage reason. An abandoned lease triggers a retry. After the third expired attempt
 the job moves to manual triage.
 
+`just demo` runs the course listener and a worker that polls every synthetic scope as one
+process tree ([the demo launcher](../../scripts/demo_launcher.py)). Stopping it stops both.
+`just worker` polls selected scopes on its own.
+
 The local worker extracts every page of a text-layer PDF in order. It applies the existing model redaction
 profile before the deterministic mock receives text. The standalone mock documents its safe input
 format, advisory bands and exact page citations. See [the intake guide](intake.md) and

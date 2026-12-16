@@ -194,6 +194,37 @@ def test_recruiter_sees_evidence_saves_and_approves_exact_revision(
     assert conn.execute(text("SELECT count(*) FROM screening_approvals")).scalar_one() == 0
 
 
+POLLING = 'hx-trigger="every 2s"'
+
+
+@pytest.mark.parametrize(
+  ("fixture", "settled"),
+  [(HIGH, "<p>Completed</p>"), ("fixture-s04-model-refused-cv.pdf", "<p>Manual triage</p>")],
+)
+def test_job_status_polls_until_the_worker_settles_the_job(
+  demo: Demo, database: Database, fixture: str, settled: str
+) -> None:
+  browser = demo.browser("SI_RECRUITER")
+  status_url, _ = _submit(browser, SI_SHARE, fixture, 1)
+  state_url = f"{status_url}/state"
+  page = browser.get(status_url, headers={"Accept": "text/html"})
+  queued = browser.get(state_url)
+  assert queued.status_code == 200 and queued.headers["Cache-Control"] == "no-store"
+  assert "<p>Queued</p>" in queued.text
+  for markup in (page.text, queued.text):
+    assert f'hx-get="{state_url}" {POLLING} hx-swap="outerHTML"' in markup
+
+  _poll(database, "silico-reference")
+
+  for markup in (
+    browser.get(status_url, headers={"Accept": "text/html"}).text,
+    browser.get(state_url).text,
+  ):
+    assert settled in markup
+    assert "hx-get" not in markup and POLLING not in markup
+  assert demo.browser("SI_RECRUITER_OTHER_POD").get(state_url).status_code == 404
+
+
 def test_low_fit_has_no_automatic_decision_or_delivery(
   demo: Demo, database: Database, postgres: Postgres
 ) -> None:
