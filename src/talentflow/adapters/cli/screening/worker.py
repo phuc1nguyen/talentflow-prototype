@@ -3,7 +3,7 @@
 import argparse
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
 
@@ -35,7 +35,10 @@ def poll_scope(text: str) -> RecruiterScope:
     raise argparse.ArgumentTypeError(f"expected TENANT:PODS:CLEARANCE, got {text!r}") from None
 
 
-def _process(inference: Inference, data: ScreeningInput) -> Screened:
+type InferenceRoute = Callable[[ConfidentialityTier], Inference]
+
+
+def _process(route: InferenceRoute, data: ScreeningInput) -> Screened:
   """A small, text-layer-only PDF adapter for the queue runner."""
   pages = read_text_pages(data.pdf)
   if pages is None:
@@ -44,7 +47,7 @@ def _process(inference: Inference, data: ScreeningInput) -> Screened:
   safe = redact(pages, name=data.name, profile=Profile.model)
   if isinstance(safe, Refused):
     return TriageReason.model_input_refused
-  return infer(inference, safe.pages, data.policy)
+  return infer(route(data.tier), safe.pages, data.policy)
 
 
 @dataclass(frozen=True)
@@ -65,11 +68,12 @@ def worker_options(argv: Sequence[str]) -> WorkerOptions:
 def run_worker(
   queue: JobQueue,
   inputs: ScreeningInputs,
-  inference: Inference,
+  route: InferenceRoute,
   options: WorkerOptions,
   events: EventSink,
 ) -> int:
-  process = partial(_process, inference)
+  """`route` picks the model for each Candidate's Confidentiality Tier."""
+  process = partial(_process, route)
   try:
     while True:
       worked = False

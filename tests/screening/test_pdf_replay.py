@@ -36,7 +36,7 @@ from talentflow.adapters.postgres.shortlists.seed_input import (
   OVERLAP_PAGES,
 )
 from talentflow.adapters.telemetry.memory import MemorySink
-from talentflow.core.screening.inference import Criterion, EvaluationPolicy, Scored
+from talentflow.core.screening.inference import Criterion, EvaluationPolicy, Reply, Scored, score
 from talentflow.core.screening.queue import TriageReason
 from talentflow.core.screening.worker import ScreeningInput
 from talentflow.core.tenancy import ConfidentialityTier, JobId, RecruiterScope, RequisitionId
@@ -129,7 +129,8 @@ def test_fixtures_round_trip_native_page_text_and_legacy_cap_counterfactual() ->
   for pages, later, capped_score in ((high_pages, AUDIT, 0.60), (changed_pages, QUEUE, 0.25)):
     model_input = "\n".join(assert_safe(pages).pages)
     assert model_input.index(later) > 4096
-    assert DeterministicInference().evaluate((model_input[:4096],), POLICY).score == capped_score
+    found = DeterministicInference().evaluate((model_input[:4096],), POLICY).outcome
+    assert isinstance(found, Scored) and score(found.matched, POLICY) == capped_score
 
 
 @pytest.mark.parametrize("refused", (False, True), ids=("model-safe", "model-refused"))
@@ -137,19 +138,19 @@ def test_worker_calls_the_evaluator_only_with_model_safe_pdf_text(refused: bool)
   seen: list[tuple[str, ...]] = []
 
   class Observed(DeterministicInference):
-    def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> Scored:
+    def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> Reply:
       seen.append(pages)
       assert policy == POLICY
       return super().evaluate(pages, policy)
 
   pdf = fixture_bytes("model-refused" if refused else "si-high")
   queue = ProbeQueue(job=CLAIM)
-  inputs = ProbeInputs(ScreeningInput(pdf, NAME, POLICY, REQUISITION))
+  inputs = ProbeInputs(ScreeningInput(pdf, NAME, POLICY, REQUISITION, ConfidentialityTier.standard))
   assert (
     worker.run_worker(
       queue,
       inputs,
-      Observed(),
+      lambda _tier: Observed(),
       worker.worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
       MemorySink(),
     )
@@ -361,7 +362,9 @@ def test_pilot_scope_controls_with_the_non_owner_app_login(
       assert connection.execute(marker, {"candidate": stamped}).all() == []
     assert inputs.load(blocked_scope, high_job) is None
   model_data = inputs.load(BANK_HIGH, high_job)
-  assert model_data == ScreeningInput(high_bytes, NAME, POLICY, RequisitionId(CB_SCREEN))
+  assert model_data == ScreeningInput(
+    high_bytes, NAME, POLICY, RequisitionId(CB_SCREEN), ConfidentialityTier.exec_band_l9
+  )
   assert "exec_band_L9" not in "\n".join(extracted(high_bytes))
 
   _run_worker(postgres, "ten_carbon_bank::2")

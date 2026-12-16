@@ -47,10 +47,11 @@ from talentflow.adapters.postgres.screening import PostgresJobQueue
 from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand_off_to_screening
 from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.screening.inference import (
+  LOCAL,
   EvaluationPolicy,
   Evidence,
   Inference,
-  InferenceResult,
+  Reply,
   Scored,
 )
 
@@ -116,22 +117,21 @@ class Site:
 class LongQuotes:
   """Cites each criterion with the first 600 characters of a page that has text."""
 
-  def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> InferenceResult:
+  def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> Reply:
     cited = [number for number, page in enumerate(pages, start=1) if page.strip()]
-    return Scored(
-      0.4,
-      tuple(
-        Evidence(criterion.key, number, pages[number - 1][:600])
-        for criterion, number in zip(policy.criteria, cited, strict=False)
-      ),
-      "synthetic-long-quote-model",
+    evidence = tuple(
+      Evidence(criterion.key, number, pages[number - 1][:600])
+      for criterion, number in zip(policy.criteria, cited, strict=False)
     )
+    return Reply(Scored(evidence, "synthetic-long-quote-model"), LOCAL)
 
 
 def _screen_one(database: Database, scope: str, inference: Inference) -> None:
   inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink())))
   options = worker_options(["--scope", scope, "--once"])
-  outcome = run_worker(PostgresJobQueue(database), inputs, inference, options, MemorySink())
+  outcome = run_worker(
+    PostgresJobQueue(database), inputs, lambda _tier: inference, options, MemorySink()
+  )
   assert outcome == 0
 
 

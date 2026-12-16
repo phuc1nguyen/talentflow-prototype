@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from fastapi import FastAPI
 from sqlalchemy.exc import SQLAlchemyError
 
-from talentflow.adapters.cli.screening.worker import run_worker, worker_options
+from talentflow.adapters.cli.screening.worker import InferenceRoute, run_worker, worker_options
 from talentflow.adapters.http.access_log import redact_guest_tokens
 from talentflow.adapters.http.app import create_app
 from talentflow.adapters.http.intake import configure_intake
@@ -21,6 +21,7 @@ from talentflow.adapters.http.screening import configure_screening
 from talentflow.adapters.http.sharing import configure_sharing
 from talentflow.adapters.identity.tokens import JwtTokenVerifier, KeySet, SigningKey
 from talentflow.adapters.inference.screening.mock import DeterministicInference
+from talentflow.adapters.inference.screening.openrouter import OpenRouterInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.scorecards import PostgresScorecards
@@ -37,6 +38,7 @@ from talentflow.adapters.telemetry.guarded import GuardedSink
 from talentflow.adapters.telemetry.json_lines import JsonLinesSink
 from talentflow.config import Settings
 from talentflow.core.telemetry import EventSink
+from talentflow.core.tenancy import ConfidentialityTier
 
 
 def _load_signing_key(path: Path, key_set: KeySet, kind: str) -> SigningKey:
@@ -97,7 +99,7 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
   tokens = JwtTokenVerifier(recruiter_keys=recruiter_keys, guest_keys=guest_keys)
   app = create_app(tokens=tokens, recruiter_key=recruiter_key, lifespan=lifespan)
   intake = IntakeStore(database, hand_off_to_screening(events))
-  configure_intake(app, store=intake)
+  configure_intake(app, store=intake, real_model=settings.openrouter_api_key is not None)
   configure_screening(
     app,
     PostgresScreeningReview(database, events),
@@ -131,6 +133,19 @@ def main() -> None:
     sys.exit(str(error))
 
 
+def screening_route(settings: Settings) -> InferenceRoute:
+  """Tier 3 or higher never leaves the process; without `OPENROUTER_API_KEY`, nothing does."""
+  local = DeterministicInference()
+  if settings.openrouter_api_key is None:
+    return lambda _tier: local
+  external = OpenRouterInference(
+    settings.openrouter_api_key.get_secret_value(),
+    settings.openrouter_model,
+    settings.openrouter_spend_limit_usd,
+  )
+  return lambda tier: local if tier >= ConfidentialityTier.exec_band_l9 else external
+
+
 def _run_screening_worker(settings: Settings, argv: list[str]) -> int:
   options = worker_options(argv)
   if settings.database_url is None:
@@ -144,7 +159,7 @@ def _run_screening_worker(settings: Settings, argv: list[str]) -> int:
       events = GuardedSink(sink)
       inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(events)))
       queue = PostgresJobQueue(database)
-      return run_worker(queue, inputs, DeterministicInference(), options, events)
+      return run_worker(queue, inputs, screening_route(settings), options, events)
   finally:
     database.dispose()
 

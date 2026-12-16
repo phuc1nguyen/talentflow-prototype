@@ -43,18 +43,20 @@ from talentflow.core.screening.inference import (
   EvaluationPolicy,
   Evidence,
   Inference,
+  ModelProvider,
   Scored,
   Unavailable,
   UnavailableReason,
   Unusable,
   UnusableReason,
+  Usage,
 )
 from talentflow.core.screening.model import Band
 from talentflow.core.screening.queue import ClaimedJob, JobOutcome, TriageReason
 from talentflow.core.screening.review import Decision, ReviewFailure
 from talentflow.core.screening.worker import ScreeningInput, run_once
 from talentflow.core.telemetry import Ref, TelemetryEvent, TenantContext, UiTrigger
-from talentflow.core.tenancy import JobId
+from talentflow.core.tenancy import ConfidentialityTier, JobId
 from talentflow.lib.redaction import CandidateName
 
 REDACTION_NAME = NAME.for_redaction()
@@ -81,8 +83,11 @@ def worker_events(
 ) -> MemorySink:
   events = MemorySink()
   options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
-  inputs = ProbeInputs(ScreeningInput(pdf, name, policy, REQUISITION))
-  assert run_worker(queue or ProbeQueue(job=CLAIM), inputs, inference, options, events) == 0
+  inputs = ProbeInputs(ScreeningInput(pdf, name, policy, REQUISITION, ConfidentialityTier.standard))
+  assert (
+    run_worker(queue or ProbeQueue(job=CLAIM), inputs, lambda _tier: inference, options, events)
+    == 0
+  )
   return events
 
 
@@ -121,6 +126,10 @@ def test_a_scored_evaluation_reports_its_band_counts_and_latency() -> None:
     "missing_criteria": 0,
     "page_count": 1,
     "latency_ms": latency,
+    "token_cost_usd": 0.0,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "provider": ModelProvider.local,
   }
 
 
@@ -139,19 +148,27 @@ def test_a_scored_evaluation_reports_its_band_counts_and_latency() -> None:
     ),
   ],
 )
-def test_a_model_failure_reports_its_reason_and_latency(
+def test_a_model_failure_reports_its_reason_latency_and_cost(
   result: Unusable | Unavailable, name: str, reason: StrEnum
 ) -> None:
-  event = only(worker_events(READABLE, FakeInference(result)), name)
+  usage = Usage(0.00125, 900, 300, ModelProvider.fireworks)
+  event = only(worker_events(READABLE, FakeInference(result, usage)), name)
 
   assert (event.ui_trigger, event.tenant_context) == (None, SILICO_POD)
   latency = event.properties["latency_ms"]
   assert isinstance(latency, float) and latency >= 0
-  assert event.properties == CLAIM_REFS | {"reason": reason, "latency_ms": latency}
+  assert event.properties == CLAIM_REFS | {
+    "reason": reason,
+    "latency_ms": latency,
+    "token_cost_usd": 0.00125,
+    "prompt_tokens": 900,
+    "completion_tokens": 300,
+    "provider": ModelProvider.fireworks,
+  }
 
 
 def test_a_quote_off_its_page_reports_the_verified_unusable_reason() -> None:
-  scored = Scored(0.9, (Evidence("sql", 1, "Nguyen Van An"),), "synthetic-model")
+  scored = Scored((Evidence("sql", 1, "Nguyen Van An"),), "synthetic-model")
   event = only(worker_events(READABLE, FakeInference(scored)), "screening.evaluation_unusable")
 
   assert event.properties["reason"] is UnusableReason.evidence_not_on_page
@@ -250,7 +267,9 @@ def screened(
   inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink())))
   options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
   queue = PostgresJobQueue(database)
-  assert run_worker(queue, inputs, DeterministicInference(), options, MemorySink()) == 0
+  assert (
+    run_worker(queue, inputs, lambda _tier: DeterministicInference(), options, MemorySink()) == 0
+  )
   return browser, job
 
 

@@ -65,7 +65,9 @@ class HandedOffInputs:
         for criterion in cv.policy.criteria
       ),
     )
-    return ScreeningInput(pdf=cv.pdf, name=cv.name, policy=policy, requisition=cv.requisition)
+    return ScreeningInput(
+      pdf=cv.pdf, name=cv.name, policy=policy, requisition=cv.requisition, tier=cv.tier
+    )
 
 
 class HandedOffSubjects:

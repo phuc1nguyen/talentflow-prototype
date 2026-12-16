@@ -308,6 +308,7 @@ def app_settings(postgres: Postgres, keys: TokenKeys, key_dir: Path) -> Settings
     guest_signing_key_path=pems["guest"],
     recruiter_signing_key_path=pems["recruiter"],
     database_url=SecretStr(postgres.app_url),
+    openrouter_api_key=None,
   )
 
 

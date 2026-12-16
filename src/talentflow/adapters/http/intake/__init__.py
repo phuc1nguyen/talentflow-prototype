@@ -44,10 +44,12 @@ FIELDS = frozenset(
 @dataclass(frozen=True)
 class _Intake:
   store: IntakeStore
+  real_model: bool
 
 
-def configure_intake(app: FastAPI, *, store: IntakeStore) -> None:
-  app.state.intake = _Intake(store)
+def configure_intake(app: FastAPI, *, store: IntakeStore, real_model: bool = False) -> None:
+  """`real_model` says the worker sends Tiers 1 and 2 to a real model, not the mock."""
+  app.state.intake = _Intake(store, real_model)
 
 
 def _intake(request: Request) -> _Intake | None:
@@ -70,6 +72,7 @@ def _home(
     tiers=range(1, int(recruiter.scope.clearance) + 1),
     operation_key=secrets.token_hex(16),
     samples=SAMPLES.values(),
+    real_model=intake.real_model,
     error=error,
   )
 

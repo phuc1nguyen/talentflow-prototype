@@ -36,7 +36,7 @@ from talentflow.adapters.postgres.screening.tables import approvals, disposition
 from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand_off_to_screening
 from talentflow.adapters.postgres.shortlists.seed import seed_stage05
 from talentflow.adapters.telemetry.memory import MemorySink
-from talentflow.core.screening.inference import EvaluationPolicy, InferenceResult, Scored
+from talentflow.core.screening.inference import LOCAL, EvaluationPolicy, Reply, Scored
 from talentflow.core.screening.review import Approval, Decision, Disposition, ReviewFailure
 from talentflow.core.tenancy import (
   ActorId,
@@ -59,7 +59,7 @@ def _poll(database: Database, worker: str) -> None:
     run_worker(
       queue,
       HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink()))),
-      DeterministicInference(),
+      lambda _tier: DeterministicInference(),
       worker_options(["--scope", worker, "--once"]),
       MemorySink(),
     )
@@ -488,32 +488,37 @@ def test_app_role_intake_allows_clearance_marker_only_on_tier_three(
     attempt.rollback()
 
 
-class FixedScore:
-  def __init__(self, score: float) -> None:
-    self.score = score
+class CitesOnly:
+  """Cites the mock's Evidence for the named criteria alone."""
 
-  def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> InferenceResult:
-    return Scored(self.score, (), "synthetic-fixed-model")
+  def __init__(self, *keys: str) -> None:
+    self.keys = keys
+
+  def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> Reply:
+    found = DeterministicInference().evaluate(pages, policy).outcome
+    assert isinstance(found, Scored)
+    cited = tuple(evidence for evidence in found.matched if evidence.criterion in self.keys)
+    return Reply(Scored(cited, "synthetic-fixed-model"), LOCAL)
 
 
 @pytest.mark.parametrize(
-  ("score", "band", "reasoned"),
+  ("cited", "score", "band", "reasoned"),
   [
-    (0.9, "strong", False),
-    (0.6, "partial", False),
-    (0.4, "low", True),
-    (0.1, "insufficient", True),
+    (("sql", "queue", "audit"), 0.85, "strong", False),
+    (("queue", "audit"), 0.6, "partial", False),
+    (("queue",), 0.35, "low", True),
+    ((), 0.0, "insufficient", True),
   ],
 )
 def test_the_server_requires_a_20_character_rationale_for_low_and_insufficient_bands(
-  demo: Demo, database: Database, score: float, band: str, reasoned: bool
+  demo: Demo, database: Database, cited: tuple[str, ...], score: float, band: str, reasoned: bool
 ) -> None:
   browser = demo.browser("SI_RECRUITER")
   _, url = _submit(browser, SI_SHARE, HIGH, 1)
   run_worker(
     PostgresJobQueue(database),
     HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink()))),
-    FixedScore(score),
+    lambda _tier: CitesOnly(*cited),
     worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
     MemorySink(),
   )

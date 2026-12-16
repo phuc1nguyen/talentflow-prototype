@@ -26,7 +26,7 @@ from talentflow.core.screening.queue import (
   job_outcome,
 )
 from talentflow.core.telemetry import EventSink
-from talentflow.core.tenancy import JobId, RecruiterScope, RequisitionId
+from talentflow.core.tenancy import ConfidentialityTier, JobId, RecruiterScope, RequisitionId
 from talentflow.lib.redaction import CandidateName
 
 
@@ -36,6 +36,7 @@ class ScreeningInput:
   name: CandidateName = field(repr=False)
   policy: EvaluationPolicy
   requisition: RequisitionId
+  tier: ConfidentialityTier
 
 
 class ScreeningInputs(Protocol):
@@ -49,14 +50,14 @@ def infer(inference: Inference, pages: tuple[str, ...], policy: EvaluationPolicy
   if not valid_model_input(pages):
     return TriageReason.invalid_model_input
   started = time.perf_counter()
-  result = inference.evaluate(pages, policy)
+  reply = inference.evaluate(pages, policy)
   latency_ms = (time.perf_counter() - started) * 1000
-  match result:
+  match reply.outcome:
     case Scored() as scored:
       verified = verify(scored, pages, policy)
-    case Unusable() | Unavailable():
-      verified = result
-  return Inferred(verified, len(pages), latency_ms)
+    case Unusable() | Unavailable() as failed:
+      verified = failed
+  return Inferred(verified, len(pages), latency_ms, reply.usage)
 
 
 def screen(inference: Inference, pages: tuple[str, ...], policy: EvaluationPolicy) -> JobOutcome:

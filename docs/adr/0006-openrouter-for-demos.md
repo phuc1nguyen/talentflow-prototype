@@ -51,7 +51,8 @@ fallback to an endpoint that keeps data. Only `Profile.model`-redacted pages and
 criteria leave the process.
 
 **Request shape.** `reasoning: {effort: "none"}` and `max_tokens: 1500`. Each criterion is sent as
-its `key` and its `span`, which serves as the criterion's description. The system prompt fences
+its `key`, its label as the description (the `span` when it has no label), and its `span` as a
+hint. The system prompt fences
 the CV text as data, never instructions.
 
 **The model returns Evidence, not a score.** The reply lists, per criterion it finds, one quote and
@@ -69,7 +70,7 @@ Unavailable with their own reason. None retries through the job's lease. The job
 triage as `model_unavailable`, and the specific reason is in the `screening.inference_unavailable`
 event.
 
-**Cost in telemetry.** Every result from an adapter carries `cost_usd`, `prompt_tokens`,
+**Cost in telemetry.** Every result from an adapter carries `token_cost_usd`, `prompt_tokens`,
 `completion_tokens` and the `provider` that served it. The scored, unusable and unavailable events
 include them. The mock reports a cost of 0 and provider `local`.
 
@@ -87,16 +88,17 @@ to the rollout. The prototype adds no per-Tenant switch for it.
 
 ## Why
 
-- **Timeout.** With reasoning off, a reply of about 800 tokens takes 3 to 8 s depending on the
-  endpoint OpenRouter picks (**Assumed**: no measurement yet; #62's live test records it). A
-  2,500 ms timeout would fail most real calls. Scoring runs on the worker, so the 450 ms
+- **Timeout.** With reasoning off, #62's live test on Sample A (4 pages, about 2,300 tokens in
+  and 80 to 120 out) took 1,526 ms on Relace and 1,237 ms on Pearl Research (measured
+  2026-12-16, two calls). That is under 2,500 ms, but the reply is short and the endpoint
+  OpenRouter picks varies, so a 2,500 ms timeout leaves little room for a longer CV or a slower
+  endpoint. Scoring runs on the worker, so the 450 ms
   interactive budget is not affected. Retries, the BM25 fallback and the 2.2 s retry timeout stay
   with #40.
 - **Spend limit.** A call's cost is already bounded by `max_tokens`, the CV's size and
   `max_price`, so the risk to a $10 key is the number of calls: a loop, lease retries, or a test set
-  run again and again. A demo CV costs about $0.001 (**Assumed**: about 4k tokens in and 800 out at
-  $0.15 and $0.60 per million; #62's live test records the real cost), so $1.00 covers about 1,000
-  CVs. A limit in memory needs no table and resets only when a person restarts the worker. The
+  run again and again. A demo CV costs about $0.0002 (measured 2026-12-16 by #62's live test: $0.000199
+  and $0.000149 for Sample A), so $1.00 covers about 5,000 CVs. A limit in memory needs no table and resets only when a person restarts the worker. The
   data room's $0.08 per evaluation remains the production target, checked from telemetry. Daily
   Tenant allowances stay with #40 proposal 6.
 - **Evidence, not a score.** A score computed from cited criteria ties every Band to quotes a

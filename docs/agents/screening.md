@@ -25,16 +25,32 @@ the job moves to manual triage.
 
 The local worker extracts every page of a text-layer PDF in order. It applies the existing model redaction
 profile before any model receives text. Models sit behind the `Inference` port in
-`core/screening/inference.py`. An adapter returns `Scored`, `Unusable` or `Unavailable`. The
-composition root injects the deterministic mock from `adapters/inference/screening/`.
+`core/screening/inference.py`. An adapter returns a `Reply`: an outcome, which is `Scored` (the
+Evidence it cites and the model name, never a score), `Unusable` or `Unavailable`, and the call's
+`Usage` (`token_cost_usd`, `prompt_tokens`, `completion_tokens` and the `ModelProvider` that served it).
+The mock reports `LOCAL`, and a call that got no reply reports `NO_REPLY`.
+
+The worker picks the model per job from the Candidate's Confidentiality Tier, which
+`ScreeningInput` carries from the upload. `screening_route` in the composition root builds that
+choice. Without `OPENROUTER_API_KEY` every Tier gets the deterministic mock from
+`adapters/inference/screening/mock.py`. With it, Tier 3 or higher still gets the mock, so its CV
+never leaves the process, and Tiers 1 and 2 get `OpenRouterInference` from
+`adapters/inference/screening/openrouter.py`. [ADR 0006](../adr/0006-openrouter-for-demos.md)
+fixes that adapter's rules: the pinned model, the zero-data-retention provider policy, a 20 s
+timeout with no retries, and an in-memory spend limit per worker process. It maps HTTP 402, 404
+(no qualifying endpoint), 429 and 5xx, a timeout and the spend limit to their own
+`UnavailableReason`, and a reply it cannot parse to `Unusable(malformed)`.
 
 `screen` in `core/screening/worker.py` holds every adapter to the same rules. `verify` checks that
 each Evidence quote appears on its cited page of the model-safe pages after NFC normalization and
-whitespace collapsing. It also checks that each cited criterion is in the policy and the score lies
-from 0 to 1. Any failed check makes the whole result unusable. The core, not the adapter, assigns
-the Band. An unusable result goes to manual triage with a `model_` reason, such as
-`model_evidence_not_on_page`. An unavailable result goes to manual triage as `model_unavailable`.
-Neither is retried or turned into a low score. An adapter that raises instead leaves the lease to
+whitespace collapsing, and that each cited criterion is in the policy. Any failed check makes the
+whole result unusable. Then `score` computes the Evaluation's score for every adapter: the points
+of the distinct criteria the Evidence cites, over the policy's total points. The core, not the
+adapter, assigns the score and the Band. An unusable result goes to manual triage with a `model_`
+reason, such as `model_evidence_not_on_page`. An unavailable result goes to manual triage as
+`model_unavailable`, and its specific reason goes to telemetry. Neither is retried or turned into
+a low score. `model_score_out_of_range` stays a stored triage reason for older jobs; nothing
+produces it now. An adapter that raises instead leaves the lease to
 expire and retry. See [the intake guide](intake.md) and
 [the Inference port resolution](https://github.com/phuc1nguyen/talentflow-prototype/issues/3#issuecomment-7759996939).
 
@@ -100,13 +116,16 @@ event the sink fails to take, so telemetry never fails the work it reports.
 | Event | Trigger | Refs | Properties |
 | :--- | :--- | :--- | :--- |
 | `screening.job_queued` | `upload_cv` | job, candidate, requisition | none |
-| `screening.evaluation_scored` | none | job, candidate, requisition | `band`, `score`, `matched_criteria`, `missing_criteria`, `page_count`, `latency_ms` |
-| `screening.evaluation_unusable` | none | job, candidate, requisition | `reason` (`UnusableReason`), `latency_ms` |
-| `screening.inference_unavailable` | none | job, candidate, requisition | `reason` (`UnavailableReason`), `latency_ms` |
+| `screening.evaluation_scored` | none | job, candidate, requisition | `band`, `score`, `matched_criteria`, `missing_criteria`, `page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
+| `screening.evaluation_unusable` | none | job, candidate, requisition | `reason` (`UnusableReason`), `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
+| `screening.inference_unavailable` | none | job, candidate, requisition | `reason` (`UnavailableReason`), `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
 | `screening.job_triaged` | none | job, candidate, requisition when the input was read | `reason` (`TriageReason`): `input_unavailable`, `unreadable_pdf`, `model_input_refused`, `invalid_model_input` or `attempts_exhausted` |
 | `screening.disposition_saved` | `save_disposition` | job, actor | `decision` |
 | `screening.revision_approved` | `approve_revision` | job, source_shortlist, actor | none |
 | `screening.approval_refused` | `approve_revision` | job, actor | `reason` (`ReviewFailure`) |
 
-`latency_ms` times the `Inference` call alone. Which events prove which impact statement is
+`latency_ms` times the `Inference` call alone. `token_cost_usd` and the token counts are what
+OpenRouter reported for the call, and 0 for the mock or a call that got no reply. `provider` is a
+`ModelProvider`: `local`, `none`, a hosting provider OpenRouter listed for the pinned model, or
+`other` for one added since. Which events prove which impact statement is
 decided in #19.

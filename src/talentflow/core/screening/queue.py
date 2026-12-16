@@ -79,8 +79,6 @@ def _triage(unusable: Unusable) -> TriageReason:
   match unusable.reason:
     case UnusableReason.malformed:
       return TriageReason.model_output_malformed
-    case UnusableReason.score_out_of_range:
-      return TriageReason.model_score_out_of_range
     case UnusableReason.evidence_not_on_page:
       return TriageReason.model_evidence_not_on_page
     case UnusableReason.unknown_criterion:
