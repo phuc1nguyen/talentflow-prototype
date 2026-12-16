@@ -485,7 +485,7 @@ def test_model_safe_cv_can_still_refuse_guest_approval(
 
   refused = held.approve(client)
   assert refused.status_code == 409
-  assert "Guest redaction could not prepare this CV for sharing." in refused.text
+  assert "This CV could not be prepared for Guest Review." in refused.text
   assert "upload a corrected CV" in refused.text
   assert before.disposition.rationale in client.get(held.path).text
   assert store.detail(scope, held.job) == before

@@ -29,8 +29,7 @@ class Decision(StrEnum):
 class ReviewFailure(StrEnum):
   unavailable = "unavailable"
   conflict = "conflict"
-  guest_source_unavailable = "guest_source_unavailable"
-  guest_redaction_refused = "guest_redaction_refused"
+  release_refused = "release_refused"
 
 
 def review_rationale(value: str) -> str:

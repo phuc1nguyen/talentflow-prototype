@@ -22,16 +22,10 @@ from talentflow.core.screening.review import (
 from talentflow.core.tenancy import JobId, RecruiterScope
 
 pages = RecruiterPages(__name__, label="Screening")
-_APPROVAL_ERRORS = {
-  ReviewFailure.guest_redaction_refused: (
-    "Guest redaction could not prepare this CV for sharing. Review the original CV in the "
-    "authorized workspace and upload a corrected CV for approval. Your disposition was saved."
-  ),
-  ReviewFailure.guest_source_unavailable: (
-    "The consented source CV could not be prepared for Guest Review. Check the original CV "
-    "and upload a readable, consented PDF. Your disposition was saved."
-  ),
-}
+_RELEASE_REFUSED = (
+  "This CV could not be prepared for Guest Review. Review the original CV in the authorized "
+  "workspace and upload a corrected CV for approval. Your disposition was saved."
+)
 
 
 @dataclass(frozen=True)
@@ -205,9 +199,8 @@ async def approve(
       detail="Select a shortlist revision and enter a rationale of up to 1,000 characters.",
       headers=AUTH_HEADERS,
     ) from None
-  message = _APPROVAL_ERRORS.get(outcome) if isinstance(outcome, ReviewFailure) else None
-  if message is not None:
+  if outcome is ReviewFailure.release_refused:
     return await run_in_threadpool(
-      _render_detail, request, job_id, recruiter, approval_error=message
+      _render_detail, request, job_id, recruiter, approval_error=_RELEASE_REFUSED
     )
   return _finish(request, job_id, outcome if isinstance(outcome, ReviewFailure) else None)
