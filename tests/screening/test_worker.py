@@ -153,6 +153,7 @@ def test_worker_processes_a_readable_pdf_after_model_redaction(
     (Evidence("sql", 1, SPAN),),
     (),
     MODEL,
+    ("[PII_NAME_01] - " + SPAN,),
   )
 
 
@@ -177,6 +178,7 @@ class FakeInference:
         (Evidence("sql", 1, "SQL joins"),),
         (),
         "synthetic-model",
+        ("[PII_NAME_01] - " + SPAN,),
       ),
       id="scored",
     ),
@@ -366,4 +368,5 @@ def test_worker_entrypoint_excludes_wrong_pod_and_finishes_its_job_once(
     "matched": [{"criterion": "sql", "page": 1, "quote": SPAN}],
     "missing": ["queue", "audit", "continuity"],
     "model": MODEL,
+    "pages": [SPAN],
   }

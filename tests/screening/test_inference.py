@@ -62,6 +62,7 @@ def test_verified_evidence_becomes_the_evaluation_in_policy_order() -> None:
     (Evidence("sql", 2, SQL), Evidence("queue", 3, QUEUE)),
     ("audit",),
     "synthetic-model",
+    PAGES,
   )
 
 

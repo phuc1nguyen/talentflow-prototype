@@ -1,7 +1,7 @@
 """The Inference port and the rules every adapter's result must pass to become an Evaluation."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol, cast
 from unicodedata import normalize
@@ -115,12 +115,15 @@ class Inference(Protocol):
 
 @dataclass(frozen=True)
 class Evaluation:
+  """The verified result, kept with the model-safe pages its Evidence was checked against."""
+
   policy_version: str
   score: float
   band: Band
   matched: tuple[Evidence, ...]
   missing: tuple[str, ...]
   model: str
+  pages: tuple[str, ...] = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -142,15 +145,20 @@ def band(score: float) -> Band:
   return Band.insufficient
 
 
-def _comparable(text: str) -> str:
-  return " ".join(normalize("NFC", text).split())
+def locate(quote: str, page: str) -> tuple[int, int] | None:
+  """Where the quote first sits in the NFC form of the page, any run of whitespace matching any
+  other. This is the rule `verify` holds Evidence to."""
+  words = normalize("NFC", quote).split()
+  if not words:
+    return None
+  found = re.search(r"\s+".join(map(re.escape, words)), normalize("NFC", page))
+  return found.span() if found else None
 
 
 def _on_page(evidence: Evidence, pages: tuple[str, ...]) -> bool:
   if not 1 <= evidence.page <= len(pages):
     return False
-  quote = _comparable(evidence.quote)
-  return bool(quote) and quote in _comparable(pages[evidence.page - 1])
+  return locate(evidence.quote, pages[evidence.page - 1]) is not None
 
 
 def verify(
@@ -172,4 +180,5 @@ def verify(
     tuple(sorted(scored.matched, key=lambda evidence: keys.index(evidence.criterion))),
     tuple(key for key in keys if key not in cited),
     scored.model,
+    pages,
   )
