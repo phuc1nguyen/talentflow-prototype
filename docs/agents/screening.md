@@ -16,8 +16,19 @@ or a manual-triage reason. An abandoned lease triggers a retry. After the third 
 the job moves to manual triage.
 
 The local worker extracts every page of a text-layer PDF in order. It applies the existing model redaction
-profile before the deterministic mock receives text. The standalone mock documents its safe input
-format, advisory bands and exact page citations. See [the intake guide](intake.md) and
+profile before any model receives text. Models sit behind the `Inference` port in
+`core/screening/inference.py`. An adapter returns `Scored`, `Unusable` or `Unavailable`. The
+composition root injects the deterministic mock from `adapters/inference/screening/`.
+
+`screen` in `core/screening/worker.py` holds every adapter to the same rules. `verify` checks that
+each Evidence quote appears on its cited page of the model-safe pages after NFC normalization and
+whitespace collapsing. It also checks that each cited criterion is in the policy and the score lies
+from 0 to 1. Any failed check makes the whole result unusable. The core, not the adapter, assigns
+the Band. An unusable result goes to manual triage with a `model_` reason, such as
+`model_evidence_not_on_page`. An unavailable result goes to manual triage as `model_unavailable`.
+Neither is retried or turned into a low score. An adapter that raises instead leaves the lease to
+expire and retry. The standalone mock documents its safe input format, advisory bands and page
+quotes. See [the intake guide](intake.md) and
 [the Evaluation mock](../coursework/week3/evaluation-mock.md).
 
 A Recruiter reviews the saved Evaluation at `/screening/jobs/{job_id}`. A Disposition appends

@@ -11,13 +11,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import DatabaseError
 from support import CARBON_BANK, Postgres, recruiter
 
+from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import PostgresJobQueue
 from talentflow.core.intake.model import CandidateName, CvUpload
-from talentflow.core.screening.inference import Evaluation, evaluate
-from talentflow.core.screening.queue import ClaimedJob, JobState, TriageReason
-from talentflow.core.screening.worker import ScreeningInput, run_once
+from talentflow.core.screening.queue import ClaimedJob, JobOutcome, JobState, TriageReason
+from talentflow.core.screening.worker import ScreeningInput, run_once, screen
 from talentflow.core.tenancy import (
   ActorId,
   ClientPodId,
@@ -68,11 +68,11 @@ def submit(
   return result
 
 
-def mock_processor(data: ScreeningInput) -> Evaluation:
+def mock_processor(data: ScreeningInput) -> JobOutcome:
   assert data.pdf == PDF
   assert data.name.family_accent_free == "Nguyen"
   assert data.policy.ref == "bp02-criteria-v1"
-  return evaluate(("SQL joins for case reconciliation",), data.policy)
+  return screen(DeterministicInference(), ("SQL joins for case reconciliation",), data.policy)
 
 
 def evaluation_counts(database: Database, job_id: JobId) -> list[int]:
@@ -219,14 +219,15 @@ def test_final_abandoned_attempt_moves_to_triage_without_evaluation(
   assert evaluation_counts(database, job_id) == [0, 0, 0, 0]
 
 
+@pytest.mark.parametrize("reason", list(TriageReason))
 def test_processing_refusal_goes_to_actionable_triage_without_evaluation(
-  queued: tuple[PostgresJobQueue, IntakeStore, JobId], database: Database
+  reason: TriageReason, queued: tuple[PostgresJobQueue, IntakeStore, JobId], database: Database
 ) -> None:
   queue, intake, job_id = queued
-  assert run_once(queue, intake, lambda _input: TriageReason.unreadable_pdf, SCOPE)
+  assert run_once(queue, intake, lambda _input: reason, SCOPE)
   status = queue.status(SCOPE, job_id)
   assert status is not None
-  assert (status.status, status.triage_reason) == (JobState.triage, TriageReason.unreadable_pdf)
+  assert (status.status, status.triage_reason) == (JobState.triage, reason)
   assert evaluation_counts(database, job_id) == [0, 0, 0, 0]
 
 

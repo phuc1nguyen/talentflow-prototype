@@ -28,6 +28,7 @@ from support import CARBON_BANK, Postgres, recruiter
 
 from talentflow.adapters.cli.screening import worker
 from talentflow.adapters.identity.course import OTHER_POD, REFERENCE_POD
+from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import PostgresJobQueue
@@ -36,7 +37,7 @@ from talentflow.adapters.postgres.shortlists.seed_input import (
   BILINGUAL_PAGES,
   OVERLAP_PAGES,
 )
-from talentflow.core.screening.inference import Criterion, Evaluation, EvaluationPolicy, evaluate
+from talentflow.core.screening.inference import Criterion, EvaluationPolicy, Scored
 from talentflow.core.screening.queue import TriageReason
 from talentflow.core.screening.worker import ScreeningInput
 from talentflow.core.tenancy import CandidateId, ConfidentialityTier, RecruiterScope
@@ -129,27 +130,25 @@ def test_fixtures_round_trip_native_page_text_and_legacy_cap_counterfactual() ->
   for pages, later, capped_score in ((high_pages, AUDIT, 0.60), (changed_pages, QUEUE, 0.25)):
     model_input = "\n".join(assert_safe(pages).pages)
     assert model_input.index(later) > 4096
-    assert evaluate((model_input[:4096],), POLICY).score == capped_score
+    assert DeterministicInference().evaluate((model_input[:4096],), POLICY).score == capped_score
 
 
 @pytest.mark.parametrize("refused", (False, True), ids=("model-safe", "model-refused"))
-def test_worker_calls_the_evaluator_only_with_model_safe_pdf_text(
-  refused: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_worker_calls_the_evaluator_only_with_model_safe_pdf_text(refused: bool) -> None:
   seen: list[tuple[str, ...]] = []
 
-  def observe(pages: tuple[str, ...], policy: EvaluationPolicy) -> Evaluation:
-    seen.append(pages)
-    assert policy == POLICY
-    return evaluate(pages, policy)
+  class Observed(DeterministicInference):
+    def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> Scored:
+      seen.append(pages)
+      assert policy == POLICY
+      return super().evaluate(pages, policy)
 
-  monkeypatch.setattr(worker, "evaluate", observe)
   pdf = fixture_bytes("model-refused" if refused else "si-high")
   queue = ProbeQueue(job=CLAIM)
   inputs = ProbeInputs(ScreeningInput(pdf, NAME, POLICY))
   assert (
     worker.run_worker(
-      queue, inputs, worker.worker_options(["--scope", "silico-reference", "--once"])
+      queue, inputs, Observed(), worker.worker_options(["--scope", "silico-reference", "--once"])
     )
     == 0
   )
@@ -171,6 +170,7 @@ class _Result(TypedDict):
   band: str
   matched: list[dict[str, str | int]]
   missing: list[str]
+  model: str
 
 
 def _run_worker(postgres: Postgres, scope: str) -> None:
@@ -206,23 +206,15 @@ def _assert_evaluation(
 ) -> None:
   candidate = _result(database, scope, location)
   assert candidate is not None
-  assert candidate["policy_version"] == POLICY.ref
+  assert (candidate["policy_version"], candidate["model"]) == (POLICY.ref, MODEL)
   assert (candidate["score"], candidate["band"]) == (expected.score, expected.band)
   assert tuple(candidate["missing"]) == expected.missing
   model_pages = assert_safe(extracted(pdf)).pages
   expected_matches: list[dict[str, str | int]] = []
   matched = (criterion for criterion in POLICY.criteria if criterion.key not in expected.missing)
   for criterion, page_no in zip(matched, expected.pages, strict=True):
-    start = model_pages[page_no - 1].index(criterion.span)
-    expected_matches.append(
-      {
-        "criterion": criterion.key,
-        "page": page_no,
-        "start": start,
-        "end": start + len(criterion.span),
-        "excerpt": criterion.span,
-      }
-    )
+    assert criterion.span in model_pages[page_no - 1]
+    expected_matches.append({"criterion": criterion.key, "page": page_no, "quote": criterion.span})
   assert candidate["matched"] == expected_matches
 
 

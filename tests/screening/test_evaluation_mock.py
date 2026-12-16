@@ -1,4 +1,4 @@
-"""The deterministic mock's callable and command-line contract."""
+"""The deterministic Inference mock and its command-line contract."""
 
 import json
 import subprocess
@@ -7,15 +7,17 @@ from unicodedata import normalize
 
 import pytest
 
+from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInference
 from talentflow.core.screening.inference import (
-  Citation,
   Criterion,
   Evaluation,
   EvaluationPolicy,
+  Evidence,
   InvalidEvaluationInput,
-  evaluate,
 )
 from talentflow.core.screening.model import Band
+from talentflow.core.screening.queue import JobOutcome
+from talentflow.core.screening.worker import screen
 
 MODULE = "talentflow.adapters.cli.screening.evaluation_mock"
 QUEUE_SPAN = "Hàng đợi bất đồng bộ / async job queue"
@@ -31,6 +33,10 @@ POLICY = EvaluationPolicy(
 )
 
 
+def evaluate(pages: tuple[str, ...], policy: EvaluationPolicy) -> JobOutcome:
+  return screen(DeterministicInference(), pages, policy)
+
+
 def test_literal_matches_the_first_occurrence_in_normalized_page_order() -> None:
   pages = (
     SQL_SPAN,
@@ -42,17 +48,17 @@ def test_literal_matches_the_first_occurrence_in_normalized_page_order() -> None
     policy_version="bp02-criteria-v1",
     score=0.60,
     band=Band.review,
-    matched=(
-      Citation("sql", 1, 0, 33, SQL_SPAN),
-      Citation("queue", 3, 2, 40, QUEUE_SPAN),
-    ),
+    matched=(Evidence("sql", 1, SQL_SPAN), Evidence("queue", 3, QUEUE_SPAN)),
     missing=("audit", "continuity"),
+    model=MODEL,
   )
+  later = evaluate((pages[0], "", "", pages[3]), POLICY)
+  low = evaluate((SQL_SPAN, "synthetic other experience"), POLICY)
 
   assert evaluate(pages, POLICY) == expected
   assert evaluate(tuple(normalize("NFC", page) for page in pages), POLICY) == expected
-  assert evaluate((pages[0], "", "", pages[3]), POLICY).matched[1].page == 4
-  assert evaluate((SQL_SPAN, "synthetic other experience"), POLICY).band is Band.triage
+  assert isinstance(later, Evaluation) and later.matched[1].page == 4
+  assert isinstance(low, Evaluation) and low.band is Band.triage
 
 
 @pytest.mark.parametrize(
@@ -70,13 +76,7 @@ def test_band_cutoffs(matched_points: int, band: Band) -> None:
 
   result = evaluate(("found",), policy)
 
-  assert result.band is band
-
-
-@pytest.mark.parametrize("pages", [(), ("", " \n"), ("\x00",), ("\ud800",)])
-def test_empty_or_malformed_pages_produce_no_evaluation(pages: tuple[str, ...]) -> None:
-  with pytest.raises(InvalidEvaluationInput):
-    evaluate(pages, POLICY)
+  assert isinstance(result, Evaluation) and result.band is band
 
 
 def test_invalid_policy_is_rejected_before_it_can_produce_an_evaluation() -> None:
@@ -109,8 +109,9 @@ def test_cli_returns_the_documented_json_result() -> None:
     "policy_version": "mock-v1",
     "score": 1.0,
     "band": "shortlist",
-    "matched": [{"criterion": "sql", "page": 2, "start": 0, "end": 3, "excerpt": "SQL"}],
+    "matched": [{"criterion": "sql", "page": 2, "quote": "SQL"}],
     "missing": [],
+    "model": MODEL,
   }
 
 
@@ -118,7 +119,6 @@ def test_cli_returns_the_documented_json_result() -> None:
   "request_json",
   [
     "[sensitive-invalid-json",
-    '{"pages":[],"policy":{"ref":"test","criteria":[{"key":"a","points":3,"span":"A"}]}}',
     '{"pages":[3],"policy":{"ref":"test","criteria":[{"key":"a","points":3,"span":"A"}]}}',
     '{"pages":["A"],"policy":{"ref":"test","criteria":[{"key":"a","points":true,"span":"A"}]}}',
     '{"pages":["A"],"policy":{"ref":"test","criteria":[{"key":"a","points":3,"span":9}]}}',
@@ -138,3 +138,14 @@ def test_cli_fails_closed_for_invalid_model_input(request_json: str) -> None:
   assert not process.stdout
   assert json.loads(process.stderr)["error"] == "invalid_evaluation_input"
   assert "sensitive-invalid-json" not in process.stderr
+
+
+def test_cli_routes_blank_pages_to_manual_triage() -> None:
+  request = '{"pages":[" "],"policy":{"ref":"test","criteria":[{"key":"a","points":3,"span":"A"}]}}'
+  process = subprocess.run(
+    [sys.executable, "-m", MODULE], input=request, text=True, capture_output=True, check=False
+  )
+
+  assert process.returncode == 2
+  assert not process.stdout
+  assert json.loads(process.stderr)["error"] == "invalid_model_input"

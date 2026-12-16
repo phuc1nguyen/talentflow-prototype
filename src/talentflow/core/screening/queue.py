@@ -21,6 +21,11 @@ class TriageReason(StrEnum):
   unreadable_pdf = "unreadable_pdf"
   model_input_refused = "model_input_refused"
   invalid_model_input = "invalid_model_input"
+  model_output_malformed = "model_output_malformed"
+  model_score_out_of_range = "model_score_out_of_range"
+  model_evidence_not_on_page = "model_evidence_not_on_page"
+  model_unknown_criterion = "model_unknown_criterion"
+  model_unavailable = "model_unavailable"
   attempts_exhausted = "attempts_exhausted"
 
 

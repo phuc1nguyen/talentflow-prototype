@@ -6,7 +6,7 @@ from sqlalchemy import Connection, Row, and_, insert, or_, select
 
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.screening.tables import approvals, dispositions, evaluations, jobs
-from talentflow.core.screening.inference import Citation, Evaluation
+from talentflow.core.screening.inference import Evaluation, Evidence
 from talentflow.core.screening.model import Band
 from talentflow.core.screening.queue import JobState, JobStatus, TriageReason
 from talentflow.core.screening.review import (
@@ -35,6 +35,7 @@ class _EvaluationRecord(TypedDict):
   band: str
   matched: list[dict[str, Any]]
   missing: list[str]
+  model: str
 
 
 def _evaluation(result: object) -> Evaluation | None:
@@ -45,8 +46,9 @@ def _evaluation(result: object) -> Evaluation | None:
     data["policy_version"],
     data["score"],
     Band(data["band"]),
-    tuple(Citation(**citation) for citation in data["matched"]),
+    tuple(Evidence(**evidence) for evidence in data["matched"]),
     tuple(data["missing"]),
+    data["model"],
   )
 
 

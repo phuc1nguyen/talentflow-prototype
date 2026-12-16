@@ -56,6 +56,10 @@ _Avoid_: Workflow run, job, batch
 One candidate's result within a screening run: a score, a band and evidence cited from the CV's pages.
 _Avoid_: Score, match, rating
 
+**Evidence**:
+A quote that supports one Requisition criterion, cited by its page in the model-safe CV text. It must appear on that page.
+_Avoid_: Citation, excerpt
+
 **Band**:
 Where an evaluation lands for human review: `shortlist` (0.75 and above), `review` (0.45 to 0.74) or `triage` (below 0.45).
 _Avoid_: Bucket, tier, grade

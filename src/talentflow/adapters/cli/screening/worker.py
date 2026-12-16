@@ -5,12 +5,13 @@ import sys
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import partial
 
 from talentflow.adapters.identity.course import CARBON_BANK, OTHER_POD, REFERENCE_POD, SILICO
 from talentflow.adapters.pdf import read_text_pages
-from talentflow.core.screening.inference import InvalidEvaluationInput, evaluate
+from talentflow.core.screening.inference import Inference
 from talentflow.core.screening.queue import JobOutcome, JobQueue, TriageReason
-from talentflow.core.screening.worker import ScreeningInput, ScreeningInputs, run_once
+from talentflow.core.screening.worker import ScreeningInput, ScreeningInputs, run_once, screen
 from talentflow.core.tenancy import ConfidentialityTier, RecruiterScope
 from talentflow.lib.redaction import Profile, Refused, redact
 
@@ -25,7 +26,7 @@ _POLL_SCOPES = {
 }
 
 
-def _process(data: ScreeningInput) -> JobOutcome:
+def _process(inference: Inference, data: ScreeningInput) -> JobOutcome:
   """A small, text-layer-only PDF adapter for the queue runner."""
   pages = read_text_pages(data.pdf)
   if pages is None:
@@ -34,10 +35,7 @@ def _process(data: ScreeningInput) -> JobOutcome:
   safe = redact(pages, name=data.name, profile=Profile.model)
   if isinstance(safe, Refused):
     return TriageReason.model_input_refused
-  try:
-    return evaluate(safe.pages, data.policy)
-  except InvalidEvaluationInput:
-    return TriageReason.invalid_model_input
+  return screen(inference, safe.pages, data.policy)
 
 
 @dataclass(frozen=True)
@@ -55,14 +53,17 @@ def worker_options(argv: Sequence[str]) -> WorkerOptions:
   return WorkerOptions(tuple(_POLL_SCOPES[name] for name in dict.fromkeys(scope_names)), args.once)
 
 
-def run_worker(queue: JobQueue, inputs: ScreeningInputs, options: WorkerOptions) -> int:
+def run_worker(
+  queue: JobQueue, inputs: ScreeningInputs, inference: Inference, options: WorkerOptions
+) -> int:
+  process = partial(_process, inference)
   try:
     while True:
       worked = False
       failed = False
       for scope in options.scopes:
         try:
-          worked = run_once(queue, inputs, _process, scope) or worked
+          worked = run_once(queue, inputs, process, scope) or worked
         except Exception:
           print("Screening work could not finish. Pending leases can be retried.", file=sys.stderr)
           failed = True

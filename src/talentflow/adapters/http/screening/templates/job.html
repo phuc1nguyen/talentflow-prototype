@@ -15,13 +15,13 @@
 <section>
   <h2>Advisory Evaluation</h2>
   <p>Recommendation: <strong>{{ evaluation.band.value | capitalize }}</strong> ({{ "%.2f" | format(evaluation.score) }})</p>
-  <p>Policy version {{ evaluation.policy_version }}</p>
+  <p>Policy version {{ evaluation.policy_version }} · Model {{ evaluation.model }}</p>
   <h3>Matched qualifications</h3>
   {% if evaluation.matched %}
   <p>Model-safe text from the redacted CV pages used for evaluation.</p>
   <ul>
     {% for match in evaluation.matched %}
-      <li data-criterion="{{ match.criterion }}">{{ match.criterion | replace("_", " ") | capitalize }} · Page {{ match.page }} · <q>{{ match.excerpt }}</q></li>
+      <li data-criterion="{{ match.criterion }}">{{ match.criterion | replace("_", " ") | capitalize }} · Page {{ match.page }} · <q>{{ match.quote }}</q></li>
     {% endfor %}
   </ul>
   {% else %}

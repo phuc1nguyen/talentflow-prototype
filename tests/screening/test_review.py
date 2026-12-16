@@ -27,6 +27,7 @@ from support import APP_LOGIN, Postgres
 
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
 from talentflow.adapters.identity.course import DEMO_ACTORS
+from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import (
@@ -55,7 +56,12 @@ LOW = "fixture-s04-si-low-cv.pdf"
 def _poll(database: Database, worker: str) -> None:
   queue = PostgresJobQueue(database)
   assert (
-    run_worker(queue, IntakeStore(database, queue), worker_options(["--scope", worker, "--once"]))
+    run_worker(
+      queue,
+      IntakeStore(database, queue),
+      DeterministicInference(),
+      worker_options(["--scope", worker, "--once"]),
+    )
     == 0
   )
 
@@ -110,6 +116,7 @@ def test_recruiter_sees_evidence_saves_and_approves_exact_revision(
   review = browser.get(url)
   assert review.status_code == 200 and review.headers["Cache-Control"] == "no-store"
   assert "Shortlist</strong> (0.85)" in review.text
+  assert f"Model {MODEL}" in review.text
   assert "Model-safe text from the redacted CV pages used for evaluation." in review.text
   assert "Page 3" in review.text and "Đối soát nhật ký / audit trail reconciliation" in review.text
   assert "Continuity" in review.text and "Awaiting recruiter decision" in review.text

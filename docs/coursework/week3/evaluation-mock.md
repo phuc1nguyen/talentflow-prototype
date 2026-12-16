@@ -1,8 +1,9 @@
 # Deterministic Evaluation mock
 
-The local, in-process mock evaluates model-safe pages for Stage 04. It has no model service,
-API key, network call, or database requirement. It returns an advisory Evaluation for human
-review. A valid low-fit CV can receive a `triage` band.
+The local, in-process mock is the Stage 04 adapter behind the screening Inference port. It
+evaluates model-safe pages with no model service, API key, network call, or database
+requirement. The screening core verifies its result before it becomes an advisory Evaluation
+for human review. A valid low-fit CV can receive a `triage` band.
 
 ## Run locally
 
@@ -32,9 +33,10 @@ Expected standard output (exit `0`):
   "score": 0.75,
   "band": "shortlist",
   "matched": [
-    {"criterion": "sql", "page": 2, "start": 0, "end": 33, "excerpt": "SQL joins for case reconciliation"}
+    {"criterion": "sql", "page": 2, "quote": "SQL joins for case reconciliation"}
   ],
-  "missing": ["queue"]
+  "missing": ["queue"],
+  "model": "deterministic-mock-v1"
 }
 ```
 
@@ -48,19 +50,26 @@ Expected standard output (exit `0`):
   `policy.criteria` supplies a unique nonblank `key`, a nonnegative integer `points`, and a
   nonblank literal `span`. Total points must be positive.
 - The mock normalizes pages and spans to NFC. Matching is literal and case-sensitive. Each
-  criterion contributes at most once, at its earliest page and first offset on that page.
-  The score is matched points divided by total points. The assumed thresholds are
-  `shortlist` at 0.75 and above, `review` at 0.45 and above through values below 0.75,
-  and `triage` below 0.45.
-- `matched` and `missing` follow policy order. A citation identifies the original
-  one-based PDF page and its zero-based, end-exclusive Unicode code point range within the
-  NFC model-safe page. The indexed substring is the returned `excerpt`. Blank pages stay in
-  the count. No coordinates point into original unredacted text.
-- The callable is `evaluate(pages, policy)` in `talentflow.core.screening.inference`. A
-  malformed or empty input raises `InvalidEvaluationInput` and produces no Evaluation. At the
-  command line, invalid JSON, malformed fields or policy, and wholly blank pages yield exit
-  `2`, an error and next action on standard error, and no result on standard output. Unreadable
-  PDFs and Redaction refusals require manual triage before this mock is called.
+  criterion contributes at most once, quoting its span from the earliest page that contains
+  it. The score is matched points divided by total points.
+- Every Inference adapter returns `Scored`, `Unusable` or `Unavailable`. The core then
+  verifies a `Scored` result. Each Evidence quote must appear on its cited one-based page of
+  the pages sent to the model, compared after NFC normalization and whitespace collapsing.
+  Each cited criterion must be in the policy and the score must lie from 0 to 1. One failed
+  check makes the whole result unusable.
+- The core assigns the **Assumed** Band from the score: `shortlist` at 0.75 and above,
+  `review` at 0.45 and above through values below 0.75, and `triage` below 0.45.
+- `matched` follows policy order. `missing` lists, in policy order, each criterion with no
+  Evidence. `model` names the adapter's model. Blank pages stay in the page count. No quote
+  points into original unredacted text.
+- `screen(inference, pages, policy)` in `talentflow.core.screening.worker` returns the
+  Evaluation or a manual-triage reason. An unusable result maps to a `model_` reason, such as
+  `model_evidence_not_on_page`. An adapter error or timeout maps to `model_unavailable`. A
+  failure never becomes a low score and is not retried.
+- At the command line, invalid JSON, malformed fields or a malformed policy yield exit `2` and
+  `invalid_evaluation_input` on standard error. Invalid or wholly blank pages yield exit `2`
+  and `invalid_model_input`. Neither writes a result to standard output. Unreadable PDFs and
+  Redaction refusals require manual triage before the model is called.
 
 ## Local worker
 
@@ -89,8 +98,9 @@ just worker --scope silico-reference --once
 The worker calls the same `run_once` used by tests. A claim leases one job for 60 seconds.
 An expired lease can be retried up to three attempts total. An exhausted job goes to manual
 triage. The text-layer PDF path routes unreadable, encrypted, blank or redaction-refused
-input to manual triage with no Evaluation. On valid input it calls the in-process mock and persists
-one advisory Evaluation, fenced by the active lease. Job status exposes the state without
+input to manual triage with no Evaluation. On valid input it calls the in-process mock through
+the Inference port. It persists one verified advisory Evaluation, or the manual-triage reason
+for an unusable or unavailable result, fenced by the active lease. Job status exposes the state without
 returning CV content, the original filename, or Evaluation evidence.
 
 ## Four-page CV and human review replay
@@ -109,9 +119,9 @@ it is queued. Run the worker for `silico-reference`, then follow **Open screenin
 | [Mid](../../../tests/screening/fixtures/fixture-s04-si-mid-cv.pdf) | 0.60, Review | SQL on 1, queue on 2 | Audit, continuity |
 | [Low](../../../tests/screening/fixtures/fixture-s04-si-low-cv.pdf) | 0.25, Triage | SQL on 1 | Queue, audit, continuity |
 
-The workbench labels the excerpts as model-safe text. The high-fit CV cites
-“Đối soát nhật ký / audit trail reconciliation” on PDF page 3 at `[9, 54)` in that text.
-The changed CV removes that evidence and moves “Hàng đợi bất đồng bộ / async job queue” from page 2 at `[78, 116)` to page 4 at `[74, 112)`.
+The workbench labels the quotes as model-safe text. The high-fit CV quotes
+“Đối soát nhật ký / audit trail reconciliation” on PDF page 3 of that text.
+The changed CV removes that evidence and moves “Hàng đợi bất đồng bộ / async job queue” from page 2 to page 4.
 The replay tests submit the two sets of bytes to equivalent fresh databases with the same
 actor, Requisition, policy, original filename, name, tier and consent. Both decisive spans lie
 beyond character 4,096 of the joined redacted text. Scoring only that prefix gives 0.60 for
