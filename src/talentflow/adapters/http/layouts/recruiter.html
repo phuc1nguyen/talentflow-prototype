@@ -6,12 +6,10 @@
   {% endfor %}
 </nav>
 <main>
-  {% if course_status | default("") == "signed_in" %}
-  <p><a href="/sign-out">Sign out</a></p>
-  {% elif course_status | default("") == "anonymous" %}
+  {% if signed_in %}
+  <form method="post" action="/sign-out"><button type="submit">Sign out</button></form>
+  {% else %}
   <p><a href="/sign-in">Sign in</a> to view protected data.</p>
-  {% elif course_status | default("") == "unavailable" %}
-  <p>Sign in to view protected data.</p>
   {% endif %}
   {% block content %}{% endblock %}
 </main>

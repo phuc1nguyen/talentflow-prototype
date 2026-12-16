@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from talentflow.adapters.identity.course import DEMO_ACTORS, OTHER_POD, REFERENCE_POD
 from talentflow.adapters.postgres import Database
 from talentflow.core.sharing.projection import ApprovedShortlist
 from talentflow.core.tenancy import (
@@ -14,6 +13,7 @@ from talentflow.core.tenancy import (
   RecruiterScope,
   RequisitionId,
   SourceShortlistId,
+  TenantId,
 )
 from talentflow.lib.redaction import CandidateName, Refused
 
@@ -34,17 +34,17 @@ class _Approver:
   requisition_id: RequisitionId
 
 
-def _fixture_approver(alias: str, pod_id: ClientPodId | None, requisition_id: str) -> _Approver:
-  actor = DEMO_ACTORS[alias]
-  scope = actor.scope
-  if not isinstance(scope, RecruiterScope):
-    raise ValueError("A Stage 05 fixture approver needs a Recruiter scope")
-  return _Approver(actor.actor_id, scope, pod_id, RequisitionId(requisition_id))
+def _fixture_approver(actor: str, tenant: str, pod: str | None, requisition: str) -> _Approver:
+  pod_id = ClientPodId(pod) if pod else None
+  scope = RecruiterScope(
+    TenantId(tenant), frozenset({pod_id} if pod_id else ()), ConfidentialityTier.restricted
+  )
+  return _Approver(ActorId(actor), scope, pod_id, RequisitionId(requisition))
 
 
-_REF = _fixture_approver("SI_RECRUITER", REFERENCE_POD, "req_2c7hn5q8")
-_OTHER = _fixture_approver("SI_RECRUITER_OTHER_POD", OTHER_POD, "req_9k2mz7r6")
-_CB = _fixture_approver("CB_T2", None, "req_7w3vk2r9")
+_REF = _fixture_approver("act_2c7hn5q8", "ten_silico", "pod_7p2m", "req_2c7hn5q8")
+_OTHER = _fixture_approver("act_9k2mz7r6", "ten_silico", "pod_8v6n", "req_9k2mz7r6")
+_CB = _fixture_approver("act_5y4js6t8", "ten_carbon_bank", None, "req_7w3vk2r9")
 REFERENCE_SCOPE = _REF.scope
 OTHER_POD_SCOPE = _OTHER.scope
 CARBON_SCOPE = _CB.scope

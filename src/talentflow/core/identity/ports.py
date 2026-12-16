@@ -2,8 +2,7 @@
 
 from typing import Protocol
 
-from talentflow.core.identity.model import Rejection, Reviewer
-from talentflow.core.tenancy import RecruiterScope
+from talentflow.core.identity.model import Recruiter, Rejection, Reviewer
 
 
 class TokenVerifier(Protocol):
@@ -12,8 +11,8 @@ class TokenVerifier(Protocol):
   Neither raises on a bad token: a refusal is a value the caller must handle.
   """
 
-  def recruiter(self, token: str) -> RecruiterScope | Rejection:
-    """A recruiter token's Scope; a guest token is refused here, whatever it claims."""
+  def recruiter(self, token: str) -> Recruiter | Rejection:
+    """A recruiter token's Recruiter; a guest token is refused here, whatever it claims."""
     ...
 
   def reviewer(self, token: str) -> Reviewer | Rejection:

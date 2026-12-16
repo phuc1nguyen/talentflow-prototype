@@ -2,7 +2,6 @@
 {% block title %}Sharing{% endblock %}
 {% macro action_form(action, label, source, revision, prior=none, grant=none) %}
 <form method="post" action="/sharing/{{ action }}">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="operation_key" value="{{ new_operation_key() }}">
   <input type="hidden" name="source" value="{{ source.value }}">
   <input type="hidden" name="revision" value="{{ revision }}">

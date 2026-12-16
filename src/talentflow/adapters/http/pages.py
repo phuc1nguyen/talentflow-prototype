@@ -19,8 +19,6 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
-from talentflow.adapters.http.course_security import course_session
-
 HERE = Path(__file__).parent
 LAYOUTS = HERE / "layouts"
 STATIC = HERE / "static"
@@ -32,6 +30,8 @@ PAGE_HEADERS = {
 }
 # A guest URL carries the link's token: keep it out of Referer headers and shared caches.
 GUEST_HEADERS = {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+# A recruiter page shows one Recruiter's Tenant data: keep it out of shared caches.
+AUTH_HEADERS = PAGE_HEADERS | {"Cache-Control": "no-store", "Referrer-Policy": "same-origin"}
 
 
 @dataclass(frozen=True)
@@ -64,12 +64,10 @@ class RecruiterPages:
     )
 
   def render(self, request: Request, template: str, **context: Any) -> HTMLResponse:
-    course_enabled = getattr(request.app.state, "course_browser", None) is not None
-    context["course_status"] = (
-      "signed_in" if course_session(request) else "anonymous" if course_enabled else "unavailable"
-    )
-    headers = PAGE_HEADERS | ({"Cache-Control": "no-store"} if course_enabled else {})
-    return self.templates.TemplateResponse(request, template, context, headers=headers)
+    """The layout offers sign-out once a handler's `RecruiterAuth` or `SignedInRecruiter`
+    verified the request, which records the Recruiter on `request.state`."""
+    context.setdefault("signed_in", getattr(request.state, "recruiter", None) is not None)
+    return self.templates.TemplateResponse(request, template, context, headers=AUTH_HEADERS)
 
 
 class GuestPages:

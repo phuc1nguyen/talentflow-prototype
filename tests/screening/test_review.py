@@ -1,4 +1,4 @@
-"""Recruiter review through the course app and scoped Postgres application login."""
+"""Recruiter review through the HTTP app and scoped Postgres application login."""
 
 import html
 import re
@@ -14,7 +14,6 @@ from intake.test_stage04_http import (
   FORM_HEADERS,
   SI_SHARE,
   Demo,
-  form_nonce,
   job_location,
   upload_cv,
   upload_fields,
@@ -66,7 +65,7 @@ def _poll(database: Database, worker: str) -> None:
 
 
 def _submit(browser: TestClient, requisition: str, fixture: str, tier: int) -> tuple[str, str]:
-  fields = upload_fields(browser) | {
+  fields = upload_fields() | {
     "confidentiality_tier": str(tier),
     "operation_key": uuid4().hex,
   }
@@ -90,10 +89,10 @@ def _save(
       "SI_RECRUITER",
       SI_SHARE,
       1,
-      "silico-reference",
+      "ten_silico:pod_7p2m:2",
       ["SI_RECRUITER_OTHER_POD", "SI_NO_POD", "CB_T3"],
     ),
-    ("CB_T3", CB_SCREEN, 3, "carbon-bank", ["CB_T2", "SI_RECRUITER"]),
+    ("CB_T3", CB_SCREEN, 3, "ten_carbon_bank::3", ["CB_T2", "SI_RECRUITER"]),
   ],
 )
 def test_recruiter_sees_evidence_saves_and_approves_exact_revision(
@@ -119,20 +118,17 @@ def test_recruiter_sees_evidence_saves_and_approves_exact_revision(
   assert "Model-safe text from the redacted CV pages used for evaluation." in review.text
   assert "Page 3" in review.text and "Đối soát nhật ký / audit trail reconciliation" in review.text
   assert "Continuity" in review.text and "Awaiting recruiter decision" in review.text
-  nonce = form_nonce(review)
   disposition = {
-    "csrf": nonce,
     "expected_revision": "0",
     "decision": "shortlist",
     "rationale": "The audit evidence meets the review criteria.",
   }
   approve = {
-    "csrf": nonce,
     "expected_revision": "1",
     "rationale": "Verified the selected revision.",
   }
   assert _save(browser, f"{url}/approve", approve) == 409
-  assert _save(browser, f"{url}/disposition", disposition | {"csrf": ""}) == 403
+  assert _save(browser, f"{url}/disposition", disposition, headers={}) == 403
   assert (
     _save(browser, f"{url}/disposition", disposition, headers={"Origin": "http://outside.invalid"})
     == 403
@@ -146,9 +142,8 @@ def test_recruiter_sees_evidence_saves_and_approves_exact_revision(
     assert outsider.get(status_url).status_code == 404
     assert outsider.get(url).status_code == 404
     assert url not in outsider.get("/screening/").text
-    other_nonce = form_nonce(outsider.get("/sign-out"))
-    assert _save(outsider, f"{url}/approve", approve | {"csrf": other_nonce}) == 404
-    assert _save(outsider, f"{url}/disposition", disposition | {"csrf": other_nonce}) == 404
+    assert _save(outsider, f"{url}/approve", approve) == 404
+    assert _save(outsider, f"{url}/disposition", disposition) == 404
 
   # The bound writer also respects a narrower supplied scope on a broader transaction.
   with database.transaction(ACTORS[alias].scope) as conn:
@@ -214,7 +209,7 @@ def test_low_fit_has_no_automatic_decision_or_delivery(
   with database.transaction(scope) as conn:
     before = tuple(conn.execute(counts).one())
   assert before == (0, 0, 0)
-  _poll(database, "silico-reference")
+  _poll(database, "ten_silico:pod_7p2m:2")
   with database.transaction(scope) as conn:
     assert tuple(conn.execute(counts).one()) == before
     assert conn.execute(text("SELECT count(*) FROM screening_evaluations")).scalar_one() == 1
@@ -225,7 +220,6 @@ def test_low_fit_has_no_automatic_decision_or_delivery(
   assert "Triage</strong> (0.25)" in page.text
   assert "Awaiting recruiter decision" in page.text
   fields = {
-    "csrf": form_nonce(page),
     "expected_revision": "0",
     "rationale": "Ask for more evidence.",
   }
@@ -241,7 +235,7 @@ def test_approval_joins_the_caller_transaction_and_serializes_revision_edits(
 ) -> None:
   browser = demo.browser("SI_RECRUITER")
   _, url = _submit(browser, SI_SHARE, HIGH, 1)
-  _poll(database, "silico-reference")
+  _poll(database, "ten_silico:pod_7p2m:2")
   actor = ACTORS["SI_RECRUITER"]
   scope = actor.scope
   assert isinstance(scope, RecruiterScope)
@@ -277,13 +271,11 @@ def test_stage05_guest_session_does_not_authorize_stage04(demo: Demo, database: 
   seed_stage05(database)
   recruiter = demo.browser("SI_RECRUITER")
   status_url, url = _submit(recruiter, SI_SHARE, HIGH, 1)
-  _poll(database, "silico-reference")
-  picker = recruiter.get("/sharing/")
+  _poll(database, "ten_silico:pod_7p2m:2")
   publish = recruiter.post(
     "/sharing/publish",
     headers=FORM_HEADERS,
     data={
-      "csrf": form_nonce(picker),
       "operation_key": uuid4().hex,
       "source": "ssl_7f2pk4x8",
       "revision": "1",
@@ -297,7 +289,6 @@ def test_stage05_guest_session_does_not_authorize_stage04(demo: Demo, database: 
   reviewed = guest.post(
     invitation,
     headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"},
-    data={"csrf": form_nonce(guest.get(invitation))},
     follow_redirects=False,
   )
   assert reviewed.status_code == 303
@@ -347,7 +338,7 @@ def _expect_write_denied(
       "SI_RECRUITER",
       SI_SHARE,
       1,
-      "silico-reference",
+      "ten_silico:pod_7p2m:2",
       ("CB_T3", "SI_RECRUITER_OTHER_POD", "SI_NO_POD"),
       id="silico-tenant-and-pod",
     ),
@@ -355,7 +346,7 @@ def _expect_write_denied(
       "CB_T3",
       CB_SCREEN,
       3,
-      "carbon-bank",
+      "ten_carbon_bank::3",
       ("SI_RECRUITER", "CB_T2"),
       id="carbon-bank-tenant-and-clearance",
     ),
@@ -410,7 +401,9 @@ def test_app_role_review_policies_scope_both_tables(
 def test_app_role_review_history_is_append_only_and_approval_requires_current_shortlist(
   demo: Demo, database: Database
 ) -> None:
-  scope, review = _completed_review(demo, database, "SI_RECRUITER", SI_SHARE, 1, "silico-reference")
+  scope, review = _completed_review(
+    demo, database, "SI_RECRUITER", SI_SHARE, 1, "ten_silico:pod_7p2m:2"
+  )
   with database.transaction(scope) as conn:
     conn.execute(insert(dispositions).values(**review, revision=1, decision="shortlist"))
     conn.execute(insert(dispositions).values(**review, revision=2, decision="hold"))

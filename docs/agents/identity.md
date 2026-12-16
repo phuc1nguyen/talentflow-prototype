@@ -7,21 +7,25 @@ status: active
 
 # Identity
 
-`core/identity`, `adapters/identity/` and `adapters/http/auth.py` are joint: both owners review
-changes to them. Default authentication verifies recruiter bearer and guest invitation tokens.
-The opt-in course demo adds local actor sign-in. Sharing owns issuance and revocation of Guest
+`core/identity`, `adapters/identity/`, `adapters/http/auth.py` and `adapters/http/sign_in.py`
+own who is acting. A Recruiter presents a recruiter token, as a bearer header or through the
+sign-in cookie. A guest presents a Guest Review Link. Sharing owns issuance and revocation of Guest
 Review Links.
 
 ## Recruiter and guest JWTs
 
 | Kind | Audience | Claims | Becomes |
 |---|---|---|---|
-| Recruiter | `talentflow` | `tenant_id`, `pod_ids`, `clearance` | `RecruiterScope` |
+| Recruiter | `talentflow` | `sub` (an `act_` id), `tenant_id`, `pod_ids`, `clearance` | `Recruiter` |
 | Guest invitation | `talentflow-guest` | `tenant_id`, `shortlist_id`, `jti` (a `grl_` id) | `Reviewer` |
-| Guest continuation (course demo) | `talentflow-guest-session` | `tenant_id`, `shortlist_id`, `sid`, `purpose: "guest_continuation"` | `GuestContinuation` |
+| Guest continuation | `talentflow-guest-session` | `tenant_id`, `shortlist_id`, `sid`, `purpose: "guest_continuation"` | `GuestContinuation` |
 
 All three use Ed25519 and issuer `talentflow`. The recruiter and guest key families are separate.
-An invitation lives at most 72 hours from its signed `iat` to `exp`. The course issuer calls
+A `Recruiter` is the actor id from `sub` and the `RecruiterScope`. Every audit column that records
+who acted (Dispositions, Shortlist approvals, sharing publications, scorecard debriefs) takes
+`recruiter.actor`. A recruiter token without a valid `act_` id in `sub` is refused as `bad_claims`.
+
+An invitation lives at most 72 hours from its signed `iat` to `exp`. The sharing issuer calls
 `sign_guest` with the issuance time from the scoped Postgres transaction. Invitation verification
 allows 30 seconds of clock leeway. Sharing checks durable grant expiry at exchange.
 
@@ -33,7 +37,7 @@ is used at the clean `/guest/sharing/view` route. Sharing checks the hashed hand
 grant in Postgres for every view. See [the token adapter](../../src/talentflow/adapters/identity/tokens.py)
 and [the sharing guide](sharing.md).
 
-The `TokenVerifier` port verifies recruiter bearer tokens through `recruiter(token)` and guest
+The `TokenVerifier` port verifies recruiter tokens through `recruiter(token)` and guest
 invitations through `reviewer(token)`. Each returns its principal or a `Rejection`. A continuation
 uses its own verifier and cannot be exchanged as an invitation.
 
@@ -50,47 +54,59 @@ def review(request: Request, reviewer: ReviewerAuth) -> HTMLResponse: ...
 
 | Dependency | Reads the token from | On refusal |
 |---|---|---|
-| `RecruiterAuth` | `Authorization: Bearer` | 401 with `WWW-Authenticate: Bearer`, for every reason |
+| `RecruiterAuth` | `Authorization: Bearer`, else the `talentflow_recruiter` cookie | 401 with `WWW-Authenticate: Bearer`, for every reason |
+| `SignedInRecruiter` | the same, for a page that also renders signed out | `None` |
 | `ReviewerAuth` | the guest route's `{token}` path parameter | 410 when the link expired; 404 with one body for every other reason |
 
 The reason goes to the log, and the token never does. Guest refusals send
 `Referrer-Policy: no-referrer` and `Cache-Control: no-store`, as guest pages do. Verification
 does not check revocation: sharing checks `reviewer.link` before it reads the Shortlist.
 
+## Signing in from a browser
+
+`GET /sign-in` shows a form that takes a recruiter token. `POST /sign-in` verifies the token with
+the same `TokenVerifier` as `RecruiterAuth`, so the form accepts exactly the tokens every recruiter
+route accepts. A refused token gets 401 and the form again. An accepted token goes into the
+`talentflow_recruiter` cookie, which is HttpOnly, SameSite=Strict, and Secure on every host but
+`localhost`, `127.0.0.1` and `::1`. `POST /sign-out` clears it. The cookie holds the token itself,
+so it stops working when the token expires, and nothing is stored on the server.
+
+A state-changing request that authenticates with the cookie must come from the app's own origin:
+`Origin` must equal the request's scheme and host, and `Sec-Fetch-Site`, when present, must be
+`same-origin`. Anything else gets 403. SameSite=Strict keeps the cookie off cross-site requests,
+and this check also refuses a sibling origin on the same site. A bearer request needs neither
+header. Sign-in and sign-out check the origin the same way. See
+[the HTTP auth dependencies](../../src/talentflow/adapters/http/auth.py) and
+[the sign-in pages](../../src/talentflow/adapters/http/sign_in.py).
+
 ## Settings
 
 `RECRUITER_TOKEN_KEYS` and `GUEST_TOKEN_KEYS` hold each family's public keys as JWKS JSON, one key or
 two during a rotation, each `kid` its RFC 7638 thumbprint. Set both or neither: one alone stops
-startup. With neither, `create_app()` uses `RefuseAllTokens`, so the app and its tests run with no
-keys and every token is refused.
+startup. Serving the app needs both, plus `GUEST_SIGNING_KEY_PATH`, the PEM that sharing signs Guest
+Review Links with, which must match `GUEST_TOKEN_KEYS`. `create_app()` without a verifier uses
+`RefuseAllTokens`, so page tests run with no keys and every token is refused.
 
-## Tokens for development
+## Tokens for local use
 
-`just token recruiter ten_silico --pod pod_alpha --clearance 2` and
-`just token guest ten_silico shl_demo --hours 24` print one token each. `just token keys recruiter`
-prints the JWKS for a kind. Keys live in `.keys/`, which is gitignored, and are made on first use.
-`just dev` serves the app verifying against them.
+`just token recruiter ten_silico --actor act_2c7hn5q8 --pod pod_7p2m --clearance 2` and
+`just token guest ten_silico shl_demo --hours 24` print one synthetic token each. `--actor` is
+required and becomes `sub`. `just token keys recruiter` prints the JWKS for a kind. Keys live in
+`.keys/`, which is gitignored, and are made on first use. `just dev` serves the app verifying
+against them.
 
 ## Tests
 
 The `token_keys` fixture makes fresh Ed25519 keys per run, one per family. The token tests check
-signing, audience separation, claim validation and expiry with synthetic credentials. The
-sharing HTTP tests verify that an expired continuation returns 410 without exposing the packet.
+signing, audience separation, claim validation (`sub` included) and expiry with synthetic
+credentials. `tests/identity/test_http_auth.py` checks the sign-in cookie, its flags and the origin
+check. `tests/support.py` mints a token for each synthetic actor in `ACTORS`, and the module HTTP
+tests sign in through `/sign-in` with it.
 
-## Local course actors
+## Panel Reviewers
 
-`just demo` installs localhost sign-in for synthetic actors. It replaces the ignored
-`.keys/course-credentials.json` file at startup with mode `0600` and one bootstrap code per
-actor. Each code is consumed once per running process. Use a separate browser profile for
-each session. See [the actor registry](../../src/talentflow/adapters/identity/course.py).
-
-A signed course cookie expires after 15 minutes. The app resolves its actor and tenant against
-the current registry, which supplies the Recruiter or Reviewer scope. Keep the recruiter PEM
-and corresponding JWKS fixed to preserve an unexpired cookie across a restart. Logout clears the
-browser cookie. A copy of the old cookie remains usable until its original expiry. The existing
-recruiter bearer and guest invitation authorities retain their existing interfaces.
-
-`CourseRecruiterAuth` provides the verified actor and recruiter scope.
-`CourseReviewerAuth` provides the reviewer actor scope for exact assignment checks. The
-Scorecards adapter uses the verified Recruiter actor and the Panel's configured debrief authority. See [the HTTP auth dependencies](../../src/talentflow/adapters/http/auth.py) and
-[the tenancy guide](tenancy.md).
+Scorecards has a second kind of actor, the assigned panel Reviewer, a `ReviewerActorScope`. No
+credential names one until the scorecard grant on the guest token (#25) lands. Until then the
+scorecards adapter's `panel_reviewer` dependency names nobody, so reviewer routes answer 401, and
+the scorecards HTTP tests override it to act as a synthetic Reviewer. See
+[the scorecards guide](scorecards.md).

@@ -22,8 +22,9 @@ from talentflow.adapters.identity.tokens import (
   sign_recruiter,
   verify_guest_session,
 )
-from talentflow.core.identity import GuestReviewLinkId, Rejection, Reviewer
+from talentflow.core.identity import GuestReviewLinkId, Recruiter, Rejection, Reviewer
 from talentflow.core.tenancy import (
+  ActorId,
   ClientPodId,
   ConfidentialityTier,
   RecruiterScope,
@@ -37,6 +38,7 @@ SCOPE = RecruiterScope(
   pods=frozenset({ClientPodId("pod_alpha"), ClientPodId("pod_beta")}),
   clearance=ConfidentialityTier.restricted,
 )
+RECRUITER = Recruiter(ActorId("act_2c7hn5q8"), SCOPE)
 SHORTLIST = ShortlistScope(tenant=TenantId("ten_silico"), shortlist=ShortlistId("shl_demo"))
 LINK = GuestReviewLinkId("grl_demo")
 CONTINUATION = GuestContinuation(SHORTLIST, "s" * 43)
@@ -50,6 +52,7 @@ def recruiter_claims(**override: object) -> dict[str, object]:
     "aud": "talentflow",
     "iat": now,
     "exp": now + HOUR,
+    "sub": "act_2c7hn5q8",
     "tenant_id": "ten_silico",
     "pod_ids": ["pod_alpha"],
     "clearance": 2,
@@ -94,12 +97,12 @@ def verifier(token_keys: TokenKeys) -> JwtTokenVerifier:
   )
 
 
-def test_a_recruiter_token_yields_its_scope(
+def test_a_recruiter_token_yields_its_actor_and_scope(
   verifier: JwtTokenVerifier, token_keys: TokenKeys
 ) -> None:
-  token = sign_recruiter(token_keys.recruiter, SCOPE, lifetime=timedelta(hours=1))
+  token = sign_recruiter(token_keys.recruiter, RECRUITER, lifetime=timedelta(hours=1))
 
-  assert verifier.recruiter(token) == SCOPE
+  assert verifier.recruiter(token) == RECRUITER
 
 
 def test_a_guest_token_yields_its_reviewer(
@@ -246,7 +249,7 @@ def test_a_guest_token_is_refused_as_a_recruiter_token(
 def test_a_recruiter_token_is_refused_as_a_guest_token(
   verifier: JwtTokenVerifier, token_keys: TokenKeys
 ) -> None:
-  token = sign_recruiter(token_keys.recruiter, SCOPE, lifetime=timedelta(hours=1))
+  token = sign_recruiter(token_keys.recruiter, RECRUITER, lifetime=timedelta(hours=1))
 
   assert verifier.reviewer(token) is Rejection.unknown_key
 
@@ -294,7 +297,7 @@ def test_a_guest_token_issued_in_the_future_is_refused(
 
 def test_an_expired_token_is_refused(verifier: JwtTokenVerifier, token_keys: TokenKeys) -> None:
   past = timedelta(minutes=-2)
-  recruiter = sign_recruiter(token_keys.recruiter, SCOPE, lifetime=past)
+  recruiter = sign_recruiter(token_keys.recruiter, RECRUITER, lifetime=past)
   guest = sign_guest(token_keys.guest, LINK, SHORTLIST, lifetime=past)
 
   assert verifier.recruiter(recruiter) is Rejection.expired
@@ -314,6 +317,9 @@ def test_an_expired_token_is_refused(verifier: JwtTokenVerifier, token_keys: Tok
     {"clearance": True},
     {"shortlist_id": "shl_demo"},
     {"iss": "elsewhere"},
+    {"sub": "ten_silico"},
+    {"sub": "act_"},
+    {"sub": 7},
   ],
 )
 def test_recruiter_claims_of_the_wrong_shape_are_refused(
@@ -347,7 +353,7 @@ def test_a_guest_token_missing_a_claim_is_refused(
   assert verifier.reviewer(token) is Rejection.bad_claims
 
 
-@pytest.mark.parametrize("missing", ["tenant_id", "pod_ids", "clearance", "exp", "iat"])
+@pytest.mark.parametrize("missing", ["sub", "tenant_id", "pod_ids", "clearance", "exp", "iat"])
 def test_a_recruiter_token_missing_a_claim_is_refused(
   verifier: JwtTokenVerifier, token_keys: TokenKeys, missing: str
 ) -> None:

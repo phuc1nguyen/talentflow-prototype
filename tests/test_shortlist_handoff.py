@@ -16,7 +16,6 @@ from intake.test_stage04_http import (
   FORM_HEADERS,
   SI_SHARE,
   Demo,
-  form_nonce,
   job_location,
   upload_cv,
   upload_fields,
@@ -291,7 +290,6 @@ class LiveReview:
       f"{self.path}/approve",
       headers=FORM_HEADERS,
       data={
-        "csrf": form_nonce(client.get(self.path)),
         "expected_revision": str(revision),
         "rationale": "Evidence checked for this revision.",
       },
@@ -316,7 +314,6 @@ def _save_disposition(client: TestClient, path: str, expected_revision: int) -> 
     f"{path}/disposition",
     headers=FORM_HEADERS,
     data={
-      "csrf": form_nonce(client.get(path)),
       "expected_revision": str(expected_revision),
       "decision": "shortlist",
       "rationale": "Reviewed the page-three audit evidence.",
@@ -331,7 +328,7 @@ def _start_live_review(client: TestClient, database: Database, filename: str) ->
   response = upload_cv(
     client,
     SI_SHARE,
-    upload_fields(client) | {"operation_key": uuid4().hex},
+    upload_fields() | {"operation_key": uuid4().hex},
     filename=filename,
     content=fixture.read_bytes(),
   )
@@ -342,7 +339,7 @@ def _start_live_review(client: TestClient, database: Database, filename: str) ->
       queue,
       IntakeStore(database, queue),
       DeterministicInference(),
-      worker_options(["--scope", "silico-reference", "--once"]),
+      worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
     )
     == 0
   )
@@ -356,15 +353,11 @@ def _start_live_review(client: TestClient, database: Database, filename: str) ->
   return review
 
 
-def _publish(
-  client: TestClient, source: SourceShortlistId, revision: int, *, direct: bool = False
-) -> Response:
-  form_page = "/sign-out" if direct else "/sharing/"
+def _publish(client: TestClient, source: SourceShortlistId, revision: int) -> Response:
   return client.post(
     "/sharing/publish",
     headers=FORM_HEADERS,
     data={
-      "csrf": form_nonce(client.get(form_page)),
       "operation_key": uuid4().hex,
       "source": source.value,
       "revision": str(revision),
@@ -417,19 +410,18 @@ def test_live_approval_publishes_only_the_exact_guest_safe_revision(
       f"{review.path}/approve",
       headers=FORM_HEADERS,
       data={
-        "csrf": form_nonce(other.get("/sign-out")),
         "expected_revision": "1",
         "rationale": "Evidence checked for this revision.",
       },
       follow_redirects=False,
     )
     assert denied_approval.status_code == 404
-    assert _publish(other, review.source, 1, direct=True).status_code == 404
+    assert _publish(other, review.source, 1).status_code == 404
     assert _counts(database, other_scope) == (0, 0, 0, 0)
 
   picker = client.get("/sharing/").text
   assert review.source.value in picker and LIVE_LINE in picker
-  assert _publish(client, review.source, 2, direct=True).status_code == 404
+  assert _publish(client, review.source, 2).status_code == 404
   published = _publish(client, review.source, 1)
   assert published.status_code == 200
   invitation = re.search(r'name="invitation"[^>]*value="([^"]+)"', published.text)
@@ -440,11 +432,10 @@ def test_live_approval_publishes_only_the_exact_guest_safe_revision(
 
   guest = demo.browser()
   assert guest.get(GUEST_VIEW).status_code == 404
-  confirmation = guest.get(invitation_path)
+  assert guest.get(invitation_path).status_code == 200
   redeemed = guest.post(
     invitation_path,
     headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"},
-    data={"csrf": form_nonce(confirmation)},
     follow_redirects=False,
   )
   if redeemed.status_code != 303 or redeemed.headers.get("Location") != GUEST_VIEW:
@@ -494,7 +485,7 @@ def test_model_safe_cv_can_still_refuse_guest_approval(
   assert store.detail(scope, held.job) == before
   assert PostgresApprovedShortlists(database).get(scope, held.source, 1) is None
   assert held.source.value not in client.get("/sharing/").text
-  assert _publish(client, held.source, 1, direct=True).status_code == 404
+  assert _publish(client, held.source, 1).status_code == 404
   assert demo.browser().get(GUEST_VIEW).status_code == 404
   _assert_no_raw_text(refused.text + caplog.text, "Quillforge Ops", "Ops.join@bp02.invalid")
   assert _counts(database, scope) == (1, 0, 0, 0)
@@ -533,5 +524,5 @@ def test_retry_after_withdrawal_keeps_the_live_revision_unavailable(
     assert ProjectionWriter(connection).withdraw(review.source, 1, withdrawn_at=datetime.now(UTC))
   assert review.approve(client).status_code == 303
   assert PostgresApprovedShortlists(database).get(scope, review.source, 1) is None
-  assert _publish(client, review.source, 1, direct=True).status_code == 404
+  assert _publish(client, review.source, 1).status_code == 404
   assert _counts(database, scope) == (1, 1, 1, 0)

@@ -69,15 +69,11 @@ exactly one Shortlist, and passing nothing beyond it, is the sharing module's jo
 in the recruiter layout, every environment must escape, and the Guest Review page must render
 without navigation. A new module's home is covered the moment its pages object exists.
 
-## Local course forms
+## Signed-in pages
 
-The course app installs sign-in and logout on the exact configured loopback origin. Browser POSTs
-require both the exact Origin and a short-lived nonce matched against a host-only cookie. A
-protected actor form binds its nonce to the verified course session ID. The separately purposed
-guest check can accept browser-supplied `Origin: null` with `Sec-Fetch-Site: same-origin` and the
-matching guest nonce and cookie.
-See [the local browser guards](../../src/talentflow/adapters/http/course_security.py).
-
-Course cookies are HttpOnly and SameSite Strict. HTTPS uses Secure cookies. The HTTP demo binds
-to `127.0.0.1`, requires a loopback peer and exact request Host, and runs without proxy-header
-processing or access logs. Default module shells stay available without a database.
+A module's home declares `SignedInRecruiter` and renders for a visitor who has not signed in;
+every other recruiter route declares `RecruiterAuth`. Either one records the Recruiter on the
+request, and `RecruiterPages.render` then shows the sign-out button in the layout. Recruiter pages
+send `Cache-Control: no-store` and `Referrer-Policy: same-origin`. Forms carry no hidden nonce: the
+sign-in cookie is SameSite=Strict, and `RecruiterAuth` refuses a cookie write from another origin.
+See [the identity guide](identity.md#signing-in-from-a-browser).

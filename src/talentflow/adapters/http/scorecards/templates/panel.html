@@ -25,12 +25,11 @@
   <h2>Your submitted scorecard</h2>
   {{ responses(review, own, include_anchors=true) }}
 </section>
-{% elif csrf %}
+{% elif form %}
 <section>
   <h2>Interview rubric</h2>
   <p>Rate both criteria and give a brief reason for each rating. Your answers are final once submitted.</p>
   <form method="post" action="/scorecards/{{ review.panel_id.value }}/submit">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="rubric_revision" value="{{ review.rubric_revision }}">
     {% for criterion in review.criteria %}
     <fieldset>

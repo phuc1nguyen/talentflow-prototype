@@ -7,9 +7,9 @@ status: active
 
 # Intake
 
-Intake owns the Requisition, the CV bytes and filename, and the consented upload. The local
-course app accepts one PDF in a multipart request from a signed recruiter session. The form
-uses the shared origin and nonce guard. Consent is an explicit timestamp with an offset.
+Intake owns the Requisition, the CV bytes and filename, and the consented upload. The app
+accepts one PDF in a multipart request from a signed-in Recruiter, whose token's `sub` becomes
+the uploading actor. A cookie-authenticated upload must come from the app's own origin. Consent is an explicit timestamp with an offset.
 Structured names are normalized and have accent-free variants for redaction. Intake keeps
 the original file bytes upstream and only queues after validating the request.
 

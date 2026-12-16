@@ -7,8 +7,9 @@ status: active
 
 # Screening
 
-The Postgres queue is scoped to Tenant, Client Pod and Clearance. The worker polls explicitly
-selected synthetic scopes. It claims a row with a 60-second lease and a monotonically increasing
+The Postgres queue is scoped to Tenant, Client Pod and Clearance. The worker polls the scopes its
+command line names, one `--scope TENANT:PODS:CLEARANCE` each, such as `ten_silico:pod_7p2m:2` or
+`ten_carbon_bank::3`. It claims a row with a 60-second lease and a monotonically increasing
 attempt, then loads the consented CV and frozen policy using the scope recorded for the original
 requester. The queue and input transactions close before computation starts. Completion checks
 the lease token, attempt and expiry again before it records completion and one advisory Evaluation

@@ -9,11 +9,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
 
-from talentflow.adapters.http.auth import CourseActorAuth, CourseRecruiterAuth, CourseReviewerAuth
-from talentflow.adapters.http.course import AUTH_HEADERS
-from talentflow.adapters.http.course_security import course_browser, course_session
-from talentflow.adapters.http.pages import RecruiterPages
-from talentflow.adapters.identity.course import CourseScope, CourseSession
+from talentflow.adapters.http.auth import RecruiterAuth, SignedInRecruiter
+from talentflow.adapters.http.pages import AUTH_HEADERS, RecruiterPages
+from talentflow.core.identity import Recruiter
 from talentflow.core.scorecards import (
   DEFAULT_PANEL,
   MAX_REASON_LENGTH,
@@ -26,17 +24,18 @@ from talentflow.core.scorecards import (
   RubricResponses,
   Scorecards,
 )
-from talentflow.core.tenancy import RecruiterScope, ReviewerActorScope
+from talentflow.core.tenancy import ReviewerActorScope
 
 pages = RecruiterPages(__name__, label="Scorecards")
+type PanelActor = Recruiter | ReviewerActorScope
 
 
 def configure_scorecards(app: FastAPI, store: Scorecards) -> None:
-  app.state.course_scorecards = store
+  app.state.scorecards = store
 
 
 def _store(request: Request) -> Scorecards | None:
-  return cast("Scorecards | None", getattr(request.app.state, "course_scorecards", None))
+  return cast("Scorecards | None", getattr(request.app.state, "scorecards", None))
 
 
 def _required_store(request: Request) -> Scorecards:
@@ -56,90 +55,97 @@ def _panel_path(panel_id: str) -> PanelId:
 PanelPath = Annotated[PanelId, Depends(_panel_path)]
 
 
-def _review(
-  store: Scorecards, session: CourseSession[CourseScope], panel_id: PanelId
-) -> PanelReview:
-  recruiter_actor = session.actor_id if isinstance(session.scope, RecruiterScope) else None
-  return store.review(session.scope, panel_id, recruiter_actor=recruiter_actor)
+def panel_reviewer() -> ReviewerActorScope | None:
+  """The assigned Reviewer a request speaks for: none until the scorecard grant on the guest
+  token (#25) names one."""
+  return None
+
+
+SignedInReviewer = Annotated[ReviewerActorScope | None, Depends(panel_reviewer)]
+
+
+def panel_actor(recruiter: SignedInRecruiter, reviewer: SignedInReviewer) -> PanelActor:
+  actor = recruiter or reviewer
+  if actor is None:
+    raise HTTPException(status.HTTP_401_UNAUTHORIZED, headers=AUTH_HEADERS)
+  return actor
+
+
+def required_reviewer(reviewer: SignedInReviewer) -> ReviewerActorScope:
+  if reviewer is None:
+    raise HTTPException(status.HTTP_401_UNAUTHORIZED, headers=AUTH_HEADERS)
+  return reviewer
+
+
+PanelActorAuth = Annotated[PanelActor, Depends(panel_actor)]
+PanelReviewerAuth = Annotated[ReviewerActorScope, Depends(required_reviewer)]
+
+
+def _review(store: Scorecards, actor: PanelActor, panel_id: PanelId) -> PanelReview:
+  match actor:
+    case Recruiter(scope=scope):
+      return store.review(scope, panel_id, recruiter_actor=actor.actor)
+    case ReviewerActorScope():
+      return store.review(actor, panel_id)
 
 
 @pages.router.get("/")
-def home(request: Request) -> HTMLResponse:
-  store, session = _store(request), course_session(request)
+def home(
+  request: Request, recruiter: SignedInRecruiter, reviewer: SignedInReviewer
+) -> HTMLResponse:
+  store, actor = _store(request), recruiter or reviewer
   review = None
-  if store is not None and session is not None:
+  if store is not None and actor is not None:
     with suppress(ReviewUnavailable):
-      review = _review(store, session, DEFAULT_PANEL)
-  response = pages.render(
+      review = _review(store, actor, DEFAULT_PANEL)
+  return pages.render(
     request,
     "home.html",
     review=review,
-    signed_in=session is not None,
-    reviewer=session is not None and isinstance(session.scope, ReviewerActorScope),
+    signed_in=actor is not None,
+    reviewer=isinstance(actor, ReviewerActorScope),
   )
-  if session is not None:
-    response.headers.update(AUTH_HEADERS)
-  return response
 
 
-def _read_panel(
-  request: Request, session: CourseSession[CourseScope], panel_id: PanelId
-) -> PanelReview:
+def _read_panel(request: Request, actor: PanelActor, panel_id: PanelId) -> PanelReview:
   try:
-    return _review(_required_store(request), session, panel_id)
+    return _review(_required_store(request), actor, panel_id)
   except ReviewUnavailable:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=AUTH_HEADERS) from None
 
 
-def _form_nonce(request: Request, session: CourseSession[CourseScope], needed: bool) -> str | None:
-  if needed:
-    return course_browser(request).form_nonce(request, purpose="actor_write", binding=session.sid)
-  return None
-
-
-def _private_page(request: Request, response: HTMLResponse, csrf: str | None) -> HTMLResponse:
-  response.headers.update(AUTH_HEADERS)
-  if csrf is not None:
-    course_browser(request).set_form_cookie(response, csrf, purpose="actor_write")
-  return response
-
-
 @pages.router.get("/{panel_id}")
-def panel(request: Request, panel_id: PanelPath, session: CourseActorAuth) -> HTMLResponse:
-  review = _read_panel(request, session, panel_id)
-  reviewer = isinstance(session.scope, ReviewerActorScope)
-  own = next((item for item in review.submissions if item.actor == session.actor_id), None)
-  csrf = _form_nonce(request, session, reviewer and own is None and review.revealed_at is None)
-  response = pages.render(
+def panel(request: Request, panel_id: PanelPath, actor: PanelActorAuth) -> HTMLResponse:
+  review = _read_panel(request, actor, panel_id)
+  reviewer = isinstance(actor, ReviewerActorScope)
+  own = next((item for item in review.submissions if item.actor == actor.actor), None)
+  return pages.render(
     request,
     "panel.html",
     review=review,
     reviewer=reviewer,
     own=own,
-    csrf=csrf,
+    form=reviewer and own is None and review.revealed_at is None,
     max_reason_length=MAX_REASON_LENGTH,
   )
-  return _private_page(request, response, csrf)
 
 
 @pages.router.get("/{panel_id}/results")
-def results(request: Request, panel_id: PanelPath, session: CourseActorAuth) -> HTMLResponse:
-  review = _read_panel(request, session, panel_id)
+def results(request: Request, panel_id: PanelPath, actor: PanelActorAuth) -> HTMLResponse:
+  review = _read_panel(request, actor, panel_id)
   if review.revealed_at is None:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=AUTH_HEADERS)
-  reviewer = isinstance(session.scope, ReviewerActorScope)
-  csrf = _form_nonce(request, session, not reviewer and review.debrief is None)
-  response = pages.render(
+  reviewer = isinstance(actor, ReviewerActorScope)
+  return pages.render(
     request,
     "results.html",
     review=review,
     reviewer=reviewer,
-    actor=session.actor_id,
-    csrf=csrf,
+    actor=actor.actor,
+    form=not reviewer and review.debrief is None,
     decisions=list(DebriefDecision),
     max_reason_length=MAX_REASON_LENGTH,
   )
-  return _private_page(request, response, csrf)
 
 
 def _field(form: FormData, name: str) -> str:
@@ -149,17 +155,8 @@ def _field(form: FormData, name: str) -> str:
   return values[0]
 
 
-async def _actor_form[T](
-  request: Request, session_id: str, fields: int, parse: Callable[[FormData], T]
-) -> T:
-  browser = course_browser(request)
-  browser.require_origin(request, purpose="actor_write")
+async def _form[T](request: Request, fields: int, parse: Callable[[FormData], T]) -> T:
   async with request.form(max_files=0, max_fields=fields, max_part_size=2048) as form:
-    try:
-      nonce = _field(form, "csrf")
-    except ValueError:
-      raise HTTPException(status.HTTP_403_FORBIDDEN, headers=AUTH_HEADERS) from None
-    browser.require_form(request, nonce, purpose="actor_write", binding=session_id)
     return parse(form)
 
 
@@ -183,12 +180,12 @@ def _debrief_fields(form: FormData) -> tuple[DebriefDecision, str]:
 
 @pages.router.post("/{panel_id}/submit")
 async def submit(
-  request: Request, panel_id: PanelPath, session: CourseReviewerAuth
+  request: Request, panel_id: PanelPath, reviewer: PanelReviewerAuth
 ) -> RedirectResponse:
   store = _required_store(request)
   try:
-    revision, responses = await _actor_form(request, session.sid, 6, _answers)
-    await run_in_threadpool(store.submit, session.scope, panel_id, revision, responses)
+    revision, responses = await _form(request, 5, _answers)
+    await run_in_threadpool(store.submit, reviewer, panel_id, revision, responses)
   except ReviewUnavailable:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=AUTH_HEADERS) from None
   except ReviewConflict:
@@ -208,13 +205,13 @@ async def submit(
 
 @pages.router.post("/{panel_id}/debrief")
 async def debrief(
-  request: Request, panel_id: PanelPath, session: CourseRecruiterAuth
+  request: Request, panel_id: PanelPath, recruiter: RecruiterAuth
 ) -> RedirectResponse:
   store = _required_store(request)
   try:
-    decision, reason = await _actor_form(request, session.sid, 3, _debrief_fields)
+    decision, reason = await _form(request, 2, _debrief_fields)
     await run_in_threadpool(
-      store.save_debrief, session.scope, panel_id, session.actor_id, decision, reason
+      store.save_debrief, recruiter.scope, panel_id, recruiter.actor, decision, reason
     )
   except ReviewUnavailable:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=AUTH_HEADERS) from None

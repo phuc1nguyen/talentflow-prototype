@@ -5,7 +5,7 @@ import json
 from collections.abc import Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
 from urllib.parse import urlsplit, urlunsplit
@@ -14,11 +14,16 @@ import pytest
 import sqlalchemy
 from alembic import command
 from alembic.config import Config
+from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import Connection
 from sqlalchemy.pool import NullPool
 
-from talentflow.adapters.identity.tokens import SigningKey
+from talentflow.adapters.identity.tokens import SigningKey, sign_recruiter
 from talentflow.adapters.postgres import sqlalchemy_url
+from talentflow.config import Settings
+from talentflow.core.identity import Recruiter
 from talentflow.core.tenancy import (
   ActorId,
   ClientPodId,
@@ -257,3 +262,40 @@ def seed_scorecard_panel(postgres: Postgres) -> None:
 class TokenKeys:
   recruiter: SigningKey
   guest: SigningKey
+
+
+def app_settings(postgres: Postgres, keys: TokenKeys, key_dir: Path) -> Settings:
+  """What `build_app` needs: the app login, both public key sets and the guest signing key."""
+  guest_pem = key_dir / "guest.pem"
+  guest_pem.write_bytes(
+    keys.guest.private.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
+  )
+  guest_pem.chmod(0o600)
+  return Settings(
+    recruiter_token_keys=keys.recruiter.key_set(),
+    guest_token_keys=keys.guest.key_set(),
+    guest_signing_key_path=guest_pem,
+    database_url=SecretStr(postgres.app_url),
+  )
+
+
+def recruiter_token(
+  keys: TokenKeys, alias: str, *, lifetime: timedelta = timedelta(hours=1)
+) -> str:
+  """A recruiter token for one of `ACTORS`, its `sub` the actor id."""
+  actor = ACTORS[alias]
+  if not isinstance(actor.scope, RecruiterScope):
+    raise ValueError(f"{alias} is a panel Reviewer, not a Recruiter")
+  return sign_recruiter(keys.recruiter, Recruiter(actor.actor_id, actor.scope), lifetime=lifetime)
+
+
+def sign_in(browser: TestClient, token: str) -> None:
+  """Sign in through the page, as a browser does, so the client holds the recruiter cookie."""
+  origin = str(browser.base_url).rstrip("/")
+  response = browser.post(
+    "/sign-in",
+    headers={"Origin": origin, "Sec-Fetch-Site": "same-origin"},
+    data={"token": token},
+    follow_redirects=False,
+  )
+  assert response.status_code == 303, response.text

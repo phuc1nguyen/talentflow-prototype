@@ -1,4 +1,4 @@
-"""`just token`: dev tokens that the verifier accepts with the keys `just dev` exports."""
+"""`just token`: synthetic tokens that the verifier accepts with the keys `just dev` exports."""
 
 import stat
 from pathlib import Path
@@ -7,8 +7,9 @@ import dev_token
 import pytest
 
 from talentflow.adapters.identity.tokens import JwtTokenVerifier, KeySet
-from talentflow.core.identity import Reviewer
+from talentflow.core.identity import Recruiter, Reviewer
 from talentflow.core.tenancy import (
+  ActorId,
   ClientPodId,
   ConfidentialityTier,
   RecruiterScope,
@@ -32,13 +33,16 @@ def verifier(capsys: pytest.CaptureFixture[str], keys: Path) -> JwtTokenVerifier
 def test_a_dev_recruiter_token_verifies_against_the_exported_keys(
   capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-  argv = ("recruiter", "ten_silico", "--pod", "pod_alpha", "--pod", "pod_beta", "--clearance", "2")
-  token = run(capsys, tmp_path, *argv)
+  argv = ("recruiter", "ten_silico", "--actor", "act_2c7hn5q8", "--pod", "pod_alpha")
+  token = run(capsys, tmp_path, *argv, "--pod", "pod_beta", "--clearance", "2")
 
-  assert verifier(capsys, tmp_path).recruiter(token) == RecruiterScope(
-    tenant=TenantId("ten_silico"),
-    pods=frozenset({ClientPodId("pod_alpha"), ClientPodId("pod_beta")}),
-    clearance=ConfidentialityTier.restricted,
+  assert verifier(capsys, tmp_path).recruiter(token) == Recruiter(
+    actor=ActorId("act_2c7hn5q8"),
+    scope=RecruiterScope(
+      tenant=TenantId("ten_silico"),
+      pods=frozenset({ClientPodId("pod_alpha"), ClientPodId("pod_beta")}),
+      clearance=ConfidentialityTier.restricted,
+    ),
   )
 
 
@@ -65,8 +69,13 @@ def test_the_keys_are_reused_and_private_to_their_owner(
 
 @pytest.mark.parametrize(
   "argv",
-  [("recruiter", "silico"), ("guest", "ten_silico", "shl_demo", "--hours", "73")],
-  ids=["not_a_tenant_id", "past_72_hours"],
+  [
+    ("recruiter", "silico", "--actor", "act_2c7hn5q8"),
+    ("recruiter", "ten_silico", "--actor", "ten_silico"),
+    ("recruiter", "ten_silico"),
+    ("guest", "ten_silico", "shl_demo", "--hours", "73"),
+  ],
+  ids=["not_a_tenant_id", "not_an_actor_id", "no_actor", "past_72_hours"],
 )
 def test_a_token_the_verifier_would_refuse_is_never_printed(
   capsys: pytest.CaptureFixture[str], tmp_path: Path, argv: tuple[str, ...]

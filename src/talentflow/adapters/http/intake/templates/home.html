@@ -12,7 +12,6 @@
 <form method="post" action="/intake/requisitions/{{ requisition.id.value }}/uploads" enctype="multipart/form-data">
   <fieldset>
     <legend>{{ requisition.title }}</legend>
-    <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="operation_key" value="{{ new_operation_key() }}">
     <label>Family name <input type="text" name="family_name" required></label>
     <label>Middle name <input type="text" name="middle_name"></label>
