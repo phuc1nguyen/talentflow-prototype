@@ -6,10 +6,11 @@ from typing import TypedDict, cast
 
 from sqlalchemy import Connection, and_, func, select
 
+from talentflow.core.sharing.events import LinkOutcome
 from talentflow.core.sharing.projection import ApprovedShortlist, GuestPage
-from talentflow.core.sharing.workflow import OpenFailure
 from talentflow.core.tenancy import (
   ActorId,
+  ClientPodId,
   GuestReviewLinkId,
   ShortlistId,
   ShortlistScope,
@@ -50,6 +51,16 @@ class Publication:
   source: SourceShortlistId
   revision: int
   replaced: bool
+  pod: ClientPodId | None
+
+
+@dataclass(frozen=True)
+class Opening:
+  """What a guest request found: the pages only when `outcome` is shown."""
+
+  pod: ClientPodId | None
+  outcome: LinkOutcome
+  candidates: tuple[PublishedCandidate, ...] = ()
 
 
 class BoundSharingStore:
@@ -72,6 +83,7 @@ class BoundSharingStore:
       publications.c.source_shortlist_id,
       publications.c.revision,
       publications.c.replaced_at,
+      publications.c.client_pod_id,
     ).where(publications.c.tenant_id == tenant.value)
     if source is not None:
       query = query.where(publications.c.source_shortlist_id == source.value)
@@ -84,6 +96,7 @@ class BoundSharingStore:
         SourceShortlistId(row.source_shortlist_id),
         row.revision,
         row.replaced_at is not None,
+        ClientPodId(row.client_pod_id) if row.client_pod_id is not None else None,
       )
       for row in rows
     )
@@ -158,8 +171,9 @@ class BoundSharingStore:
       return None
     return GrantState(GuestReviewLinkId(row.id), row.issued_at, row.expires_at, row.revoked_at)
 
-  def revoke_grant(self, tenant: TenantId, publication: ShortlistId) -> None:
-    self._connection.execute(
+  def revoke_grant(self, tenant: TenantId, publication: ShortlistId) -> GuestReviewLinkId | None:
+    """The link this call revoked, or None when it was already revoked."""
+    revoked = self._connection.execute(
       grants.update()
       .where(
         grants.c.tenant_id == tenant.value,
@@ -167,15 +181,17 @@ class BoundSharingStore:
         grants.c.revoked_at.is_(None),
       )
       .values(revoked_at=func.greatest(func.current_timestamp(), grants.c.issued_at))
-    )
+      .returning(grants.c.id)
+    ).scalar_one_or_none()
+    return GuestReviewLinkId(revoked) if revoked is not None else None
 
-  def open_publication(
-    self, scope: ShortlistScope, link: GuestReviewLinkId
-  ) -> tuple[PublishedCandidate, ...] | OpenFailure:
-    """Check the exact grant against the transaction clock in the statement that reads the pages."""
+  def open_publication(self, scope: ShortlistScope, link: GuestReviewLinkId) -> Opening | None:
+    """Check the exact grant against the transaction clock in the statement that reads the pages.
+    None when no publication in the scope has that grant."""
     row = self._connection.execute(
       select(
         publications.c.candidates,
+        publications.c.client_pod_id,
         grants.c.revoked_at,
         (grants.c.expires_at > func.current_timestamp()).label("live"),
       )
@@ -192,14 +208,21 @@ class BoundSharingStore:
         grants.c.id == link.value,
       )
     ).one_or_none()
-    if row is None or row.revoked_at is not None:
-      return OpenFailure.unavailable
+    if row is None:
+      return None
+    pod = ClientPodId(row.client_pod_id) if row.client_pod_id is not None else None
+    if row.revoked_at is not None:
+      return Opening(pod, LinkOutcome.revoked)
     if not row.live:
-      return OpenFailure.expired
-    return tuple(
-      PublishedCandidate(
-        candidate["label"],
-        tuple(GuestPage(page["page_number"], page["text"]) for page in candidate["pages"]),
-      )
-      for candidate in cast(list[_CandidateRow], row.candidates)
+      return Opening(pod, LinkOutcome.expired)
+    return Opening(
+      pod,
+      LinkOutcome.shown,
+      tuple(
+        PublishedCandidate(
+          candidate["label"],
+          tuple(GuestPage(page["page_number"], page["text"]) for page in candidate["pages"]),
+        )
+        for candidate in cast(list[_CandidateRow], row.candidates)
+      ),
     )

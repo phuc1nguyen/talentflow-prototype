@@ -2,6 +2,7 @@
 
 import json
 from enum import StrEnum
+from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from intake.test_stage04_http import FORM_HEADERS, SI_SHARE, Demo, upload_cv, upload_fields
 from intake.test_stage04_http import demo as demo
+from pypdf import PdfReader, PdfWriter
 from screening.test_pdf_replay import NAME as REFUSED_NAME
 from screening.test_pdf_replay import POLICY as REFUSED_POLICY
 from screening.test_pdf_replay import fixture_bytes
@@ -125,6 +127,7 @@ def test_a_scored_evaluation_reports_its_band_counts_and_latency() -> None:
     "matched_criteria": 1,
     "missing_criteria": 0,
     "page_count": 1,
+    "text_page_count": 1,
     "latency_ms": latency,
     "token_cost_usd": 0.0,
     "prompt_tokens": 0,
@@ -159,12 +162,27 @@ def test_a_model_failure_reports_its_reason_latency_and_cost(
   assert isinstance(latency, float) and latency >= 0
   assert event.properties == CLAIM_REFS | {
     "reason": reason,
+    "page_count": 1,
+    "text_page_count": 1,
     "latency_ms": latency,
     "token_cost_usd": 0.00125,
     "prompt_tokens": 900,
     "completion_tokens": 300,
     "provider": ModelProvider.fireworks,
   }
+
+
+def test_a_page_without_a_text_layer_counts_toward_pages_but_not_text_pages() -> None:
+  writer = PdfWriter(clone_from=PdfReader(BytesIO(READABLE)))
+  writer.add_blank_page()
+  scanned = BytesIO()
+  writer.write(scanned)
+
+  event = only(
+    worker_events(scanned.getvalue(), DeterministicInference()), "screening.evaluation_scored"
+  )
+
+  assert (event.properties["page_count"], event.properties["text_page_count"]) == (2, 1)
 
 
 def test_a_quote_off_its_page_reports_the_verified_unusable_reason() -> None:

@@ -57,7 +57,8 @@ def infer(inference: Inference, pages: tuple[str, ...], policy: EvaluationPolicy
       verified = verify(scored, pages, policy)
     case Unusable() | Unavailable() as failed:
       verified = failed
-  return Inferred(verified, len(pages), latency_ms, reply.usage)
+  text_pages = sum(1 for page in pages if page.strip())
+  return Inferred(verified, len(pages), text_pages, latency_ms, reply.usage)
 
 
 def screen(inference: Inference, pages: tuple[str, ...], policy: EvaluationPolicy) -> JobOutcome:

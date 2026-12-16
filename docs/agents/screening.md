@@ -116,15 +116,15 @@ event the sink fails to take, so telemetry never fails the work it reports.
 | Event | Trigger | Refs | Properties |
 | :--- | :--- | :--- | :--- |
 | `screening.job_queued` | `upload_cv` | job, candidate, requisition | none |
-| `screening.evaluation_scored` | none | job, candidate, requisition | `band`, `score`, `matched_criteria`, `missing_criteria`, `page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
-| `screening.evaluation_unusable` | none | job, candidate, requisition | `reason` (`UnusableReason`), `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
-| `screening.inference_unavailable` | none | job, candidate, requisition | `reason` (`UnavailableReason`), `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
+| `screening.evaluation_scored` | none | job, candidate, requisition | `band`, `score`, `matched_criteria`, `missing_criteria`, `page_count`, `text_page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
+| `screening.evaluation_unusable` | none | job, candidate, requisition | `reason` (`UnusableReason`), `page_count`, `text_page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
+| `screening.inference_unavailable` | none | job, candidate, requisition | `reason` (`UnavailableReason`), `page_count`, `text_page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
 | `screening.job_triaged` | none | job, candidate, requisition when the input was read | `reason` (`TriageReason`): `input_unavailable`, `unreadable_pdf`, `model_input_refused`, `invalid_model_input` or `attempts_exhausted` |
 | `screening.disposition_saved` | `save_disposition` | job, actor | `decision` |
 | `screening.revision_approved` | `approve_revision` | job, source_shortlist, actor | none |
 | `screening.approval_refused` | `approve_revision` | job, actor | `reason` (`ReviewFailure`) |
 
-`latency_ms` times the `Inference` call alone. `token_cost_usd` and the token counts are what
+`page_count` is every page of the PDF, all of which reach the model; `text_page_count` is those with a text layer, so their ratio is the share of pages parsed. `latency_ms` times the `Inference` call alone. `token_cost_usd` and the token counts are what
 OpenRouter reported for the call, and 0 for the mock or a call that got no reply. `provider` is a
 `ModelProvider`: `local`, `none`, a hosting provider OpenRouter listed for the pinned model, or
 `other` for one added since. Which events prove which impact statement is

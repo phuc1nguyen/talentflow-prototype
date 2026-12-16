@@ -50,6 +50,8 @@ def job_screened(
     return TelemetryEvent("screening.job_triaged", context, refs | {"reason": screened})
   usage = screened.usage
   call: dict[str, PropertyValue] = {
+    "page_count": screened.page_count,
+    "text_page_count": screened.text_page_count,
     "latency_ms": screened.latency_ms,
     "token_cost_usd": usage.token_cost_usd,
     "prompt_tokens": usage.prompt_tokens,
@@ -63,7 +65,6 @@ def job_screened(
         "score": evaluation.score,
         "matched_criteria": len({evidence.criterion for evidence in evaluation.matched}),
         "missing_criteria": len(evaluation.missing),
-        "page_count": screened.page_count,
       }
       return TelemetryEvent("screening.evaluation_scored", context, refs | measured | call)
     case Unusable(reason=reason):
