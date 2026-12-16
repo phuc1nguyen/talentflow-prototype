@@ -69,11 +69,13 @@ container beside the first. Then serve the app and run the worker, each in its o
 
 ```sh
 just dev                                   # serves http://127.0.0.1:8090 (HOST and PORT override)
-just worker --scope ten_silico:pod_7p2m:2 --scope ten_silico:pod_8v6n:2 --scope ten_carbon_bank::3
+just worker --scope ten_silico:pod_7p2m:2 --scope ten_silico:pod_8v6n:2 \
+  --scope ten_carbon_bank::3 --scope ten_carbon_bank::2
 ```
 
 Both connect to `just db`'s database unless `DATABASE_URL` is set. Each `--scope` is
-`TENANT:PODS:CLEARANCE`.
+`TENANT:PODS:CLEARANCE`. A job is claimed only by a worker polling its uploader's exact scope, so
+the command names one scope per demo Recruiter.
 
 Open `/sign-in`, pick a demo account, such as the Silico Recruiter in `pod_7p2m`, and open
 **Intake**. It lists Sample CVs, each with what it demonstrates and the Band it is expected to
