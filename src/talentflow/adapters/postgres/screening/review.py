@@ -1,5 +1,6 @@
 """Read advisory evidence and persist append-only recruiter review history."""
 
+from dataclasses import dataclass
 from typing import Any, TypedDict, cast
 
 from sqlalchemy import Connection, Row, and_, insert, or_, select
@@ -123,6 +124,13 @@ def _lock_reviewable_job(
   ).one_or_none()
 
 
+@dataclass(frozen=True)
+class Replayed:
+  """An approval an earlier call committed; this call wrote nothing."""
+
+  approval: Approval
+
+
 class BoundScreeningApprovals:
   """Write approval on a caller-owned, recruiter-scoped transaction."""
 
@@ -136,7 +144,7 @@ class BoundScreeningApprovals:
     job_id: JobId,
     expected_revision: int,
     rationale: str,
-  ) -> Approval | ReviewFailure:
+  ) -> Approval | Replayed | ReviewFailure:
     rationale = review_rationale(rationale)
     tenant, job = scope.tenant.value, job_id.value
     subject = _lock_reviewable_job(self._connection, scope, job_id)
@@ -153,7 +161,7 @@ class BoundScreeningApprovals:
     if prior is not None:
       if prior.actor_id != actor.value or prior.rationale != rationale:
         return ReviewFailure.conflict
-      return _approval(subject, prior)
+      return Replayed(_approval(subject, prior))
     record = self._connection.execute(
       insert(approvals)
       .values(
@@ -258,5 +266,7 @@ class PostgresScreeningReview:
       outcome = BoundScreeningApprovals(connection).approve(
         scope, actor, job_id, expected_revision, rationale
       )
+    if isinstance(outcome, Replayed):
+      return outcome.approval
     self._events.emit(approval_decided(scope, actor, job_id, outcome))
     return outcome

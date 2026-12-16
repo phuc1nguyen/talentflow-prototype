@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from intake.test_stage04_http import FORM_HEADERS, SI_SHARE, Demo, upload_cv, upload_fields
 from intake.test_stage04_http import demo as demo
 from screening.test_pdf_replay import NAME as REFUSED_NAME
@@ -231,9 +232,8 @@ def test_the_worker_command_appends_events_to_the_telemetry_path(
   assert event["properties"]["reason"] == "unreadable_pdf"
 
 
-def test_review_reports_the_disposition_the_approval_and_a_refused_approval(
-  demo: Demo, database: Database
-) -> None:
+def screened(demo: Demo, database: Database) -> tuple[TestClient, JobId]:
+  """A Silico Recruiter's upload of a high-band CV, screened by the worker."""
   browser = demo.browser("SI_RECRUITER")
   accepted = upload_cv(
     browser,
@@ -247,35 +247,40 @@ def test_review_reports_the_disposition_the_approval_and_a_refused_approval(
   options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
   queue = PostgresJobQueue(database)
   assert run_worker(queue, inputs, DeterministicInference(), options, MemorySink()) == 0
-  actor = ACTORS["SI_RECRUITER"].actor_id.ref
-  path = f"/screening/jobs/{job.value}"
+  return browser, job
 
-  saved = browser.post(
-    f"{path}/disposition",
+
+def review(browser: TestClient, job: JobId, step: str, data: dict[str, str]) -> int:
+  return browser.post(
+    f"/screening/jobs/{job.value}/{step}",
     headers=FORM_HEADERS,
-    data={"expected_revision": "0", "decision": "shortlist", "rationale": "Evidence checked."},
+    data=data,
     follow_redirects=False,
-  )
-  assert saved.status_code == 303
+  ).status_code
+
+
+SHORTLIST = {"expected_revision": "0", "decision": "shortlist", "rationale": "Evidence checked."}
+APPROVE = {"expected_revision": "1", "rationale": "Revision verified."}
+
+
+def test_review_reports_the_disposition_the_approval_and_a_refused_approval(
+  demo: Demo, database: Database
+) -> None:
+  browser, job = screened(demo, database)
+  actor = ACTORS["SI_RECRUITER"].actor_id.ref
+
+  assert review(browser, job, "disposition", SHORTLIST) == 303
   event = only(demo.events, "screening.disposition_saved")
   assert (event.ui_trigger, event.tenant_context) == (UiTrigger("save_disposition"), SILICO_POD)
   assert event.properties == {"job": job.ref, "actor": actor, "decision": Decision.shortlist}
 
-  def approve(revision: int) -> int:
-    return browser.post(
-      f"{path}/approve",
-      headers=FORM_HEADERS,
-      data={"expected_revision": str(revision), "rationale": "Revision verified."},
-      follow_redirects=False,
-    ).status_code
-
-  assert approve(2) == 409
+  assert review(browser, job, "approve", APPROVE | {"expected_revision": "2"}) == 409
   event = only(demo.events, "screening.approval_refused")
   assert event.ui_trigger == UiTrigger("approve_revision")
   assert event.tenant_context == TenantContext(Ref("ten_silico"))
   assert event.properties == {"job": job.ref, "actor": actor, "reason": ReviewFailure.conflict}
 
-  assert approve(1) == 303
+  assert review(browser, job, "approve", APPROVE) == 303
   event = only(demo.events, "screening.revision_approved")
   assert (event.ui_trigger, event.tenant_context) == (UiTrigger("approve_revision"), SILICO_POD)
   assert event.properties == {
@@ -283,3 +288,13 @@ def test_review_reports_the_disposition_the_approval_and_a_refused_approval(
     "source_shortlist": Ref(f"ssl_{job.value.removeprefix('job_')}"),
     "actor": actor,
   }
+
+
+def test_a_replayed_approval_reports_nothing(demo: Demo, database: Database) -> None:
+  browser, job = screened(demo, database)
+  assert review(browser, job, "disposition", SHORTLIST) == 303
+
+  assert review(browser, job, "approve", APPROVE) == 303
+  assert review(browser, job, "approve", APPROVE) == 303
+
+  only(demo.events, "screening.revision_approved")
