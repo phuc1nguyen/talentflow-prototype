@@ -19,6 +19,7 @@ from talentflow.adapters.http.intake import configure_intake
 from talentflow.adapters.http.scorecards import configure_scorecards
 from talentflow.adapters.http.screening import configure_screening
 from talentflow.adapters.http.sharing import configure_sharing
+from talentflow.adapters.http.telemetry import configure_telemetry
 from talentflow.adapters.identity.tokens import JwtTokenVerifier, KeySet, SigningKey
 from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.inference.screening.openrouter import OpenRouterInference
@@ -114,6 +115,7 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
     store=SharingStore(database, events),
     guest_key=guest_key,
   )
+  configure_telemetry(app, settings.telemetry_path)
   return app
 
 

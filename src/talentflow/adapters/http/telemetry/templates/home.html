@@ -1,0 +1,11 @@
+{% extends "recruiter.html" %}
+{% block title %}Events{% endblock %}
+{% block content %}
+<h1>Events</h1>
+{% if rows is not none %}
+<p class="muted">The usage events the app and the worker emit for your Tenant and Client Pods, newest first. The page refreshes every 3 seconds.</p>
+{% include "_live.html" %}
+{% else %}
+<p>Sign in as a recruiter in the local demo to watch its events.</p>
+{% endif %}
+{% endblock %}
