@@ -27,9 +27,8 @@ from 0 to 1. Any failed check makes the whole result unusable. The core, not the
 the Band. An unusable result goes to manual triage with a `model_` reason, such as
 `model_evidence_not_on_page`. An unavailable result goes to manual triage as `model_unavailable`.
 Neither is retried or turned into a low score. An adapter that raises instead leaves the lease to
-expire and retry. The standalone mock documents its safe input format, advisory bands and page
-quotes. See [the intake guide](intake.md) and
-[the Evaluation mock](../coursework/week3/evaluation-mock.md).
+expire and retry. See [the intake guide](intake.md) and
+[the Inference port resolution](https://github.com/phuc1nguyen/talentflow-prototype/issues/3#issuecomment-7759996939).
 
 A Recruiter reviews the saved Evaluation at `/screening/jobs/{job_id}`. A Disposition appends
 a new revision for the job's single-Candidate source Shortlist. The Recruiter supplies the

@@ -24,5 +24,4 @@ Pod and Clearance on each persisted row. Each distinct operation has its own CV 
 The intake adapter implements screening's consented input read port. It loads the input and the
 frozen policy under the requester scope. The original filename and optional tier-3
 fixture clearance marker stay in Intake and are excluded from the worker input.
-See [the screening guide](screening.md) and
-[the Evaluation mock](../coursework/week3/evaluation-mock.md).
+See [the screening guide](screening.md).
