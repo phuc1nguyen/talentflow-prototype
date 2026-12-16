@@ -37,6 +37,7 @@ from talentflow.adapters.postgres.screening.tables import approvals, disposition
 from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand_off_to_screening
 from talentflow.adapters.postgres.shortlists.seed import seed_stage05
 from talentflow.adapters.telemetry.memory import MemorySink
+from talentflow.core.screening.inference import EvaluationPolicy, InferenceResult, Scored
 from talentflow.core.screening.review import Approval, Decision, Disposition, ReviewFailure
 from talentflow.core.tenancy import (
   ActorId,
@@ -116,9 +117,9 @@ def test_recruiter_sees_evidence_saves_and_approves_exact_revision(
 
   review = browser.get(url)
   assert review.status_code == 200 and review.headers["Cache-Control"] == "no-store"
-  assert "Strong</strong> (0.85)" in review.text
-  assert f"Model {MODEL}" in review.text
-  assert "Model-safe text from the redacted CV pages used for evaluation." in review.text
+  assert '<span class="num">0.85</span> Strong' in review.text
+  assert f"Model <code>{MODEL}</code>" in review.text
+  assert "Model-safe text after Redaction" in review.text
   assert "Page 3" in review.text and "Đối soát nhật ký / audit trail reconciliation" in review.text
   assert "Continuity" in review.text and "Awaiting recruiter decision" in review.text
   disposition = {
@@ -169,7 +170,10 @@ def test_recruiter_sees_evidence_saves_and_approves_exact_revision(
   assert first is not None and first.disposition is not None and first.approval is not None
   assert first.disposition.actor == first.approval.actor == actor.actor_id
   assert first.disposition.revision == first.approval.revision == 1
-  assert first.approval.shortlist == first.shortlist and first.approval.candidate == first.candidate
+  assert (
+    first.approval.shortlist == first.shortlist
+    and first.approval.candidate == first.record.candidate
+  )
   assert first.disposition.recorded_at <= first.approval.approved_at
   assert first.disposition.rationale == disposition["rationale"]
   assert first.approval.rationale == approve["rationale"]
@@ -220,7 +224,7 @@ def test_insufficient_fit_has_no_automatic_decision_or_delivery(
     assert conn.execute(text("SELECT to_regclass('public.outbox_emails')")).scalar_one() is None
 
   page = browser.get(url)
-  assert "Insufficient</strong> (0.25)" in page.text
+  assert '<span class="num">0.25</span> Insufficient' in page.text
   assert "Awaiting recruiter decision" in page.text
   fields = {
     "expected_revision": "0",
@@ -483,3 +487,95 @@ def test_app_role_intake_allows_clearance_marker_only_on_tier_three(
     cloned = conn.execute(clone_upload, probe | {"job": high_url.rsplit("/", 1)[-1]})
     assert cloned.scalar_one() == 3
     attempt.rollback()
+
+
+class FixedScore:
+  def __init__(self, score: float) -> None:
+    self.score = score
+
+  def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> InferenceResult:
+    return Scored(self.score, (), "synthetic-fixed-model")
+
+
+@pytest.mark.parametrize(
+  ("score", "band", "reasoned"),
+  [
+    (0.9, "strong", False),
+    (0.6, "partial", False),
+    (0.4, "low", True),
+    (0.1, "insufficient", True),
+  ],
+)
+def test_the_server_requires_a_20_character_rationale_for_low_and_insufficient_bands(
+  demo: Demo, database: Database, score: float, band: str, reasoned: bool
+) -> None:
+  browser = demo.browser("SI_RECRUITER")
+  _, url = _submit(browser, SI_SHARE, HIGH, 1)
+  run_worker(
+    PostgresJobQueue(database),
+    HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink()))),
+    FixedScore(score),
+    worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
+    MemorySink(),
+  )
+  assert f'<span class="num">{score:.2f}</span> {band.capitalize()}' in browser.get(url).text
+  short = {"expected_revision": "0", "decision": "hold", "rationale": "  Needs a closer look  "}
+
+  refused = browser.post(f"{url}/disposition", headers=FORM_HEADERS, data=short)
+
+  saved = text("SELECT count(*) FROM screening_dispositions")
+  with database.transaction(ACTORS["SI_RECRUITER"].scope) as conn:
+    count = conn.execute(saved).scalar_one()
+  if not reasoned:
+    assert refused.status_code == 200 and count == 1, "a 19-character rationale is enough"
+    return
+  assert refused.status_code == 422 and count == 0
+  assert f"This Evaluation is {band}: enter a rationale of at least 20 characters" in refused.text
+  assert 'aria-invalid="true"' in refused.text and "Needs a closer look" in refused.text
+  assert '<option value="hold" selected>' in refused.text
+  enough = short | {"rationale": "Needs a closer look."}
+  assert _save(browser, f"{url}/disposition", enough) == 303
+
+
+def test_each_evidence_page_link_scrolls_to_its_quote_on_that_page(
+  demo: Demo, database: Database
+) -> None:
+  browser = demo.browser("SI_RECRUITER")
+  _, url = _submit(browser, SI_SHARE, HIGH, 1)
+  _poll(database, "ten_silico:pod_7p2m:2")
+
+  page = browser.get(url).text
+
+  links = re.findall(
+    r'<blockquote class="quote">(.*?)</blockquote>\s*'
+    r'<a class="chip page-link" href="#([\w-]+)">Page (\d+)</a>',
+    page,
+    re.S,
+  )
+  assert len(links) == 3
+  for quote, anchor, number in links:
+    cv_page = re.search(rf'<article class="cv-page" id="page-{number}">(.*?)</article>', page, re.S)
+    assert cv_page is not None, f"page {number} is not on the page"
+    mark = re.search(rf'<mark id="{anchor}">(.*?)</mark>', cv_page.group(1), re.S)
+    assert mark is not None, f"#{anchor} is not on page {number}"
+    assert html.unescape(mark.group(1)).split() == html.unescape(quote).split()
+  assert "Read 4 of 4 pages" in page
+
+
+def test_the_job_list_filters_by_band_and_job_state(demo: Demo, database: Database) -> None:
+  browser = demo.browser("SI_RECRUITER")
+  _, screened = _submit(browser, SI_SHARE, HIGH, 1)
+  _poll(database, "ten_silico:pod_7p2m:2")
+  _, queued = _submit(browser, SI_SHARE, LOW, 1)
+
+  everything = browser.get("/screening/").text
+  strong = browser.get("/screening/?band=strong").text
+  low = browser.get("/screening/?band=low").text
+  waiting = browser.get("/screening/?state=queued").text
+
+  assert screened in everything and queued in everything
+  assert '<span class="num">0.85</span> Strong' in everything
+  assert screened in strong and queued not in strong and "1 of 2 Screening Jobs" in strong
+  assert screened not in low and queued not in low and "No Screening Jobs match" in low
+  assert queued in waiting and screened not in waiting
+  assert browser.get("/screening/?band=excellent").status_code == 422

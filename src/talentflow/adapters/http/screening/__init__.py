@@ -10,11 +10,18 @@ from starlette.datastructures import FormData
 
 from talentflow.adapters.http.auth import RecruiterAuth, SignedInRecruiter
 from talentflow.adapters.http.pages import AUTH_HEADERS, RecruiterPages
+from talentflow.adapters.http.screening.evidence import evidence_view
 from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
 from talentflow.core.identity import Recruiter
+from talentflow.core.screening.model import Band
+from talentflow.core.screening.queue import JobState
 from talentflow.core.screening.review import (
   MAX_RATIONALE_LENGTH,
+  MIN_REASONED_RATIONALE_LENGTH,
+  REASONED_BANDS,
   Decision,
+  JobSummary,
+  RationaleTooShort,
   ReviewFailure,
   ScreeningApprovals,
 )
@@ -66,13 +73,34 @@ def _job_path(job_id: str) -> JobId:
 JobPath = Annotated[JobId, Depends(_job_path)]
 
 
+_STATE_FILTERS = (JobState.queued, JobState.running, JobState.triage)
+
+
+def _shown(job: JobSummary, band: Band | None, state: JobState | None) -> bool:
+  return (band is None or job.band is band) and (state is None or job.record.job.status is state)
+
+
 @pages.router.get("/")
-def home(request: Request, recruiter: SignedInRecruiter) -> HTMLResponse:
+def home(
+  request: Request,
+  recruiter: SignedInRecruiter,
+  band: Band | None = None,
+  state: JobState | None = None,
+) -> HTMLResponse:
   store = _store(request)
   jobs = None
   if store is not None and recruiter is not None:
     jobs = store.review.workbench(recruiter.scope)
-  return pages.render(request, "home.html", jobs=jobs)
+  return pages.render(
+    request,
+    "home.html",
+    jobs=jobs,
+    shown=[job for job in jobs or () if _shown(job, band, state)],
+    band_filter=band,
+    state_filter=state,
+    bands=tuple(Band),
+    states=_STATE_FILTERS,
+  )
 
 
 @pages.router.get("/jobs/{job_id}", name="screening_job")
@@ -106,6 +134,9 @@ def _render_detail(
   recruiter: Recruiter,
   *,
   approval_error: str | None = None,
+  disposition_error: str | None = None,
+  rationale: str = "",
+  decision: Decision | None = None,
 ) -> HTMLResponse:
   review = _required_store(request).review.detail(recruiter.scope, job_id)
   if review is None:
@@ -114,11 +145,19 @@ def _render_detail(
     request,
     "job.html",
     review=review,
+    evidence=evidence_view(review.evaluation) if review.evaluation is not None else None,
+    reasoned=review.evaluation is not None and review.evaluation.band in REASONED_BANDS,
     max_rationale_length=MAX_RATIONALE_LENGTH,
+    min_reasoned_rationale_length=MIN_REASONED_RATIONALE_LENGTH,
     approval_error=approval_error,
+    disposition_error=disposition_error,
+    rationale=rationale,
+    decision=decision,
   )
   if approval_error is not None:
     response.status_code = status.HTTP_409_CONFLICT
+  if disposition_error is not None:
+    response.status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
   return response
 
 
@@ -162,14 +201,22 @@ def _finish(request: Request, job_id: JobId, failure: ReviewFailure | None) -> R
   )
 
 
-@pages.router.post("/jobs/{job_id}/disposition")
+@pages.router.post("/jobs/{job_id}/disposition", response_model=None)
 async def disposition(
   request: Request, job_id: JobPath, recruiter: RecruiterAuth
-) -> RedirectResponse:
+) -> HTMLResponse | RedirectResponse:
   store = _required_store(request)
+  invalid = HTTPException(
+    status.HTTP_422_UNPROCESSABLE_CONTENT,
+    detail="Choose a disposition and enter a rationale of up to 1,000 characters.",
+    headers=AUTH_HEADERS,
+  )
   try:
     revision, rationale, decision = await _review_form(request, edit=True)
-    assert decision is not None
+  except ValueError:
+    raise invalid from None
+  assert decision is not None
+  try:
     outcome = await run_in_threadpool(
       store.review.save_disposition,
       recruiter.scope,
@@ -179,12 +226,18 @@ async def disposition(
       decision,
       rationale,
     )
+  except RationaleTooShort as refused:
+    return await run_in_threadpool(
+      _render_detail,
+      request,
+      job_id,
+      recruiter,
+      disposition_error=str(refused),
+      rationale=rationale,
+      decision=decision,
+    )
   except ValueError:
-    raise HTTPException(
-      status.HTTP_422_UNPROCESSABLE_CONTENT,
-      detail="Choose a disposition and enter a rationale of up to 1,000 characters.",
-      headers=AUTH_HEADERS,
-    ) from None
+    raise invalid from None
   return _finish(request, job_id, outcome if isinstance(outcome, ReviewFailure) else None)
 
 
