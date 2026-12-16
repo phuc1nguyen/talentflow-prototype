@@ -1,6 +1,6 @@
 # TalentFlow prototype
 
-The shared screening and sharing core of the TalentFlow ATS, serving two pilot Tenants, Carbon Bank and Silico, from one codebase. It is built on synthetic data only.
+The shared core of TalentFlow, an applicant tracking system, serving two pilot Tenants, Carbon Bank and Silico, from one codebase. It is built on synthetic data only.
 
 ## Why it exists
 
@@ -14,12 +14,10 @@ The architecture follows a course decision (ADR-2026-001) whose evidence comes f
 
 ## Stack
 
-Items marked with a ticket number are not on `main` yet.
-
 - Python 3.14, [uv](https://docs.astral.sh/uv/) and [just](https://just.systems/).
-- FastAPI, with server-rendered Jinja2 and htmx pages (#27).
+- FastAPI, with server-rendered Jinja2 and htmx pages.
 - SQLAlchemy Core, psycopg 3 and Alembic.
-- Postgres 16 with row-level security on every tenant table, and a Postgres job queue instead of Redis (#10).
+- Postgres 16 with row-level security on every tenant table, and a Postgres job queue instead of Redis.
 - Quality: ruff, strict pyright, import-linter, codespell and pytest; Postgres tests on testcontainers.
 
 ## Architecture at a glance
@@ -27,13 +25,13 @@ Items marked with a ticket number are not on `main` yet.
 ```text
 adapters/  HTTP, Postgres, telemetry sinks        <- the edges
    |
-core/      intake  screening  sharing  (07)       <- modules, never importing each other
+core/      intake  screening  sharing  scorecards <- modules, never importing each other
            identity  tenancy  telemetry           <- shared kernel
    |
 lib/       redaction                              <- imports nothing from the app
 ```
 
-The core holds domain logic and ports and imports no framework or database driver; adapters implement the ports; `src/talentflow/__main__.py` wires them together. Import contracts in `pyproject.toml` fail CI when a dependency points the wrong way.
+The core holds the domain logic and its ports, and imports no framework or database driver. Adapters implement the ports, and `src/talentflow/__main__.py` wires them together. The import contracts in `pyproject.toml` fail CI when a dependency points the wrong way.
 
 | Owner | Modules |
 | :--- | :--- |
@@ -43,80 +41,73 @@ In the original plan ([map #1](https://github.com/phuc1nguyen/talentflow-prototy
 
 ## Run it locally
 
+You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/) and Docker. Every step uses synthetic data only. Run `just` with no arguments to list every recipe.
+
+### 1. Install
+
 ```sh
 just sync   # install the locked dependencies and Playwright's Chromium
-just ci     # format check, lint and import contracts, strict type-check, tests
+just ci     # optional: format check, lint, import contracts, strict type-check, tests
 ```
 
-`just` with no arguments lists every recipe. The tests drive the pages in headless Chromium to check
-the layout. On Linux, Chromium needs system libraries: `uv run playwright install-deps chromium`
-installs them with sudo.
+The tests drive the pages in headless Chromium. On Linux, Chromium needs system libraries, and `uv run playwright install-deps chromium` installs them with sudo.
 
-### Run the app against a local database
-
-The app needs Postgres 16, a schema owner that runs the migrations, and a login in the
-`talentflow_app` role that the app connects as. These recipes need Docker, and use synthetic data
-only:
+### 2. Set up the database
 
 ```sh
-just db         # start or reuse the talentflow-db container on 127.0.0.1:55432, with its logins
-just migrate    # migrate it to the latest revision as the schema owner
-just seed-demo  # the demo Client Pods and a Requisition for each demo account
+just db         # start or reuse the talentflow-db container on 127.0.0.1:55432
+just migrate    # migrate it to the latest revision
+just seed-demo  # add the demo Client Pods and a Requisition for each demo account
 ```
 
-Each one is safe to run again. `TALENTFLOW_DB_CONTAINER` and `TALENTFLOW_DB_PORT` run a second
-container beside the first. Then serve the app and run the worker, each in its own shell:
+Each command is safe to run again. To run a second database beside the first, set `TALENTFLOW_DB_CONTAINER` and `TALENTFLOW_DB_PORT`.
+
+### 3. Start the app and the worker
+
+Run each in its own terminal:
 
 ```sh
-just dev                                   # serves http://127.0.0.1:8090 (HOST and PORT override)
+just dev
+```
+
+```sh
 just worker --scope ten_silico:pod_7p2m:2 --scope ten_silico:pod_8v6n:2 \
   --scope ten_carbon_bank::3 --scope ten_carbon_bank::2
 ```
 
-Both connect to `just db`'s database unless `DATABASE_URL` is set. Each `--scope` is
-`TENANT:PODS:CLEARANCE`. A job is claimed only by a worker polling its uploader's exact scope, so
-the command names one scope per demo Recruiter.
+`just dev` serves the app on port 8090. It listens on every network interface by default, so set `HOST=127.0.0.1` to keep it on your machine, and `PORT` to change the port.
 
-Open `/sign-in`, pick a demo account, such as the Silico Recruiter in `pod_7p2m`, and open
-**Intake**. It lists Sample CVs, each with what it demonstrates and the Band it is expected to
-get. Tick consent and press **Screen this CV** on one. The worker screens it, and **Screening**
-shows the review. Sign out to pick another account. A sign-in lasts 8 hours, and the
-account's actor id is what every audit column records. `just token` keeps the signing keys in the
-ignored `.keys/` folder and still signs tokens for scripts, and `just dev` exports the matching
-public keys and both signing keys. See [the identity guide](docs/agents/identity.md) and
-[the intake guide](docs/agents/intake.md#sample-cvs).
+The worker screens the CVs you submit. Each `--scope` is `TENANT:PODS:CLEARANCE`, and the worker only picks up CVs uploaded from a scope it was given, so the command lists one scope per demo Recruiter. If you leave one out, that account's CVs stay queued.
 
-### Screen with a real model through OpenRouter
+Both commands use the `just db` database unless you set `DATABASE_URL`.
 
-The worker screens with the deterministic mock unless `OPENROUTER_API_KEY` is set. With the key, it
-sends Candidates at Confidentiality Tier 1 and 2 to `OPENROUTER_MODEL` through OpenRouter, and keeps
-Tier 3 on the in-process mock, so a Tier 3 CV never leaves the process. Use synthetic CVs only.
-[ADR 0006](docs/adr/0006-openrouter-for-demos.md) says why and lists the guardrails.
+### 4. Try it
 
-To turn it on, copy `.env.example` to `.env`, put the key in it, and export it in both shells
-before `just dev` and `just worker`:
+1. Open http://127.0.0.1:8090/sign-in and pick a demo account, such as the Silico Recruiter in `pod_7p2m`.
+2. Open **Intake**. It lists Sample CVs, each with what it demonstrates and the Band it should get.
+3. Tick consent and press **Screen this CV** on one.
+4. Open **Screening** to see the review once the worker has screened the CV.
 
-```sh
-set -a; . ./.env; set +a
-```
+Sign out to switch accounts. A sign-in lasts 8 hours. To see Tenant and Client Pod isolation, screen a CV as one Silico Recruiter, then sign in as the other: the CV is not there.
 
-The app reads the key only to tell Intake that the Expected Bands are the mock's. The worker stops
-sending calls once the calls it made cost `OPENROUTER_SPEND_LIMIT_USD` (default $1.00), until it
-restarts. To turn it off, unset `OPENROUTER_API_KEY` and restart both. CI never sets the key, and
-the app tests ignore it. Run `just ci` from a shell without it: with the key exported,
-`tests/screening/test_openrouter_live.py` makes one real call and spends from the key.
+The sign-in keys live in the git-ignored `.keys/` folder, created on the first `just dev`. [The identity guide](docs/agents/identity.md) covers sign-in and tokens for scripts, and [the intake guide](docs/agents/intake.md#sample-cvs) covers the Sample CVs.
 
-## Who reviews what
+### 5. Optional: screen with a real model
 
-`main` takes squash merges only, after three checks pass: `quality` (`just ci`), `squash-message` (the PR title and one-line commits that become the squash commit) and `owner-review`.
+By default the worker scores CVs with a built-in mock model, so results are the same on every run and cost nothing. For a live demo you can switch to a real model through [OpenRouter](https://openrouter.ai/):
 
-`owner-review` waits for every [code owner](.github/CODEOWNERS) of a changed path except the author. A module's owner merges changes inside the module alone: its `core` or `lib` package and every folder named after it in `adapters/` and `tests/`. A change to shared files or another owner's module waits for that owner. Phuc is the only owner, so the check needs no review on his own PRs. `tests/test_conventions.py` fails when a file that imports a module sits outside that module's folders.
+1. Copy `.env.example` to `.env` and put your OpenRouter key in `OPENROUTER_API_KEY`. Git ignores `.env`.
+2. In both terminals, load it with `set -a; . ./.env; set +a`, then restart `just dev` and `just worker`.
 
-While the foundation is built, the repository variable `OWNER_REVIEW` set to `off` (Settings, Secrets and variables, Actions, Variables) makes `owner-review` pass with a notice; deleting it enforces review again. An open pull request is checked again only at its next push or review.
+What changes with the key set:
 
-## Status
+- CVs at Confidentiality Tier 1 and 2 go to the real model. Tier 3 CVs stay on the mock and never leave your machine.
+- The Intake page says the expected Bands are the mock's, since a real model may give a different Band.
+- The worker stops calling OpenRouter once it has spent `OPENROUTER_SPEND_LIMIT_USD` (default $1.00, about 5,000 CVs) and screens nothing further until you restart it.
 
-On `main`: the hexagonal skeleton with its import contracts and CI, branch protection with owner review, the PII-free telemetry schema, the redaction library, and row-level security with recruiter and guest token verification. The plan, open tickets and every settled decision are in [map #1](https://github.com/phuc1nguyen/talentflow-prototype/issues/1).
+To switch back, unset `OPENROUTER_API_KEY` and restart both. Use synthetic CVs only. [ADR 0006](docs/adr/0006-openrouter-for-demos.md) lists the guardrails and why.
+
+Run `just ci` from a terminal without the key: with it, one live test makes a real call and spends from the key.
 
 ## Read next
 
