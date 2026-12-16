@@ -77,7 +77,7 @@ policy built from them sees nothing without context.
 app role can reach, at head, with no edit for a new table.
 For row scopes with an optional pod, `app.recruiter_can_access(tenant, pod, tier)` checks clearance
 and requires an integrated Tenant for null pods or the current pod for standalone Tenants. See
-[migration 0002](../../migrations/versions/0002_sharing_foundation.py).
+[the Intake migration](../../migrations/versions/0002_intake.py).
 
 ## Locked Candidates
 

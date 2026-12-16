@@ -1,9 +1,63 @@
-"""Publication snapshots, guest grants and continuation storage for migration 0002."""
+"""Sharing: the approved Shortlist projection, publications, guest grants and read sessions."""
 
 from alembic import op
 
+revision = "0004"
+down_revision = "0003"
+branch_labels = None
+depends_on = None
 
-def upgrade_sharing() -> None:
+RECRUITER = "app.recruiter_can_access(tenant_id, client_pod_id, confidentiality_tier)"
+
+
+def upgrade() -> None:
+  op.execute("""
+    CREATE FUNCTION app.redeeming_grant_id() RETURNS text
+      LANGUAGE sql STABLE PARALLEL SAFE
+      RETURN nullif(current_setting('app.redeeming_grant_id', true), '')
+  """)
+
+  # The shortlists adapter writes this projection from a Screening approval.
+  op.execute("""
+    CREATE TABLE approved_shortlist_revisions (
+      tenant_id text NOT NULL REFERENCES tenants(id),
+      source_shortlist_id text NOT NULL
+        CHECK (source_shortlist_id ~ '^ssl_[a-z0-9][a-z0-9_]{0,63}$'),
+      revision integer NOT NULL CHECK (revision > 0),
+      client_pod_id text,
+      requisition_id text NOT NULL CHECK (requisition_id ~ '^req_[a-z0-9][a-z0-9_]{0,63}$'),
+      confidentiality_tier smallint NOT NULL CHECK (confidentiality_tier BETWEEN 1 AND 3),
+      approved_at timestamptz NOT NULL,
+      approved_by_actor_id text NOT NULL
+        CHECK (approved_by_actor_id ~ '^act_[a-z0-9][a-z0-9_]{0,63}$'),
+      redaction_profile text NOT NULL CHECK (redaction_profile = 'guest'),
+      redaction_version text NOT NULL CHECK (length(redaction_version) > 0),
+      candidates jsonb NOT NULL
+        CHECK (jsonb_typeof(candidates) = 'array' AND candidates <> '[]'::jsonb),
+      withdrawn_at timestamptz CHECK (withdrawn_at >= approved_at),
+      PRIMARY KEY (tenant_id, source_shortlist_id, revision),
+      FOREIGN KEY (tenant_id, client_pod_id) REFERENCES client_pods(tenant_id, id)
+    )
+  """)
+  op.execute("ALTER TABLE approved_shortlist_revisions ENABLE ROW LEVEL SECURITY")
+  op.execute("ALTER TABLE approved_shortlist_revisions FORCE ROW LEVEL SECURITY")
+  op.execute(f"""
+    CREATE POLICY scoped_read ON approved_shortlist_revisions FOR SELECT TO talentflow_app
+      USING ({RECRUITER})
+  """)
+  op.execute(f"""
+    CREATE POLICY scoped_insert ON approved_shortlist_revisions FOR INSERT TO talentflow_app
+      WITH CHECK ({RECRUITER})
+  """)
+  op.execute(f"""
+    CREATE POLICY scoped_withdrawal ON approved_shortlist_revisions FOR UPDATE TO talentflow_app
+      USING ({RECRUITER} AND withdrawn_at IS NULL)
+      WITH CHECK ({RECRUITER} AND withdrawn_at IS NOT NULL)
+  """)
+  op.execute("GRANT SELECT, INSERT ON approved_shortlist_revisions TO talentflow_app")
+  # A row lock also needs UPDATE privilege on a column. Only withdrawal can change.
+  op.execute("GRANT UPDATE (withdrawn_at) ON approved_shortlist_revisions TO talentflow_app")
+
   op.execute("""
     CREATE TABLE sharing_publications (
       tenant_id text NOT NULL REFERENCES tenants (id),
@@ -16,6 +70,7 @@ def upgrade_sharing() -> None:
         CHECK (published_by_actor_id ~ '^act_[a-z0-9][a-z0-9_]{0,63}$'),
       published_at timestamptz NOT NULL,
       packet jsonb NOT NULL CHECK (jsonb_typeof(packet) = 'array'),
+      replaced_at timestamptz CHECK (replaced_at >= published_at),
       PRIMARY KEY (tenant_id, id),
       UNIQUE (tenant_id, source_shortlist_id, revision),
       FOREIGN KEY (tenant_id, source_shortlist_id, revision)
@@ -171,12 +226,40 @@ def upgrade_sharing() -> None:
 
     GRANT SELECT, INSERT ON sharing_publications, sharing_grants, sharing_read_sessions,
       sharing_operations TO talentflow_app;
-    GRANT UPDATE (redeemed_at, revoked_at) ON sharing_grants TO talentflow_app
+    GRANT UPDATE (redeemed_at, revoked_at) ON sharing_grants TO talentflow_app;
+
+    CREATE POLICY replace_publication ON sharing_publications FOR UPDATE TO talentflow_app
+      USING (
+        replaced_at IS NULL AND app.recruiter_can_access(
+          tenant_id, client_pod_id, confidentiality_tier
+        )
+      )
+      WITH CHECK (
+        replaced_at IS NOT NULL AND app.recruiter_can_access(
+          tenant_id, client_pod_id, confidentiality_tier
+        )
+      );
+    GRANT UPDATE (replaced_at) ON sharing_publications TO talentflow_app;
+
+    CREATE POLICY active_grant_publication ON sharing_grants
+      AS RESTRICTIVE FOR INSERT TO talentflow_app
+      WITH CHECK (EXISTS (
+        SELECT FROM public.sharing_publications AS publication
+        JOIN public.approved_shortlist_revisions AS approved
+          ON approved.tenant_id = publication.tenant_id
+          AND approved.source_shortlist_id = publication.source_shortlist_id
+          AND approved.revision = publication.revision
+        WHERE publication.tenant_id = sharing_grants.tenant_id
+          AND publication.id = sharing_grants.publication_id
+          AND publication.replaced_at IS NULL
+          AND approved.withdrawn_at IS NULL
+      ))
   """)
 
 
-def downgrade_sharing() -> None:
+def downgrade() -> None:
   op.execute("DROP TABLE sharing_operations, sharing_read_sessions, sharing_grants")
   op.execute("DROP FUNCTION app.guard_grant_update()")
   op.execute("DROP FUNCTION app.visible_publication(text, text)")
-  op.execute("DROP TABLE sharing_publications")
+  op.execute("DROP TABLE sharing_publications, approved_shortlist_revisions")
+  op.execute("DROP FUNCTION app.redeeming_grant_id()")

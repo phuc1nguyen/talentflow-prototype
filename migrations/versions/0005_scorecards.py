@@ -1,4 +1,4 @@
-"""Store independent scorecards and reveal them when the frozen assignments are complete."""
+"""Scorecards: independent submissions, revealed when the frozen assignments are complete."""
 
 from alembic import op
 
@@ -138,6 +138,10 @@ def _create_tables() -> None:
 
 def _scope_app() -> None:
   op.execute("""
+    CREATE FUNCTION app.actor_id() RETURNS text
+      LANGUAGE sql STABLE PARALLEL SAFE
+      RETURN nullif(current_setting('app.actor_id', true), '');
+
     CREATE FUNCTION app.debrief_actor_id() RETURNS text
       LANGUAGE sql STABLE PARALLEL SAFE
       RETURN nullif(current_setting('app.debrief_actor_id', true), '');
@@ -304,6 +308,6 @@ def downgrade() -> None:
     RESET ROLE;
     DROP TABLE public.scorecard_debriefs, public.scorecard_submissions,
       public.scorecard_assignments, public.scorecard_panels;
-    DROP FUNCTION app.debrief_actor_id();
+    DROP FUNCTION app.debrief_actor_id(), app.actor_id();
     REVOKE USAGE ON SCHEMA app, public FROM {REVEAL_ROLE}
   """)
