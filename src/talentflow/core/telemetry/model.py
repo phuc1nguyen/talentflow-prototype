@@ -29,7 +29,6 @@ class RefKind(StrEnum):
   client_pod = "pod"
   requisition = "req"
   candidate = "cand"
-  screening_run = "run"
   evaluation = "eval"
   shortlist = "shl"
   guest_review_link = "grl"
