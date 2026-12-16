@@ -5,7 +5,7 @@ from support import Postgres, recruiter, seed_requisitions
 
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
-from talentflow.adapters.postgres.screening import PostgresJobQueue
+from talentflow.adapters.postgres.screening_handoff import BoundScreeningHandoff
 from talentflow.core.intake.model import CandidateName, CvUpload, IntakeFailure
 from talentflow.core.tenancy import ActorId, ClientPodId, ConfidentialityTier, JobId, RequisitionId
 
@@ -25,8 +25,7 @@ def test_admitted_job_keeps_its_policy_and_retry_checks_the_current_fingerprint(
     ConfidentialityTier.standard,
     datetime(2026, 12, 1, 9, tzinfo=UTC),
   )
-  queue = PostgresJobQueue(database)
-  intake = IntakeStore(database, queue)
+  intake = IntakeStore(database, BoundScreeningHandoff)
   job = intake.submit(scope, actor, requisition, key, upload)
   assert isinstance(job, JobId)
 
@@ -40,9 +39,7 @@ def test_admitted_job_keeps_its_policy_and_retry_checks_the_current_fingerprint(
     )
 
   assert intake.submit(scope, actor, requisition, key, upload) is IntakeFailure.conflict
-  claim = queue.claim(scope)
-  assert claim is not None and claim.id == job
-  data = intake.load(claim.scope, claim.candidate)
+  data = intake.consented_cv(scope, job)
   assert data is not None
-  assert data.policy.ref == "bp02-criteria-v1"
+  assert data.policy.version == "bp02-criteria-v1"
   assert len(data.policy.criteria) == 4

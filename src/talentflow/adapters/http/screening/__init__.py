@@ -3,14 +3,14 @@
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
 
 from talentflow.adapters.http.auth import RecruiterAuth, SignedInRecruiter
 from talentflow.adapters.http.pages import AUTH_HEADERS, RecruiterPages
-from talentflow.adapters.postgres.screening import PostgresScreeningReview
+from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
 from talentflow.core.identity import Recruiter
 from talentflow.core.screening.review import (
   MAX_RATIONALE_LENGTH,
@@ -31,12 +31,17 @@ _RELEASE_REFUSED = (
 class _Screening:
   review: PostgresScreeningReview
   approvals: ScreeningApprovals
+  queue: PostgresJobQueue
 
 
 def configure_screening(
-  app: FastAPI, store: PostgresScreeningReview, *, approvals: ScreeningApprovals
+  app: FastAPI,
+  store: PostgresScreeningReview,
+  *,
+  approvals: ScreeningApprovals,
+  queue: PostgresJobQueue,
 ) -> None:
-  app.state.screening = _Screening(store, approvals)
+  app.state.screening = _Screening(store, approvals, queue)
 
 
 def _store(request: Request) -> _Screening | None:
@@ -73,6 +78,26 @@ def home(request: Request, recruiter: SignedInRecruiter) -> HTMLResponse:
 @pages.router.get("/jobs/{job_id}", name="screening_job")
 def detail(request: Request, job_id: JobPath, recruiter: RecruiterAuth) -> HTMLResponse:
   return _render_detail(request, job_id, recruiter)
+
+
+@pages.router.get("/jobs/{job_id}/status", name="screening_job_status")
+def job_status(request: Request, job_id: JobPath, recruiter: RecruiterAuth) -> Response:
+  job = _required_store(request).queue.status(recruiter.scope, job_id)
+  if job is None:
+    raise HTTPException(status.HTTP_404_NOT_FOUND, headers=AUTH_HEADERS)
+  if "text/html" in request.headers.get("accept", ""):
+    response = pages.render(request, "status.html", job=job)
+    response.headers.update(AUTH_HEADERS)
+    return response
+  return JSONResponse(
+    {
+      "job_id": job.id.value,
+      "status": job.status,
+      "attempt": job.attempt,
+      "triage_reason": job.triage_reason,
+    },
+    headers=AUTH_HEADERS,
+  )
 
 
 def _render_detail(

@@ -138,6 +138,23 @@ def upgrade() -> None:
       USING (tenant_id = app.tenant_id())
   """)
 
+  # A row scoped to an optional Client Pod: integrated Tenants hold null pods, standalone
+  # Tenants hold one of the current pods.
+  op.execute("""
+    CREATE FUNCTION app.recruiter_can_access(tenant text, pod text, tier smallint) RETURNS boolean
+      LANGUAGE sql STABLE PARALLEL SAFE
+      SET search_path = pg_catalog, pg_temp
+      RETURN tenant = app.tenant_id() AND app.clearance() IS NOT NULL
+        AND app.within_clearance(tier)
+        AND EXISTS (
+          SELECT FROM public.tenants AS scope_tenant
+          WHERE scope_tenant.id = tenant AND (
+            (scope_tenant.kind = 'integrated' AND pod IS NULL)
+            OR (scope_tenant.kind = 'standalone' AND pod = ANY (app.pod_ids()))
+          )
+        )
+  """)
+
   op.execute("""
     CREATE FUNCTION app.foreign_lock_taken_at(candidate_id text) RETURNS timestamptz
       LANGUAGE sql STABLE SECURITY DEFINER

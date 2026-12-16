@@ -30,25 +30,25 @@ LEASE_DURATION = timedelta(seconds=60)
 MAX_ATTEMPTS = 3
 
 
-class PostgresJobQueue:
-  def __init__(self, database: Database) -> None:
-    self._database = database
+class BoundJobQueue:
+  """Enqueue on the caller's connection, so the job commits with the work that requested it."""
+
+  def __init__(self, connection: Connection) -> None:
+    self._connection = connection
 
   def enqueue(
     self,
-    connection: Connection,
-    *,
-    id: JobId,
     scope: RecruiterScope,
+    *,
     pod: ClientPodId | None,
     tier: ConfidentialityTier,
     candidate: CandidateId,
     requester: ActorId,
-  ) -> JobStatus:
-    """Join the intake transaction so no CV can be admitted without its job."""
-    connection.execute(
+  ) -> JobId:
+    job = JobId(f"job_{uuid4().hex}")
+    self._connection.execute(
       insert(jobs).values(
-        id=id.value,
+        id=job.value,
         tenant_id=scope.tenant.value,
         pod_id=pod.value if pod else None,
         confidentiality_tier=tier.value,
@@ -60,7 +60,12 @@ class PostgresJobQueue:
         attempt=0,
       )
     )
-    return JobStatus(id, JobState.queued, 0, None)
+    return job
+
+
+class PostgresJobQueue:
+  def __init__(self, database: Database) -> None:
+    self._database = database
 
   def status(self, scope: RecruiterScope, job_id: JobId) -> JobStatus | None:
     with self._database.transaction(scope) as connection:

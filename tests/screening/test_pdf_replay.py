@@ -30,7 +30,7 @@ from talentflow.adapters.cli.screening import worker
 from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
-from talentflow.adapters.postgres.screening import PostgresJobQueue
+from talentflow.adapters.postgres.screening_handoff import BoundScreeningHandoff, HandedOffInputs
 from talentflow.adapters.postgres.shortlists.seed_input import (
   BILINGUAL_NAME_PARTS,
   BILINGUAL_PAGES,
@@ -39,7 +39,7 @@ from talentflow.adapters.postgres.shortlists.seed_input import (
 from talentflow.core.screening.inference import Criterion, EvaluationPolicy, Scored
 from talentflow.core.screening.queue import TriageReason
 from talentflow.core.screening.worker import ScreeningInput
-from talentflow.core.tenancy import CandidateId, ConfidentialityTier, RecruiterScope
+from talentflow.core.tenancy import ConfidentialityTier, JobId, RecruiterScope
 from talentflow.lib.redaction import CandidateName, Profile, Redacted, redact
 
 FIXTURES = Path(__file__).with_name("fixtures")
@@ -181,7 +181,7 @@ def _run_worker(postgres: Postgres, scope: str) -> None:
 
 
 def _job_id(location: str) -> str:
-  return location.rsplit("/", 1)[1]
+  return location.removeprefix("/screening/jobs/").removesuffix("/status")
 
 
 def _result_url(location: str) -> str:
@@ -244,8 +244,9 @@ def test_silico_pdf_upload_and_installed_worker(
     (row,) = connection.execute(
       text("""
       SELECT content, requester_id, requisition_id, family_name, middle_name, given_name,
-             filename, confidentiality_tier, pdpa_consent_ts, policy_version
-      FROM intake_cv_uploads
+             filename, upload.confidentiality_tier, pdpa_consent_ts, policy_version
+      FROM intake_cv_uploads AS upload
+      JOIN intake_candidate_details AS details USING (tenant_id, candidate_id)
     """)
     ).all()
     assert tuple(row) == (
@@ -293,7 +294,7 @@ def test_worker_triage_and_missing_consent_have_no_evaluation(
   with database.transaction(REFERENCE) as connection:
     for relation in (
       "intake_cv_uploads",
-      "intake_operations",
+      "intake_candidates",
       "screening_jobs",
       "screening_evaluations",
     ):
@@ -340,23 +341,22 @@ def test_pilot_scope_controls_with_the_non_owner_app_login(
   with postgres.bypassing_rls() as connection:
     stamped = connection.execute(
       text("""
-      UPDATE intake_cv_uploads AS upload SET clearance_marker = 'exec_band_L9'
-      FROM screening_jobs AS job
-      WHERE job.id = :job AND job.tenant_id = upload.tenant_id
-        AND job.candidate_id = upload.candidate_id
-      RETURNING upload.candidate_id
+      UPDATE intake_cv_uploads SET clearance_marker = 'exec_band_L9'
+      WHERE job_id = :job
+      RETURNING candidate_id
     """),
       {"job": _job_id(high_location)},
     ).scalar_one()
-  candidate = CandidateId(stamped)
+  high_job = JobId(_job_id(high_location))
+  inputs = HandedOffInputs(IntakeStore(database, BoundScreeningHandoff))
   marker = text("SELECT clearance_marker FROM intake_cv_uploads WHERE candidate_id = :candidate")
   with database.transaction(BANK_HIGH) as connection:
     assert connection.execute(marker, {"candidate": stamped}).scalar_one() == "exec_band_L9"
   for blocked_scope in (BANK_LOW, REFERENCE, OTHER, PODLESS):
     with database.transaction(blocked_scope) as connection:
       assert connection.execute(marker, {"candidate": stamped}).all() == []
-    assert IntakeStore(database, PostgresJobQueue(database)).load(blocked_scope, candidate) is None
-  model_data = IntakeStore(database, PostgresJobQueue(database)).load(BANK_HIGH, candidate)
+    assert inputs.load(blocked_scope, high_job) is None
+  model_data = inputs.load(BANK_HIGH, high_job)
   assert model_data == ScreeningInput(high_bytes, NAME, POLICY)
   assert "exec_band_L9" not in "\n".join(extracted(high_bytes))
 

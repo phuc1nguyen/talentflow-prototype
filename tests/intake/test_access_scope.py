@@ -10,11 +10,10 @@ from support import CARBON_BANK, Postgres, recruiter, seed_requisitions
 
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
-from talentflow.adapters.postgres.screening import PostgresJobQueue
+from talentflow.adapters.postgres.screening_handoff import BoundScreeningHandoff
 from talentflow.core.intake.model import CandidateName, CvUpload, IntakeFailure
 from talentflow.core.tenancy import (
   ActorId,
-  CandidateId,
   ClientPodId,
   ConfidentialityTier,
   JobId,
@@ -35,50 +34,44 @@ FULL_SCOPE = recruiter(POD, OTHER_POD, clearance=ConfidentialityTier.restricted)
 
 ADMISSION_COUNTS = text("""
   SELECT (SELECT count(*) FROM intake_cv_uploads),
-    (SELECT count(*) FROM intake_operations), (SELECT count(*) FROM screening_jobs),
+    (SELECT count(*) FROM intake_candidates), (SELECT count(*) FROM screening_jobs),
     (SELECT count(*) FROM screening_evaluations)
 """)
 
 INSERT_UPLOAD = text("""
   INSERT INTO intake_cv_uploads (
-    tenant_id, candidate_id, pod_id, confidentiality_tier, requisition_id, requester_id,
-    filename, content, family_name, middle_name, given_name,
-    family_accent_free, middle_accent_free, given_accent_free,
-    pdpa_consent_ts, policy_version, criteria
+    tenant_id, requester_id, operation_key, candidate_id, pod_id, confidentiality_tier,
+    requisition_id, filename, pdpa_consent_ts, policy_version, criteria, fingerprint, job_id
   )
-  SELECT tenant_id, 'cand_scope_probe', :pod, :tier, id, :actor,
-    'fixture-scope.pdf', :pdf, 'Nguyễn', '', 'Mẫu', 'Nguyen', '', 'Mau', :consent,
-    coalesce(:policy_version, policy_version),
-    CASE WHEN :different_criteria THEN criteria - 0 ELSE criteria END
-  FROM intake_requisitions WHERE id = :requisition
+  SELECT requisition.tenant_id, :actor, :key, upload.candidate_id, :pod, :tier,
+    requisition.id, 'fixture-scope.pdf', :consent,
+    coalesce(:policy_version, requisition.policy_version),
+    CASE WHEN :different_criteria THEN requisition.criteria - 0 ELSE requisition.criteria END,
+    upload.fingerprint, 'job_scope_probe'
+  FROM intake_requisitions AS requisition CROSS JOIN intake_cv_uploads AS upload
+  WHERE requisition.id = :requisition
 """)
 
 
 @pytest.fixture
 def intake(database: Database, postgres: Postgres) -> IntakeStore:
   seed_requisitions(postgres)
-  return IntakeStore(database, PostgresJobQueue(database))
+  return IntakeStore(database, BoundScreeningHandoff)
 
 
-def upload(tier: ConfidentialityTier = ConfidentialityTier.restricted) -> CvUpload:
-  return CvUpload(CandidateName("Nguyễn", None, "Mẫu"), "fixture-scope.pdf", PDF, tier, CONSENT)
+def upload(
+  tier: ConfidentialityTier = ConfidentialityTier.restricted, pdf: bytes = PDF
+) -> CvUpload:
+  return CvUpload(CandidateName("Nguyễn", None, "Mẫu"), "fixture-scope.pdf", pdf, tier, CONSENT)
 
 
-def test_screening_input_read_requires_tenant_pod_and_clearance(
-  intake: IntakeStore, database: Database
-) -> None:
+def test_consented_cv_read_requires_tenant_pod_and_clearance(intake: IntakeStore) -> None:
   permitted = recruiter(POD, clearance=ConfidentialityTier.restricted)
   job = intake.submit(permitted, ACTOR, REQ, OPERATION, upload())
   assert isinstance(job, JobId)
-  with database.transaction(permitted) as connection:
-    candidate = CandidateId(
-      connection.execute(
-        text("SELECT candidate_id FROM screening_jobs WHERE id = :job"), {"job": job.value}
-      ).scalar_one()
-    )
-  allowed = intake.load(permitted, candidate)
+  allowed = intake.consented_cv(permitted, job)
   assert allowed is not None
-  assert (allowed.pdf, allowed.name.family, allowed.policy.ref) == (
+  assert (allowed.pdf, allowed.name.family, allowed.policy.version) == (
     PDF,
     "Nguyễn",
     "bp02-criteria-v1",
@@ -90,7 +83,7 @@ def test_screening_input_read_requires_tenant_pod_and_clearance(
     recruiter(),
     recruiter(POD, clearance=ConfidentialityTier.standard),
   ):
-    assert intake.load(denied, candidate) is None, denied
+    assert intake.consented_cv(denied, job) is None, denied
 
 
 @pytest.mark.parametrize(
@@ -122,7 +115,10 @@ def test_same_actor_retry_fails_closed_when_prior_receipt_is_outside_current_sco
   assert target in {requisition.id for requisition in intake.requisitions(narrowed_scope)}
   with database.transaction(narrowed_scope) as connection:
     visible = connection.execute(
-      text("SELECT job_id FROM intake_operations WHERE actor_id = :actor AND operation_key = :key"),
+      text("""
+        SELECT job_id FROM intake_cv_uploads
+        WHERE requester_id = :actor AND operation_key = :key
+      """),
       {"actor": ACTOR.value, "key": OPERATION},
     ).first()
   assert visible is None
@@ -135,7 +131,8 @@ def test_same_actor_retry_fails_closed_when_prior_receipt_is_outside_current_sco
   with database.transaction(FULL_SCOPE) as connection:
     assert tuple(connection.execute(ADMISSION_COUNTS).one()) == (1, 1, 1, 0)
   assert intake.submit(FULL_SCOPE, ACTOR, REQ, OPERATION, upload()) == first
-  fresh = intake.submit(narrowed_scope, ACTOR, target, FRESH_OPERATION, allowed_upload)
+  fresh_cv = upload(tier, b"%PDF-1.7\nSynthetic screening scope probe, second CV\n")
+  fresh = intake.submit(narrowed_scope, ACTOR, target, FRESH_OPERATION, fresh_cv)
   assert isinstance(fresh, JobId) and fresh != first
 
 
@@ -157,11 +154,11 @@ def test_cv_insert_requires_row_scope_and_requisition_policy(
     "pod": POD.value,
     "tier": ConfidentialityTier.restricted.value,
     "actor": ACTOR.value,
-    "pdf": PDF,
     "consent": CONSENT,
     "policy_version": None,
     "different_criteria": False,
     "requisition": REQ.value,
+    "key": FRESH_OPERATION,
   }
   with (
     pytest.raises(

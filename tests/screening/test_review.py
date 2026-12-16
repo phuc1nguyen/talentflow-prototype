@@ -34,6 +34,7 @@ from talentflow.adapters.postgres.screening import (
   PostgresScreeningReview,
 )
 from talentflow.adapters.postgres.screening.tables import approvals, dispositions
+from talentflow.adapters.postgres.screening_handoff import BoundScreeningHandoff, HandedOffInputs
 from talentflow.adapters.postgres.shortlists.seed import seed_stage05
 from talentflow.core.screening.review import Approval, Decision, Disposition, ReviewFailure
 from talentflow.core.tenancy import (
@@ -56,7 +57,7 @@ def _poll(database: Database, worker: str) -> None:
   assert (
     run_worker(
       queue,
-      IntakeStore(database, queue),
+      HandedOffInputs(IntakeStore(database, BoundScreeningHandoff)),
       DeterministicInference(),
       worker_options(["--scope", worker, "--once"]),
     )
@@ -462,49 +463,31 @@ def test_app_role_review_history_is_append_only_and_approval_requires_current_sh
 def test_app_role_intake_allows_clearance_marker_only_on_tier_three(
   demo: Demo, database: Database
 ) -> None:
-  recruiter = demo.browser("CB_T3")
-  _, url = _submit(recruiter, CB_SCREEN, HIGH, 3)
+  _, high_url = _submit(demo.browser("CB_T3"), CB_SCREEN, HIGH, 3)
+  _, low_url = _submit(demo.browser("CB_T2"), CB_SCREEN, LOW, 2)
   scope = ACTORS["CB_T3"].scope
   clone_upload = text("""
     INSERT INTO intake_cv_uploads (
-      tenant_id, candidate_id, pod_id, confidentiality_tier, requisition_id, requester_id,
-      filename, content, family_name, middle_name, given_name,
-      family_accent_free, middle_accent_free, given_accent_free,
-      pdpa_consent_ts, policy_version, criteria, clearance_marker
+      tenant_id, requester_id, operation_key, candidate_id, pod_id, confidentiality_tier,
+      requisition_id, filename, pdpa_consent_ts, policy_version, criteria, clearance_marker,
+      fingerprint, job_id
     )
-    SELECT tenant_id, :candidate, pod_id, :tier, requisition_id, requester_id,
-      filename, content, family_name, middle_name, given_name,
-      family_accent_free, middle_accent_free, given_accent_free,
-      pdpa_consent_ts, policy_version, criteria, :marker
-    FROM intake_cv_uploads
-    WHERE candidate_id = (SELECT candidate_id FROM screening_jobs WHERE id = :job)
-    RETURNING candidate_id
+    SELECT tenant_id, requester_id, :key, candidate_id, pod_id, confidentiality_tier,
+      requisition_id, filename, pdpa_consent_ts, policy_version, criteria, 'exec_band_L9',
+      fingerprint, 'job_marker_probe'
+    FROM intake_cv_uploads WHERE job_id = :job
+    RETURNING confidentiality_tier
   """)
-  tier_two = {
-    "candidate": "cand_marker_probe_two",
-    "tier": 2,
-    "job": url.rsplit("/", 1)[-1],
-    "marker": "exec_band_L9",
-  }
-  tier_three = tier_two | {"candidate": "cand_marker_probe_three", "tier": 3}
+  probe = {"key": uuid4().hex}
 
   with pytest.raises(IntegrityError) as denied, database.transaction(scope) as conn:
-    conn.execute(clone_upload, tier_two)
+    conn.execute(clone_upload, probe | {"job": low_url.rsplit("/", 1)[-1]})
   assert isinstance(denied.value.orig, CheckViolation)
   assert denied.value.orig.diag.table_name == "intake_cv_uploads"
 
+  # The probe has no Screening Job, so it is rolled back before the deferred key is checked.
   with database.transaction(scope) as conn:
-    assert (
-      conn.execute(clone_upload, tier_two | {"marker": None}).scalar_one() == tier_two["candidate"]
-    )
-    assert conn.execute(clone_upload, tier_three).scalar_one() == tier_three["candidate"]
-    assert (
-      conn.execute(
-        text("SELECT clearance_marker FROM intake_cv_uploads WHERE clearance_marker IS NOT NULL")
-      ).scalar_one()
-      == "exec_band_L9"
-    )
-  with database.transaction(ACTORS["CB_T2"].scope) as conn:
-    assert conn.execute(text("SELECT clearance_marker FROM intake_cv_uploads")).scalars().all() == [
-      None
-    ]
+    attempt = conn.begin_nested()
+    cloned = conn.execute(clone_upload, probe | {"job": high_url.rsplit("/", 1)[-1]})
+    assert cloned.scalar_one() == 3
+    attempt.rollback()

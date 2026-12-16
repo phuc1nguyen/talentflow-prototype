@@ -1,36 +1,45 @@
-"""Admit an upload and its operation receipt and queue row in one scoped transaction."""
+"""Admit an upload, its Candidate and its hand-off to screening in one scoped transaction."""
 
 import json
-from dataclasses import dataclass, field
+from collections.abc import Callable
 from hashlib import sha256
 from typing import Any, TypedDict, cast
 from uuid import uuid4
 
-from sqlalchemy import Connection, Row, Select, select
+from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert
 
 from talentflow.adapters.postgres import Database
-from talentflow.adapters.postgres.intake.tables import cv_uploads, operations, requisitions
-from talentflow.adapters.postgres.screening import PostgresJobQueue
+from talentflow.adapters.postgres.intake.tables import (
+  candidate_details,
+  candidates,
+  cv_uploads,
+  requisitions,
+)
 from talentflow.core.intake.model import (
   CvUpload,
   IntakeFailure,
   RequisitionChoice,
   valid_operation_key,
 )
-from talentflow.core.screening.inference import Criterion, EvaluationPolicy
-from talentflow.core.screening.worker import ScreeningInput
+from talentflow.core.intake.ports import (
+  ConsentedCv,
+  RequisitionCriterion,
+  RequisitionPolicy,
+  ScreeningHandoff,
+  ScreeningRequest,
+)
 from talentflow.core.tenancy import (
   ActorId,
   CandidateId,
   ClientPodId,
-  ConfidentialityTier,
   JobId,
   RecruiterScope,
   RequisitionId,
-  TenantId,
 )
 from talentflow.lib.redaction import CandidateName
+
+type BindHandoff = Callable[[Connection], ScreeningHandoff]
 
 
 class _CriterionRecord(TypedDict):
@@ -39,12 +48,14 @@ class _CriterionRecord(TypedDict):
   span: str
 
 
-def _fingerprint(requisition: RequisitionId, policy_version: str, upload: CvUpload) -> str:
+def _fingerprint(
+  requisition: RequisitionId, policy_version: str, upload: CvUpload, cv_sha256: str
+) -> str:
   # File hashing and canonical request hashing are separate. Hashes are never returned to callers.
   payload = (
     requisition.value,
     policy_version,
-    sha256(upload.content).hexdigest(),
+    cv_sha256,
     upload.filename,
     upload.name.family,
     upload.name.middle,
@@ -53,24 +64,6 @@ def _fingerprint(requisition: RequisitionId, policy_version: str, upload: CvUplo
     upload.consent_at.isoformat(),
   )
   return sha256(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
-
-
-def _consented_source(
-  tenant: TenantId, candidate: CandidateId
-) -> Select[bytes, str, str, str, str, str, str]:
-  return select(
-    cv_uploads.c.content,
-    cv_uploads.c.family_name,
-    cv_uploads.c.middle_name,
-    cv_uploads.c.given_name,
-    cv_uploads.c.family_accent_free,
-    cv_uploads.c.middle_accent_free,
-    cv_uploads.c.given_accent_free,
-  ).where(
-    cv_uploads.c.tenant_id == tenant.value,
-    cv_uploads.c.candidate_id == candidate.value,
-    cv_uploads.c.pdpa_consent_ts.is_not(None),
-  )
 
 
 def _candidate_name(row: Row[*tuple[Any, ...]]) -> CandidateName:
@@ -84,43 +77,47 @@ def _candidate_name(row: Row[*tuple[Any, ...]]) -> CandidateName:
   )
 
 
-@dataclass(frozen=True)
-class ConsentedCv:
-  requisition: RequisitionId
-  pdf: bytes = field(repr=False)
-  name: CandidateName = field(repr=False)
-
-
-class BoundConsentedCvs:
-  """Load one consented source on the caller's recruiter-scoped connection."""
+class BoundCandidates:
+  """Read a consented CV on the caller's recruiter-scoped connection."""
 
   def __init__(self, connection: Connection) -> None:
     self._connection = connection
 
-  def load(
-    self,
-    tenant: TenantId,
-    candidate: CandidateId,
-    pod: ClientPodId | None,
-    tier: ConfidentialityTier,
-  ) -> ConsentedCv | None:
+  def consented_cv(self, job: JobId) -> ConsentedCv | None:
     row = self._connection.execute(
-      _consented_source(tenant, candidate)
-      .add_columns(cv_uploads.c.requisition_id)
-      .where(
-        cv_uploads.c.pod_id.is_not_distinct_from(pod.value if pod else None),
-        cv_uploads.c.confidentiality_tier == tier.value,
+      select(
+        cv_uploads.c.candidate_id,
+        cv_uploads.c.requisition_id,
+        cv_uploads.c.policy_version,
+        cv_uploads.c.criteria,
+        candidate_details,
       )
+      .join(
+        candidate_details,
+        (candidate_details.c.tenant_id == cv_uploads.c.tenant_id)
+        & (candidate_details.c.candidate_id == cv_uploads.c.candidate_id),
+      )
+      .where(cv_uploads.c.job_id == job.value)
     ).one_or_none()
     if row is None:
       return None
-    return ConsentedCv(RequisitionId(row.requisition_id), row.content, _candidate_name(row))
+    criteria = cast("list[_CriterionRecord]", row.criteria)
+    return ConsentedCv(
+      candidate=CandidateId(row.candidate_id),
+      requisition=RequisitionId(row.requisition_id),
+      pdf=row.content,
+      name=_candidate_name(row),
+      policy=RequisitionPolicy(
+        row.policy_version,
+        tuple(RequisitionCriterion(**criterion) for criterion in criteria),
+      ),
+    )
 
 
 class IntakeStore:
-  def __init__(self, database: Database, queue: PostgresJobQueue) -> None:
+  def __init__(self, database: Database, handoff: BindHandoff) -> None:
     self._database = database
-    self._queue = queue
+    self._handoff = handoff
 
   def requisitions(self, scope: RecruiterScope) -> tuple[RequisitionChoice, ...]:
     with self._database.transaction(scope) as connection:
@@ -130,6 +127,10 @@ class IntakeStore:
         )
       )
       return tuple(RequisitionChoice(RequisitionId(row.id), row.title) for row in rows)
+
+  def consented_cv(self, scope: RecruiterScope, job: JobId) -> ConsentedCv | None:
+    with self._database.transaction(scope) as connection:
+      return BoundCandidates(connection).consented_cv(job)
 
   def submit(
     self,
@@ -144,91 +145,116 @@ class IntakeStore:
     if upload.tier > scope.clearance:
       return IntakeFailure.unavailable
 
-    tenant = scope.tenant.value
+    cv_sha256 = sha256(upload.content).hexdigest()
+    receipt = {
+      "tenant_id": scope.tenant.value,
+      "requester_id": actor_id.value,
+      "operation_key": operation_key,
+    }
     with self._database.transaction(scope) as connection:
       requisition = connection.execute(
         select(requisitions).where(
-          requisitions.c.tenant_id == tenant, requisitions.c.id == requisition_id.value
+          requisitions.c.tenant_id == scope.tenant.value,
+          requisitions.c.id == requisition_id.value,
         )
       ).one_or_none()
       if requisition is None:
         return IntakeFailure.unavailable
+      fingerprint = _fingerprint(requisition_id, requisition.policy_version, upload, cv_sha256)
+      prior = _replay(connection, receipt, fingerprint)
+      if prior is not None:
+        return prior
 
-      fingerprint = _fingerprint(requisition_id, requisition.policy_version, upload)
-      job = JobId(f"job_{uuid4().hex}")
-      receipt_values = {
-        "tenant_id": tenant,
-        "actor_id": actor_id.value,
-        "operation_key": operation_key,
-      }
-      inserted = connection.execute(
-        insert(operations)
+      # A refused Candidate or a lost race must leave no Candidate, job or upload behind.
+      attempt = connection.begin_nested()
+      candidate = _candidate(connection, scope, upload, cv_sha256)
+      if isinstance(candidate, IntakeFailure):
+        attempt.rollback()
+        return candidate
+      pod = ClientPodId(requisition.pod_id) if requisition.pod_id is not None else None
+      job = self._handoff(connection).request(
+        scope, ScreeningRequest(candidate, actor_id, pod, upload.tier)
+      )
+      recorded = connection.execute(
+        insert(cv_uploads)
         .values(
-          **receipt_values,
-          pod_id=requisition.pod_id,
-          confidentiality_tier=upload.tier.value,
-          fingerprint=fingerprint,
-          job_id=job.value,
-        )
-        .on_conflict_do_nothing(index_elements=["tenant_id", "actor_id", "operation_key"])
-        .returning(operations.c.job_id)
-      ).scalar_one_or_none()
-      if inserted is None:
-        prior = connection.execute(select(operations).filter_by(**receipt_values)).one_or_none()
-        if prior is None:
-          return IntakeFailure.unavailable
-        return JobId(prior.job_id) if prior.fingerprint == fingerprint else IntakeFailure.conflict
-
-      candidate = CandidateId(f"cand_{uuid4().hex}")
-      name = upload.name.for_redaction()
-      connection.execute(
-        cv_uploads.insert().values(
-          tenant_id=tenant,
+          **receipt,
           candidate_id=candidate.value,
           pod_id=requisition.pod_id,
           confidentiality_tier=upload.tier.value,
           requisition_id=requisition_id.value,
-          requester_id=actor_id.value,
           filename=upload.filename,
-          content=upload.content,
-          family_name=name.family,
-          middle_name=name.middle,
-          given_name=name.given,
-          family_accent_free=name.family_accent_free,
-          middle_accent_free=name.middle_accent_free,
-          given_accent_free=name.given_accent_free,
           pdpa_consent_ts=upload.consent_at,
           policy_version=requisition.policy_version,
           criteria=requisition.criteria,
+          fingerprint=fingerprint,
+          job_id=job.value,
         )
-      )
-      self._queue.enqueue(
-        connection,
-        id=job,
-        scope=scope,
-        pod=ClientPodId(requisition.pod_id) if requisition.pod_id is not None else None,
-        tier=upload.tier,
-        candidate=candidate,
-        requester=actor_id,
-      )
-      return job
+        .on_conflict_do_nothing(index_elements=["tenant_id", "requester_id", "operation_key"])
+        .returning(cv_uploads.c.job_id)
+      ).scalar_one_or_none()
+      if recorded is not None:
+        attempt.commit()
+        return job
+      attempt.rollback()
+      return _replay(connection, receipt, fingerprint) or IntakeFailure.unavailable
 
-  def load(self, scope: RecruiterScope, candidate: CandidateId) -> ScreeningInput | None:
-    """Implement the screening input port using consented rows within requester scope."""
-    with self._database.transaction(scope) as connection:
-      row = connection.execute(
-        _consented_source(scope.tenant, candidate).add_columns(
-          cv_uploads.c.policy_version, cv_uploads.c.criteria
-        )
-      ).one_or_none()
-    if row is None:
-      return None
-    criteria = cast("list[_CriterionRecord]", row.criteria)
-    return ScreeningInput(
-      pdf=row.content,
-      name=_candidate_name(row),
-      policy=EvaluationPolicy(
-        row.policy_version,
-        tuple(Criterion(**criterion) for criterion in criteria),
-      ),
+
+def _replay(
+  connection: Connection, receipt: dict[str, str], fingerprint: str
+) -> JobId | IntakeFailure | None:
+  prior = connection.execute(
+    select(cv_uploads.c.fingerprint, cv_uploads.c.job_id).filter_by(**receipt)
+  ).one_or_none()
+  if prior is None:
+    return None
+  return JobId(prior.job_id) if prior.fingerprint == fingerprint else IntakeFailure.conflict
+
+
+def _candidate(
+  connection: Connection, scope: RecruiterScope, upload: CvUpload, cv_sha256: str
+) -> CandidateId | IntakeFailure:
+  """The Tenant's one Candidate for this CV, created with the upload's name and tier if new."""
+  name = upload.name.for_redaction()
+  created = connection.execute(
+    insert(candidates)
+    .values(
+      tenant_id=scope.tenant.value,
+      id=f"cand_{uuid4().hex}",
+      confidentiality_tier=upload.tier.value,
+      cv_sha256=cv_sha256,
     )
+    .on_conflict_do_nothing(index_elements=["tenant_id", "cv_sha256"])
+    .returning(candidates.c.id)
+  ).scalar_one_or_none()
+  if created is not None:
+    connection.execute(
+      insert(candidate_details).values(
+        tenant_id=scope.tenant.value,
+        candidate_id=created,
+        content=upload.content,
+        family_name=name.family,
+        middle_name=name.middle,
+        given_name=name.given,
+        family_accent_free=name.family_accent_free,
+        middle_accent_free=name.middle_accent_free,
+        given_accent_free=name.given_accent_free,
+      )
+    )
+    return CandidateId(created)
+
+  # Above Clearance or locked by another pod, the full record is invisible: refuse as unknown.
+  existing = connection.execute(
+    select(candidates.c.id, candidates.c.confidentiality_tier, candidate_details)
+    .join(
+      candidate_details,
+      (candidate_details.c.tenant_id == candidates.c.tenant_id)
+      & (candidate_details.c.candidate_id == candidates.c.id),
+    )
+    .where(candidates.c.tenant_id == scope.tenant.value, candidates.c.cv_sha256 == cv_sha256)
+  ).one_or_none()
+  if existing is None:
+    return IntakeFailure.unavailable
+  if existing.confidentiality_tier != upload.tier.value or _candidate_name(existing) != name:
+    return IntakeFailure.conflict
+  return CandidateId(existing.id)

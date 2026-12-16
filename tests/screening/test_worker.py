@@ -21,6 +21,7 @@ from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInf
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import PostgresJobQueue
+from talentflow.adapters.postgres.screening_handoff import BoundScreeningHandoff
 from talentflow.core.intake.model import CandidateName, CvUpload
 from talentflow.core.screening.inference import (
   Criterion,
@@ -117,9 +118,9 @@ class ProbeInputs:
   def __init__(self, data: ScreeningInput | None = None) -> None:
     self.data = data
 
-  def load(self, scope: RecruiterScope, candidate: CandidateId) -> ScreeningInput:
+  def load(self, scope: RecruiterScope, job: JobId) -> ScreeningInput:
     assert self.data is not None, "The worker must claim an available job before loading its CV."
-    assert (scope, candidate) == (CLAIM.scope, CLAIM.candidate)
+    assert (scope, job) == (CLAIM.scope, CLAIM.id)
     return self.data
 
 
@@ -319,7 +320,7 @@ def test_worker_entrypoint_excludes_wrong_pod_and_finishes_its_job_once(
 ) -> None:
   seed_requisitions(postgres)
   queue = PostgresJobQueue(database)
-  store = IntakeStore(database, queue)
+  store = IntakeStore(database, BoundScreeningHandoff)
   upload = CvUpload(
     NAME,
     "fixture-worker-cv.pdf",
