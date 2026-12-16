@@ -16,6 +16,7 @@ class Settings(BaseSettings):
   `RECRUITER_SIGNING_KEY_PATH`, the key the sign-in page signs demo accounts' tokens with; the
   worker needs only
   `DATABASE_URL`. Both append usage events to `TELEMETRY_PATH`, one JSON line each.
+  `OPENROUTER_API_KEY` turns on the real model for Candidates below Confidentiality Tier 3.
   """
 
   model_config = SettingsConfigDict(env_ignore_empty=True, hide_input_in_errors=True)
@@ -28,6 +29,9 @@ class Settings(BaseSettings):
   recruiter_token_keys: KeySet | None = None
   guest_token_keys: KeySet | None = None
   telemetry_path: Path = Path(".data/telemetry.jsonl")
+  openrouter_api_key: SecretStr | None = None
+  openrouter_model: str = "deepseek/deepseek-v4.1-flash-1017"
+  openrouter_spend_limit_usd: float = 1.0
 
   @model_validator(mode="after")
   def token_keys_come_together(self) -> Self:

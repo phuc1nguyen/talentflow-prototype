@@ -877,6 +877,7 @@ source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "fastapi" },
+    { name = "httpx2" },
     { name = "jinja2" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic-settings" },
@@ -890,7 +891,6 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "codespell" },
-    { name = "httpx2" },
     { name = "import-linter" },
     { name = "playwright" },
     { name = "pyright" },
@@ -903,6 +903,7 @@ dev = [
 requires-dist = [
     { name = "alembic" },
     { name = "fastapi" },
+    { name = "httpx2" },
     { name = "jinja2" },
     { name = "psycopg", extras = ["binary"] },
     { name = "pydantic-settings" },
@@ -916,7 +917,6 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "codespell" },
-    { name = "httpx2" },
     { name = "import-linter" },
     { name = "playwright", specifier = ">=1.66.0" },
     { name = "pyright" },

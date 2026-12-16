@@ -21,6 +21,7 @@ from talentflow.adapters.http.screening import configure_screening
 from talentflow.adapters.http.sharing import configure_sharing
 from talentflow.adapters.identity.tokens import JwtTokenVerifier, KeySet, SigningKey
 from talentflow.adapters.inference.screening.mock import DeterministicInference
+from talentflow.adapters.inference.screening.openrouter import OpenRouterInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.scorecards import PostgresScorecards
@@ -37,6 +38,7 @@ from talentflow.adapters.telemetry.guarded import GuardedSink
 from talentflow.adapters.telemetry.json_lines import JsonLinesSink
 from talentflow.config import Settings
 from talentflow.core.telemetry import EventSink
+from talentflow.core.tenancy import ConfidentialityTier
 
 
 def _load_signing_key(path: Path, key_set: KeySet, kind: str) -> SigningKey:
@@ -132,9 +134,16 @@ def main() -> None:
 
 
 def screening_route(settings: Settings) -> InferenceRoute:
-  """The model for each Confidentiality Tier: in process, until a real model is configured."""
+  """Tier 3 or higher never leaves the process; without `OPENROUTER_API_KEY`, nothing does."""
   local = DeterministicInference()
-  return lambda _tier: local
+  if settings.openrouter_api_key is None:
+    return lambda _tier: local
+  external = OpenRouterInference(
+    settings.openrouter_api_key.get_secret_value(),
+    settings.openrouter_model,
+    settings.openrouter_spend_limit_usd,
+  )
+  return lambda tier: local if tier >= ConfidentialityTier.exec_band_l9 else external
 
 
 def _run_screening_worker(settings: Settings, argv: list[str]) -> int:
