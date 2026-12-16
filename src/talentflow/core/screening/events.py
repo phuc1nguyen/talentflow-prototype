@@ -48,7 +48,14 @@ def job_screened(
   context = _context(job.scope.tenant, job.pod)
   if isinstance(screened, TriageReason):
     return TelemetryEvent("screening.job_triaged", context, refs | {"reason": screened})
-  latency: dict[str, PropertyValue] = {"latency_ms": screened.latency_ms}
+  usage = screened.usage
+  call: dict[str, PropertyValue] = {
+    "latency_ms": screened.latency_ms,
+    "cost_usd": usage.cost_usd,
+    "prompt_tokens": usage.prompt_tokens,
+    "completion_tokens": usage.completion_tokens,
+    "provider": usage.provider,
+  }
   match screened.result:
     case Evaluation() as evaluation:
       measured: dict[str, PropertyValue] = {
@@ -58,14 +65,14 @@ def job_screened(
         "missing_criteria": len(evaluation.missing),
         "page_count": screened.page_count,
       }
-      return TelemetryEvent("screening.evaluation_scored", context, refs | measured | latency)
+      return TelemetryEvent("screening.evaluation_scored", context, refs | measured | call)
     case Unusable(reason=reason):
       return TelemetryEvent(
-        "screening.evaluation_unusable", context, refs | {"reason": reason} | latency
+        "screening.evaluation_unusable", context, refs | {"reason": reason} | call
       )
     case Unavailable(reason=reason):
       return TelemetryEvent(
-        "screening.inference_unavailable", context, refs | {"reason": reason} | latency
+        "screening.inference_unavailable", context, refs | {"reason": reason} | call
       )
 
 

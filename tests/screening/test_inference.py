@@ -1,21 +1,24 @@
-"""Every Inference adapter's result is held to the same page-evidence and range rules."""
+"""Every Inference adapter's Evidence is held to the same page rules and scored by one rule."""
 
 from unicodedata import normalize
 
 import pytest
 
 from talentflow.core.screening.inference import (
+  LOCAL,
   Criterion,
   Evaluation,
   EvaluationPolicy,
   Evidence,
   InferenceResult,
+  Reply,
   Scored,
   Unavailable,
   UnavailableReason,
   Unusable,
   UnusableReason,
   band,
+  score,
   verify,
 )
 from talentflow.core.screening.model import Band
@@ -31,8 +34,8 @@ POLICY = EvaluationPolicy(
 PAGES = ("Synthetic overview", f"Experience\n{SQL}", f"Skills: {QUEUE}")
 
 
-def scored(*matched: Evidence, score: float = 0.9) -> Scored:
-  return Scored(score, matched, "synthetic-model")
+def scored(*matched: Evidence) -> Scored:
+  return Scored(matched, "synthetic-model")
 
 
 @pytest.mark.parametrize(
@@ -98,9 +101,32 @@ def test_any_unverifiable_evidence_makes_the_whole_result_unusable(
   assert result == Unusable(reason)
 
 
-@pytest.mark.parametrize("score", [1.2, -0.01, float("nan"), float("inf")])
-def test_a_score_outside_zero_to_one_is_unusable(score: float) -> None:
-  assert verify(scored(score=score), PAGES, POLICY) == Unusable(UnusableReason.score_out_of_range)
+@pytest.mark.parametrize(
+  ("matched", "expected"),
+  [
+    pytest.param((), 0.0, id="nothing-cited"),
+    pytest.param((Evidence("audit", 1, "Audit"),), 0.1, id="one-criterion"),
+    pytest.param(
+      (Evidence("sql", 2, SQL), Evidence("queue", 3, QUEUE), Evidence("audit", 1, "Audit")),
+      1.0,
+      id="every-criterion",
+    ),
+    pytest.param(
+      (Evidence("sql", 2, SQL), Evidence("sql", 2, "SQL joins")), 0.6, id="cited-twice-counts-once"
+    ),
+  ],
+)
+def test_the_score_is_cited_criterion_points_over_total_points(
+  matched: tuple[Evidence, ...], expected: float
+) -> None:
+  assert score(matched, POLICY) == expected
+
+
+def test_the_evaluation_score_comes_from_its_evidence_not_from_the_model() -> None:
+  result = verify(scored(Evidence("sql", 2, SQL)), PAGES, POLICY)
+
+  assert isinstance(result, Evaluation)
+  assert (result.score, result.band) == (0.6, Band.partial)
 
 
 class FakeInference:
@@ -108,21 +134,19 @@ class FakeInference:
     self.result = result
     self.calls: list[tuple[str, ...]] = []
 
-  def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> InferenceResult:
+  def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> Reply:
     assert policy == POLICY
     self.calls.append(pages)
-    return self.result
+    return Reply(self.result, LOCAL)
 
 
 @pytest.mark.parametrize(
   ("result", "outcome"),
   [
     (Unusable(UnusableReason.malformed), TriageReason.model_output_malformed),
-    (Unusable(UnusableReason.score_out_of_range), TriageReason.model_score_out_of_range),
     (Unusable(UnusableReason.evidence_not_on_page), TriageReason.model_evidence_not_on_page),
     (Unusable(UnusableReason.unknown_criterion), TriageReason.model_unknown_criterion),
     (scored(Evidence("sql", 1, SQL)), TriageReason.model_evidence_not_on_page),
-    (scored(score=1.2), TriageReason.model_score_out_of_range),
     (Unavailable(UnavailableReason.error), TriageReason.model_unavailable),
     (Unavailable(UnavailableReason.timeout), TriageReason.model_unavailable),
   ],
@@ -134,7 +158,7 @@ def test_screening_routes_every_failure_to_manual_triage(
 
 
 def test_screening_completes_a_verified_insufficient_fit_result_for_human_review() -> None:
-  inference = FakeInference(scored(Evidence("audit", 1, "Audit"), score=0.1))
+  inference = FakeInference(scored(Evidence("audit", 1, "Audit")))
 
   outcome = screen(inference, ("Audit log owner", *PAGES[1:]), POLICY)
 

@@ -80,14 +80,14 @@ class Evidence:
 
 @dataclass(frozen=True)
 class Scored:
-  score: float
+  """The Evidence a model cites. The core, not the model, computes the score from it."""
+
   matched: tuple[Evidence, ...]
   model: str
 
 
 class UnusableReason(StrEnum):
   malformed = "malformed"
-  score_out_of_range = "score_out_of_range"
   evidence_not_on_page = "evidence_not_on_page"
   unknown_criterion = "unknown_criterion"
 
@@ -100,6 +100,11 @@ class Unusable:
 class UnavailableReason(StrEnum):
   error = "error"
   timeout = "timeout"
+  payment_required = "payment_required"
+  rate_limited = "rate_limited"
+  upstream_error = "upstream_error"
+  no_endpoint = "no_endpoint"
+  spend_limit = "spend_limit"
 
 
 @dataclass(frozen=True)
@@ -107,12 +112,86 @@ class Unavailable:
   reason: UnavailableReason
 
 
+class ModelProvider(StrEnum):
+  """Who ran the model: in process, nobody, or the hosting provider OpenRouter routed to.
+
+  The hosting providers are those OpenRouter listed for the pinned model on 2026-12-16. A
+  provider added later reports as `other`, so telemetry never carries a free-text name.
+  """
+
+  local = "local"
+  none = "none"
+  other = "other"
+  alibaba = "alibaba"
+  ambient = "ambient"
+  anyscale = "anyscale"
+  baidu = "baidu"
+  baseten = "baseten"
+  cloudflare = "cloudflare"
+  cohere = "cohere"
+  confidential_ai = "confidential_ai"
+  coreweave = "coreweave"
+  crusoe = "crusoe"
+  deepinfra = "deepinfra"
+  digitalocean = "digitalocean"
+  doubleword = "doubleword"
+  fireworks = "fireworks"
+  google_vertex = "google_vertex"
+  hyperbolic = "hyperbolic"
+  inceptron = "inceptron"
+  inference_net = "inference_net"
+  makora = "makora"
+  mistral = "mistral"
+  modal = "modal"
+  modelrun = "modelrun"
+  morph = "morph"
+  near_ai = "near_ai"
+  nebius = "nebius"
+  parasail = "parasail"
+  pareto_inference = "pareto_inference"
+  particle_ai = "particle_ai"
+  pearl_research = "pearl_research"
+  primalabs = "primalabs"
+  primeintellect = "primeintellect"
+  reka = "reka"
+  relace = "relace"
+  river = "river"
+  sail_research = "sail_research"
+  siliconflow = "siliconflow"
+  stepfun = "stepfun"
+  streamlake = "streamlake"
+  tenstorrent = "tenstorrent"
+  together = "together"
+  venice = "venice"
+  wafer = "wafer"
+
+
+@dataclass(frozen=True)
+class Usage:
+  """What one call cost, and who served it."""
+
+  cost_usd: float
+  prompt_tokens: int
+  completion_tokens: int
+  provider: ModelProvider
+
+
+LOCAL = Usage(0.0, 0, 0, ModelProvider.local)
+NO_REPLY = Usage(0.0, 0, 0, ModelProvider.none)
+
+
 type InferenceResult = Scored | Unusable | Unavailable
 
 
+@dataclass(frozen=True)
+class Reply:
+  outcome: InferenceResult
+  usage: Usage
+
+
 class Inference(Protocol):
-  def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> InferenceResult:
-    """Evaluate the `Profile.model` pages. A failure is Unusable or Unavailable, never a score."""
+  def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> Reply:
+    """Cite Evidence from the `Profile.model` pages. A failure is Unusable or Unavailable."""
     ...
 
 
@@ -142,6 +221,14 @@ class Inferred:
   result: Evaluation | Unusable | Unavailable
   page_count: int
   latency_ms: float
+  usage: Usage
+
+
+def score(matched: tuple[Evidence, ...], policy: EvaluationPolicy) -> float:
+  """The points of the distinct criteria the Evidence cites, over the policy's total points."""
+  cited = {evidence.criterion for evidence in matched}
+  points = sum(criterion.points for criterion in policy.criteria if criterion.key in cited)
+  return points / sum(criterion.points for criterion in policy.criteria)
 
 
 def band(score: float) -> Band:
@@ -173,19 +260,18 @@ def _on_page(evidence: Evidence, pages: tuple[str, ...]) -> bool:
 def verify(
   scored: Scored, pages: tuple[str, ...], policy: EvaluationPolicy
 ) -> Evaluation | Unusable:
-  """Hold any adapter's score to the 0..1 range and its quotes to the pages it was sent."""
-  if not 0.0 <= scored.score <= 1.0:
-    return Unusable(UnusableReason.score_out_of_range)
+  """Hold any adapter's Evidence to the policy and to the pages it was sent, then score it."""
   keys = tuple(criterion.key for criterion in policy.criteria)
   if any(evidence.criterion not in keys for evidence in scored.matched):
     return Unusable(UnusableReason.unknown_criterion)
   if not all(_on_page(evidence, pages) for evidence in scored.matched):
     return Unusable(UnusableReason.evidence_not_on_page)
   cited = {evidence.criterion for evidence in scored.matched}
+  earned = score(scored.matched, policy)
   return Evaluation(
     policy.ref,
-    scored.score,
-    band(scored.score),
+    earned,
+    band(earned),
     tuple(sorted(scored.matched, key=lambda evidence: keys.index(evidence.criterion))),
     tuple(key for key in keys if key not in cited),
     scored.model,

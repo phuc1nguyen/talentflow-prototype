@@ -25,17 +25,20 @@ from talentflow.adapters.postgres.screening_handoff import hand_off_to_screening
 from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.intake.model import CandidateName, CvUpload
 from talentflow.core.screening.inference import (
+  LOCAL,
   Criterion,
   Evaluation,
   EvaluationPolicy,
   Evidence,
   Inference,
   InferenceResult,
+  Reply,
   Scored,
   Unavailable,
   UnavailableReason,
   Unusable,
   UnusableReason,
+  Usage,
 )
 from talentflow.core.screening.model import Band
 from talentflow.core.screening.queue import ClaimedJob, JobOutcome, JobState, TriageReason
@@ -158,23 +161,24 @@ def test_worker_processes_a_readable_pdf_after_model_redaction(
 
 
 class FakeInference:
-  def __init__(self, result: InferenceResult) -> None:
+  def __init__(self, result: InferenceResult, usage: Usage = LOCAL) -> None:
     self.result = result
+    self.usage = usage
 
-  def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> InferenceResult:
+  def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> Reply:
     assert pages == ("[PII_NAME_01] - " + SPAN,) and policy == POLICY
-    return self.result
+    return Reply(self.result, self.usage)
 
 
 @pytest.mark.parametrize(
   ("result", "outcome"),
   [
     pytest.param(
-      Scored(0.3, (Evidence("sql", 1, "SQL joins"),), "synthetic-model"),
+      Scored((Evidence("sql", 1, "SQL joins"),), "synthetic-model"),
       Evaluation(
         "synthetic-policy-v1",
-        0.3,
-        Band.low,
+        1.0,
+        Band.strong,
         (Evidence("sql", 1, "SQL joins"),),
         (),
         "synthetic-model",
@@ -183,7 +187,7 @@ class FakeInference:
       id="scored",
     ),
     pytest.param(
-      Scored(0.9, (Evidence("sql", 1, "Nguyen Van An"),), "synthetic-model"),
+      Scored((Evidence("sql", 1, "Nguyen Van An"),), "synthetic-model"),
       TriageReason.model_evidence_not_on_page,
       id="quote-not-in-model-safe-text",
     ),

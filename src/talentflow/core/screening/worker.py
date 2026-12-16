@@ -49,14 +49,14 @@ def infer(inference: Inference, pages: tuple[str, ...], policy: EvaluationPolicy
   if not valid_model_input(pages):
     return TriageReason.invalid_model_input
   started = time.perf_counter()
-  result = inference.evaluate(pages, policy)
+  reply = inference.evaluate(pages, policy)
   latency_ms = (time.perf_counter() - started) * 1000
-  match result:
+  match reply.outcome:
     case Scored() as scored:
       verified = verify(scored, pages, policy)
-    case Unusable() | Unavailable():
-      verified = result
-  return Inferred(verified, len(pages), latency_ms)
+    case Unusable() | Unavailable() as failed:
+      verified = failed
+  return Inferred(verified, len(pages), latency_ms, reply.usage)
 
 
 def screen(inference: Inference, pages: tuple[str, ...], policy: EvaluationPolicy) -> JobOutcome:
