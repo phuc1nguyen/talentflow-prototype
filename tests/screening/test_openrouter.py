@@ -277,3 +277,23 @@ def test_tier_3_never_reaches_openrouter_and_without_a_key_nothing_does() -> Non
   assert isinstance(with_key(ConfidentialityTier.restricted), OpenRouterInference)
   assert isinstance(with_key(ConfidentialityTier.standard), OpenRouterInference)
   assert all(isinstance(without_key(tier), DeterministicInference) for tier in ConfidentialityTier)
+
+
+def test_a_second_quote_for_one_criterion_is_dropped() -> None:
+  twice = answer(("sql", 2, SQL), ("queue", 3, QUEUE), ("sql", 2, SQL))
+  result = screened(replying(completion(twice)))
+
+  assert isinstance(result.result, Evaluation)
+  assert [evidence.criterion for evidence in result.result.matched] == ["sql", "queue"]
+
+
+def test_a_reply_with_a_negative_cost_is_malformed() -> None:
+  result = screened(replying(completion(answer(("sql", 2, SQL)), cost=-5.0)))
+
+  assert result.result == Unusable(UnusableReason.malformed)
+
+
+@pytest.mark.parametrize("limit", [float("nan"), float("inf"), 0.0, -1.0])
+def test_a_spend_limit_that_could_never_stop_or_never_start_is_refused(limit: float) -> None:
+  with pytest.raises(ValueError, match="openrouter_spend_limit_usd"):
+    Settings(openrouter_spend_limit_usd=limit)

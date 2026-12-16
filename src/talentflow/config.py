@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Self
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from talentflow.adapters.identity.tokens import KeySet
@@ -31,7 +31,7 @@ class Settings(BaseSettings):
   telemetry_path: Path = Path(".data/telemetry.jsonl")
   openrouter_api_key: SecretStr | None = None
   openrouter_model: str = "deepseek/deepseek-v4.1-flash-1017"
-  openrouter_spend_limit_usd: float = 1.0
+  openrouter_spend_limit_usd: float = Field(default=1.0, gt=0, allow_inf_nan=False)
 
   @model_validator(mode="after")
   def token_keys_come_together(self) -> Self:

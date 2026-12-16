@@ -102,8 +102,9 @@ set -a; . ./.env; set +a
 
 The app reads the key only to tell Intake that the Expected Bands are the mock's. The worker stops
 sending calls once the calls it made cost `OPENROUTER_SPEND_LIMIT_USD` (default $1.00), until it
-restarts. To turn it off, unset `OPENROUTER_API_KEY` and restart both. Tests and CI never set the
-key; `tests/screening/test_openrouter_live.py` runs one real call when it is set.
+restarts. To turn it off, unset `OPENROUTER_API_KEY` and restart both. CI never sets the key, and
+the app tests ignore it. Run `just ci` from a shell without it: with the key exported,
+`tests/screening/test_openrouter_live.py` makes one real call and spends from the key.
 
 ## Who reviews what
 

@@ -126,7 +126,7 @@ class _Choice(_Strict):
 
 
 class _Usage(_Strict):
-  cost: float
+  cost: float = Field(ge=0, allow_inf_nan=False)
   prompt_tokens: int
   completion_tokens: int
 
@@ -223,8 +223,11 @@ class OpenRouterInference:
       answer = _Answer.model_validate_json(completion.choices[0].message.content)
     except ValidationError:
       return Reply(Unusable(UnusableReason.malformed), usage)
+    first = {cited.criterion: cited for cited in reversed(answer.evidence)}
     evidence = tuple(
-      Evidence(cited.criterion, cited.page, cited.quote) for cited in answer.evidence
+      Evidence(cited.criterion, cited.page, cited.quote)
+      for cited in answer.evidence
+      if first[cited.criterion] is cited
     )
     return Reply(Scored(evidence, self._model), usage)
 
