@@ -149,7 +149,7 @@ def test_worker_processes_a_readable_pdf_after_model_redaction(
   assert screen_pdf(pdf, caplog) == Evaluation(
     "synthetic-policy-v1",
     1.0,
-    Band.shortlist,
+    Band.strong,
     (Evidence("sql", 1, SPAN),),
     (),
     MODEL,
@@ -173,7 +173,7 @@ class FakeInference:
       Evaluation(
         "synthetic-policy-v1",
         0.3,
-        Band.triage,
+        Band.low,
         (Evidence("sql", 1, "SQL joins"),),
         (),
         "synthetic-model",
@@ -362,7 +362,7 @@ def test_worker_entrypoint_excludes_wrong_pod_and_finishes_its_job_once(
   assert result == {
     "policy_version": "bp02-criteria-v1",
     "score": 0.25,
-    "band": "triage",
+    "band": "insufficient",
     "matched": [{"criterion": "sql", "page": 1, "quote": SPAN}],
     "missing": ["queue", "audit", "continuity"],
     "model": MODEL,

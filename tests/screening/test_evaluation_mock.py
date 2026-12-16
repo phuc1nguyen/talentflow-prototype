@@ -47,23 +47,30 @@ def test_literal_matches_the_first_occurrence_in_normalized_page_order() -> None
   expected = Evaluation(
     policy_version="bp02-criteria-v1",
     score=0.60,
-    band=Band.review,
+    band=Band.partial,
     matched=(Evidence("sql", 1, SQL_SPAN), Evidence("queue", 3, QUEUE_SPAN)),
     missing=("audit", "continuity"),
     model=MODEL,
   )
   later = evaluate((pages[0], "", "", pages[3]), POLICY)
-  low = evaluate((SQL_SPAN, "synthetic other experience"), POLICY)
+  insufficient = evaluate((SQL_SPAN, "synthetic other experience"), POLICY)
 
   assert evaluate(pages, POLICY) == expected
   assert evaluate(tuple(normalize("NFC", page) for page in pages), POLICY) == expected
   assert isinstance(later, Evaluation) and later.matched[1].page == 4
-  assert isinstance(low, Evaluation) and low.band is Band.triage
+  assert isinstance(insufficient, Evaluation) and insufficient.band is Band.insufficient
 
 
 @pytest.mark.parametrize(
   ("matched_points", "band"),
-  [(75, Band.shortlist), (74, Band.review), (45, Band.review), (44, Band.triage)],
+  [
+    (80, Band.strong),
+    (79, Band.partial),
+    (55, Band.partial),
+    (54, Band.low),
+    (30, Band.low),
+    (29, Band.insufficient),
+  ],
 )
 def test_band_cutoffs(matched_points: int, band: Band) -> None:
   policy = EvaluationPolicy(
@@ -108,7 +115,7 @@ def test_cli_returns_the_documented_json_result() -> None:
   assert json.loads(process.stdout) == {
     "policy_version": "mock-v1",
     "score": 1.0,
-    "band": "shortlist",
+    "band": "strong",
     "matched": [{"criterion": "sql", "page": 2, "quote": "SQL"}],
     "missing": [],
     "model": MODEL,

@@ -38,12 +38,14 @@ def scored(*matched: Evidence, score: float = 0.9) -> Scored:
 @pytest.mark.parametrize(
   ("score", "expected"),
   [
-    (1.0, Band.shortlist),
-    (0.75, Band.shortlist),
-    (0.7499, Band.review),
-    (0.45, Band.review),
-    (0.4499, Band.triage),
-    (0.0, Band.triage),
+    (1.0, Band.strong),
+    (0.80, Band.strong),
+    (0.7999, Band.partial),
+    (0.55, Band.partial),
+    (0.5499, Band.low),
+    (0.30, Band.low),
+    (0.2999, Band.insufficient),
+    (0.0, Band.insufficient),
   ],
 )
 def test_band_cutoffs(score: float, expected: Band) -> None:
@@ -56,7 +58,7 @@ def test_verified_evidence_becomes_the_evaluation_in_policy_order() -> None:
   assert result == Evaluation(
     "synthetic-policy-v1",
     0.9,
-    Band.shortlist,
+    Band.strong,
     (Evidence("sql", 2, SQL), Evidence("queue", 3, QUEUE)),
     ("audit",),
     "synthetic-model",
@@ -130,13 +132,13 @@ def test_screening_routes_every_failure_to_manual_triage(
   assert screen(FakeInference(result), PAGES, POLICY) is outcome
 
 
-def test_screening_completes_a_verified_low_fit_result_for_human_review() -> None:
+def test_screening_completes_a_verified_insufficient_fit_result_for_human_review() -> None:
   inference = FakeInference(scored(Evidence("audit", 1, "Audit"), score=0.1))
 
   outcome = screen(inference, ("Audit log owner", *PAGES[1:]), POLICY)
 
   assert isinstance(outcome, Evaluation)
-  assert (outcome.band, outcome.missing) == (Band.triage, ("sql", "queue"))
+  assert (outcome.band, outcome.missing) == (Band.insufficient, ("sql", "queue"))
 
 
 @pytest.mark.parametrize("pages", [(), ("", " \n"), ("\x00",), ("\ud800",)])

@@ -115,7 +115,7 @@ def test_a_scored_evaluation_reports_its_band_counts_and_latency() -> None:
   latency = event.properties["latency_ms"]
   assert isinstance(latency, float) and latency >= 0
   assert event.properties == CLAIM_REFS | {
-    "band": Band.shortlist,
+    "band": Band.strong,
     "score": 1.0,
     "matched_criteria": 1,
     "missing_criteria": 0,

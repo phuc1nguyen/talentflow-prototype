@@ -85,10 +85,10 @@ class Variant:
     return fixture_bytes(self.label)
 
 
-HIGH = Variant("si-high", 0.85, "shortlist", (1, 2, 3), ("continuity",))
-CHANGED = Variant("si-changed", 0.60, "review", (1, 4), ("audit", "continuity"))
-MID = Variant("si-mid", 0.60, "review", (1, 2), ("audit", "continuity"))
-LOW = Variant("si-low", 0.25, "triage", (1,), ("queue", "audit", "continuity"))
+HIGH = Variant("si-high", 0.85, "strong", (1, 2, 3), ("continuity",))
+CHANGED = Variant("si-changed", 0.60, "partial", (1, 4), ("audit", "continuity"))
+MID = Variant("si-mid", 0.60, "partial", (1, 2), ("audit", "continuity"))
+LOW = Variant("si-low", 0.25, "insufficient", (1,), ("queue", "audit", "continuity"))
 
 
 def fixture_bytes(label: str) -> bytes:
