@@ -42,8 +42,9 @@ The Guest Review Link is the 72-hour guest token, signed with the grant's databa
 Every guest request to `/guest/sharing/{token}` verifies the token, then reads the publication in
 one scoped statement that joins the exact grant and checks it is not revoked and has not expired
 on the database clock. A revoked grant is refused on the next request. The guest gets no cookie
-and no session. Every refusal renders the same page, with 410 for an expired link and 404
-otherwise.
+and no session. [The access log filter](../../src/talentflow/adapters/http/access_log.py) prints
+guest paths as `/guest/sharing/[redacted]`, so the token never reaches the uvicorn access log.
+Every refusal renders the same page, with 410 for an expired link and 404 otherwise.
 
 ## Replay locally
 
