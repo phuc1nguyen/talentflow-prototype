@@ -11,6 +11,7 @@ from talentflow.core.sharing.projection import ApprovedShortlist, GuestPage
 from talentflow.core.tenancy import (
   ActorId,
   ClientPodId,
+  ConfidentialityTier,
   GuestReviewLinkId,
   ShortlistId,
   ShortlistScope,
@@ -52,6 +53,7 @@ class Publication:
   revision: int
   replaced: bool
   pod: ClientPodId | None
+  tier: ConfidentialityTier
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,7 @@ class Opening:
   """What a guest request found: the pages only when `outcome` is shown."""
 
   pod: ClientPodId | None
+  tier: ConfidentialityTier
   outcome: LinkOutcome
   candidates: tuple[PublishedCandidate, ...] = ()
 
@@ -84,6 +87,7 @@ class BoundSharingStore:
       publications.c.revision,
       publications.c.replaced_at,
       publications.c.client_pod_id,
+      publications.c.confidentiality_tier,
     ).where(publications.c.tenant_id == tenant.value)
     if source is not None:
       query = query.where(publications.c.source_shortlist_id == source.value)
@@ -97,6 +101,7 @@ class BoundSharingStore:
         row.revision,
         row.replaced_at is not None,
         ClientPodId(row.client_pod_id) if row.client_pod_id is not None else None,
+        ConfidentialityTier(row.confidentiality_tier),
       )
       for row in rows
     )
@@ -192,6 +197,7 @@ class BoundSharingStore:
       select(
         publications.c.candidates,
         publications.c.client_pod_id,
+        publications.c.confidentiality_tier,
         grants.c.revoked_at,
         (grants.c.expires_at > func.current_timestamp()).label("live"),
       )
@@ -211,12 +217,14 @@ class BoundSharingStore:
     if row is None:
       return None
     pod = ClientPodId(row.client_pod_id) if row.client_pod_id is not None else None
+    tier = ConfidentialityTier(row.confidentiality_tier)
     if row.revoked_at is not None:
-      return Opening(pod, LinkOutcome.revoked)
+      return Opening(pod, tier, LinkOutcome.revoked)
     if not row.live:
-      return Opening(pod, LinkOutcome.expired)
+      return Opening(pod, tier, LinkOutcome.expired)
     return Opening(
       pod,
+      tier,
       LinkOutcome.shown,
       tuple(
         PublishedCandidate(

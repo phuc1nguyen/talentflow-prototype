@@ -82,13 +82,22 @@ def _tail(path: Path) -> list[str]:
   return lines[1:] if size > TAIL_BYTES else lines
 
 
+def _cleared(row: ConsoleRow, clearance: int) -> bool:
+  """Fails closed: an event without a tier, such as a refused approval, is hidden."""
+  tier = row.measures.get("confidentiality_tier")
+  return isinstance(tier, int) and not isinstance(tier, bool) and tier <= clearance
+
+
 def scoped_events(path: Path, scope: RecruiterScope) -> list[ConsoleRow]:
-  """The scope's events, newest first: its Tenant's, outside any Client Pod or in one of its."""
+  """The scope's events, newest first: its Tenant's, outside any Client Pod or in one of its, and
+  about a subject at or below its Clearance, as the database's row-level security allows."""
   pods = {pod.value for pod in scope.pods}
   rows = [
     row
     for tenant, row in filter(None, map(_row, _tail(path)))
-    if tenant == scope.tenant.value and (row.pod is None or row.pod in pods)
+    if tenant == scope.tenant.value
+    and (row.pod is None or row.pod in pods)
+    and _cleared(row, int(scope.clearance))
   ]
   return sorted(rows, key=lambda row: row.occurred_at, reverse=True)
 

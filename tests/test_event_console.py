@@ -23,7 +23,15 @@ SILICO_POD = TenantContext(Ref("ten_silico"), REFERENCE_POD.ref)
 SI_RECRUITER = ACTORS["SI_RECRUITER"]
 
 
-def _event(name: str, context: TenantContext, seconds: float, **properties: float | Ref) -> str:
+def _event(
+  name: str,
+  context: TenantContext,
+  seconds: float,
+  tier: int | None = 1,
+  **properties: float | Ref,
+) -> str:
+  if tier is not None:
+    properties["confidentiality_tier"] = tier
   event = TelemetryEvent(name, context, properties, occurred_at=START + timedelta(seconds=seconds))
   stream = StringIO()
   JsonLinesSink(stream).emit(event)
@@ -81,18 +89,22 @@ def test_a_file_with_two_tenants_shows_only_the_signed_in_scope_newest_first(
     + "\n",
     json.dumps({"event_name": "<script>alert(1)</script>"}) + "\n",
     _event("screening.evaluation_scored", SILICO_POD, 3, job=job, latency_ms=120.0),
-    _event("screening.approval_refused", TenantContext(Ref("ten_silico")), 4, job=job),
+    _event("screening.disposition_saved", SILICO_POD, 4, job=job),
+    _event("screening.job_queued", SILICO_POD, 5, tier=3, job=Ref("job_above_clearance")),
+    _event("screening.approval_refused", TenantContext(Ref("ten_silico")), 6, tier=None, job=job),
   )
 
   page = _browser(path).get("/telemetry/")
 
   assert page.status_code == 200
   assert "job_cb" not in page.text and "pod_8v6n" not in page.text
+  assert "job_above_clearance" not in page.text, "a tier 3 job is above clearance 2"
+  assert "screening.approval_refused" not in page.text, "an event with no tier is hidden"
   assert "<script>alert" not in page.text and "x.naive" not in page.text
   shown = [
     page.text.index(f"<code>{name}</code>")
     for name in (
-      "screening.approval_refused",
+      "screening.disposition_saved",
       "screening.evaluation_scored",
       "screening.job_queued",
     )

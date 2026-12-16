@@ -65,7 +65,12 @@ REDACTION_NAME = NAME.for_redaction()
 SILICO_POD = TenantContext(Ref("ten_silico"), Ref("pod_7p2m"))
 HIGH_CV = SAMPLE_CVS / "fixture-s04-si-high-cv.pdf"
 READABLE = text_layer_pdf(b"Nguyen Van An - " + SPAN.encode("ascii"))
-CLAIM_REFS = {"job": CLAIM.id.ref, "candidate": CLAIM.candidate.ref, "requisition": REQUISITION.ref}
+CLAIM_REFS = {
+  "job": CLAIM.id.ref,
+  "candidate": CLAIM.candidate.ref,
+  "requisition": REQUISITION.ref,
+  "confidentiality_tier": 1,
+}
 
 
 def only(events: MemorySink, name: str) -> TelemetryEvent:
@@ -112,6 +117,7 @@ def test_an_upload_reports_its_job_queued_once_and_a_replay_reports_nothing(
     "job": job.ref,
     "candidate": Ref(candidate),
     "requisition": Ref(SI_SHARE),
+    "confidentiality_tier": 1,
   }
 
 
@@ -248,6 +254,7 @@ def test_exhausted_attempts_report_the_job_triaged(
     "job": job.ref,
     "candidate": Ref(candidate),
     "reason": TriageReason.attempts_exhausted,
+    "confidentiality_tier": 2,
   }
 
 
@@ -313,7 +320,12 @@ def test_review_reports_the_disposition_the_approval_and_a_refused_approval(
   assert review(browser, job, "disposition", SHORTLIST) == 303
   event = only(demo.events, "screening.disposition_saved")
   assert (event.ui_trigger, event.tenant_context) == (UiTrigger("save_disposition"), SILICO_POD)
-  assert event.properties == {"job": job.ref, "actor": actor, "decision": Decision.shortlist}
+  assert event.properties == {
+    "job": job.ref,
+    "actor": actor,
+    "decision": Decision.shortlist,
+    "confidentiality_tier": 1,
+  }
 
   assert review(browser, job, "approve", APPROVE | {"expected_revision": "2"}) == 409
   event = only(demo.events, "screening.approval_refused")
@@ -328,6 +340,7 @@ def test_review_reports_the_disposition_the_approval_and_a_refused_approval(
     "job": job.ref,
     "source_shortlist": Ref(f"ssl_{job.value.removeprefix('job_')}"),
     "actor": actor,
+    "confidentiality_tier": 1,
   }
 
 

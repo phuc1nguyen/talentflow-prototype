@@ -47,7 +47,7 @@ def shortlist_published(
   link: GuestReviewLinkId,
   actor: ActorId,
   *,
-  highest_tier: ConfidentialityTier,
+  tier: ConfidentialityTier,
   candidate_count: int,
   trigger: UiTrigger,
 ) -> TelemetryEvent:
@@ -58,7 +58,7 @@ def shortlist_published(
       "shortlist": shortlist.ref,
       "guest_review_link": link.ref,
       "actor": actor.ref,
-      "highest_tier": int(highest_tier),
+      "confidentiality_tier": int(tier),
       "candidate_count": candidate_count,
     },
     trigger,
@@ -71,20 +71,30 @@ def guest_link_revoked(
   link: GuestReviewLinkId,
   actor: ActorId,
   reason: RevokeReason,
+  tier: ConfidentialityTier,
 ) -> TelemetryEvent:
   return TelemetryEvent(
     "sharing.guest_link_revoked",
     _context(tenant, pod),
-    {"guest_review_link": link.ref, "actor": actor.ref, "reason": reason},
+    {
+      "guest_review_link": link.ref,
+      "actor": actor.ref,
+      "reason": reason,
+      "confidentiality_tier": int(tier),
+    },
     REVOKE_TRIGGERS[reason],
   )
 
 
 def guest_link_opened(
-  tenant: TenantId, pod: ClientPodId | None, link: GuestReviewLinkId, outcome: LinkOutcome
+  tenant: TenantId,
+  pod: ClientPodId | None,
+  link: GuestReviewLinkId,
+  outcome: LinkOutcome,
+  tier: ConfidentialityTier,
 ) -> TelemetryEvent:
   return TelemetryEvent(
     "sharing.guest_link_opened",
     _context(tenant, pod),
-    {"guest_review_link": link.ref, "outcome": outcome},
+    {"guest_review_link": link.ref, "outcome": outcome, "confidentiality_tier": int(tier)},
   )

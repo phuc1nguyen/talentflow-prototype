@@ -16,6 +16,7 @@ from talentflow.core.tenancy import (
   ActorId,
   CandidateId,
   ClientPodId,
+  ConfidentialityTier,
   JobId,
   RecruiterScope,
   TenantId,
@@ -59,6 +60,7 @@ class ClaimedJob:
   token: UUID
   attempt: int
   pod: ClientPodId | None
+  tier: ConfidentialityTier
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,7 @@ class ExhaustedJob:
   candidate: CandidateId
   tenant: TenantId
   pod: ClientPodId | None
+  tier: ConfidentialityTier
 
 
 type JobOutcome = Evaluation | TriageReason

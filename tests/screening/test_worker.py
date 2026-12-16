@@ -67,6 +67,7 @@ CLAIM = ClaimedJob(
   UUID(int=1),
   1,
   REFERENCE_POD,
+  ConfidentialityTier.standard,
 )
 
 

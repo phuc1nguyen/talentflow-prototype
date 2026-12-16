@@ -288,7 +288,8 @@ class PostgresScreeningReview:
       ).one()
     saved = _disposition(record)
     pod = ClientPodId(subject.pod_id) if subject.pod_id is not None else None
-    self._events.emit(disposition_saved(scope.tenant, pod, job_id, saved))
+    tier = ConfidentialityTier(subject.confidentiality_tier)
+    self._events.emit(disposition_saved(scope.tenant, pod, job_id, tier, saved))
     return saved
 
   def approve(
