@@ -26,6 +26,6 @@ def test_duplicate_board_rows_share_one_candidate_and_cv() -> None:
   assert len(candidate_keys) == 1
   assert all(key.strip() for key in candidate_keys)
   assert {entry["requisition_id"] for entry in entries} == {"req_4d7yr5v2"}
-  high_fit_cv = "tests/screening/fixtures/fixture-s04-si-high-cv.pdf"
+  high_fit_cv = "src/talentflow/adapters/http/intake/sample_cvs/fixture-s04-si-high-cv.pdf"
   assert {entry["cv_path"] for entry in entries} == {high_fit_cv}
   assert (fixture.parents[3] / high_fit_cv).read_bytes().startswith(b"%PDF-")

@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from io import BytesIO
-from pathlib import Path
 from typing import TypedDict, cast
 from unicodedata import normalize
 
@@ -24,7 +23,7 @@ from intake.test_stage04_http import demo as demo
 from pypdf import PdfReader
 from screening.test_worker import CLAIM, REQUISITION, ProbeInputs, ProbeQueue, worker_command
 from sqlalchemy import text
-from support import CARBON_BANK, OTHER_POD, REFERENCE_POD, Postgres, recruiter
+from support import CARBON_BANK, OTHER_POD, REFERENCE_POD, SAMPLE_CVS, Postgres, recruiter
 
 from talentflow.adapters.cli.screening import worker
 from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInference
@@ -43,7 +42,7 @@ from talentflow.core.screening.worker import ScreeningInput
 from talentflow.core.tenancy import ConfidentialityTier, JobId, RecruiterScope, RequisitionId
 from talentflow.lib.redaction import CandidateName, Profile, Redacted, redact
 
-FIXTURES = Path(__file__).with_name("fixtures")
+FIXTURES = SAMPLE_CVS
 NAME = CandidateName(*BILINGUAL_NAME_PARTS)
 SQL = "SQL joins for case reconciliation"
 QUEUE = "Hàng đợi bất đồng bộ / async job queue"

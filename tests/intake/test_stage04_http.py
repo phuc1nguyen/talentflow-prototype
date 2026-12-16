@@ -115,8 +115,8 @@ def _counts(postgres: Postgres) -> tuple[int, ...]:
 def test_upload_persists_queued_result_without_evaluation(demo: Demo, postgres: Postgres) -> None:
   browser = demo.browser("SI_RECRUITER")
   fields = upload_fields()
-  assert f"/intake/requisitions/{SI_SHARE}/uploads" in browser.get("/intake/").text
-  assert f"/intake/requisitions/{SI_OTHER}/uploads" not in browser.get("/intake/").text
+  assert f'<option value="{SI_SHARE}">' in browser.get("/intake/").text
+  assert f'<option value="{SI_OTHER}">' not in browser.get("/intake/").text
   first = upload_cv(browser, SI_SHARE, fields)
   location = job_location(first)
   assert job_location(upload_cv(browser, SI_SHARE, fields)) == location

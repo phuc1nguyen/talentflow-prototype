@@ -3,7 +3,6 @@
 import html
 import re
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -22,7 +21,7 @@ from intake.test_stage04_http import demo as demo
 from psycopg.errors import CheckViolation, InsufficientPrivilege
 from sqlalchemy import Executable, delete, insert, text, update
 from sqlalchemy.exc import DatabaseError, IntegrityError
-from support import ACTORS, APP_LOGIN, Postgres
+from support import ACTORS, APP_LOGIN, SAMPLE_CVS, Postgres
 
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
 from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInference
@@ -49,7 +48,7 @@ from talentflow.core.tenancy import (
   ShortlistScope,
 )
 
-FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURES = SAMPLE_CVS
 HIGH = "fixture-s04-si-high-cv.pdf"
 LOW = "fixture-s04-si-low-cv.pdf"
 

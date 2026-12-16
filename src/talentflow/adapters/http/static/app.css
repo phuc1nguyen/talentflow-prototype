@@ -166,11 +166,12 @@ textarea {
   resize: vertical;
 }
 
-input[type="file"] {
-  display: block;
-  max-width: 100%;
-  margin-block-start: var(--tf-space-1);
-  font: inherit;
+label.check {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: var(--tf-space-2);
+  align-items: baseline;
+  color: var(--tf-text);
   font-weight: 400;
 }
 
@@ -774,6 +775,31 @@ button.account-card:active {
 
 .filter-chip .num {
   color: var(--tf-text-muted);
+}
+
+.sample-list th[scope="row"] {
+  background: transparent;
+  color: var(--tf-text);
+}
+
+.sample-list th:nth-child(1) {
+  width: 14%;
+}
+
+.sample-list th:nth-child(3) {
+  width: 8%;
+}
+
+.sample-list th:nth-child(4), .sample-list th:nth-child(5) {
+  width: 15%;
+}
+
+.sample-list th:nth-child(6) {
+  width: 12rem;
+}
+
+.sample-actions a {
+  margin-inline-end: var(--tf-space-2);
 }
 
 .job-list .col-job {

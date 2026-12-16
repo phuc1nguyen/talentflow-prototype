@@ -1,3 +1,9 @@
+# The local Postgres container `just db` runs; override them to run a second one beside it.
+db_container := env("TALENTFLOW_DB_CONTAINER", "talentflow-db")
+db_port := env("TALENTFLOW_DB_PORT", "55432")
+local_app_url := "postgresql://talentflow_local:local@127.0.0.1:" + db_port + "/talentflow"
+local_owner_url := "postgresql://talentflow_owner:owner@127.0.0.1:" + db_port + "/talentflow"
+
 # list available recipes
 default:
     @just --list
@@ -9,10 +15,11 @@ sync:
     uv sync --locked
     uv run playwright install chromium
 
-# serve the app on $PORT (default 8090) against $DATABASE_URL, signing and verifying with `just token`'s keys
+# serve the app on $PORT (default 8090) against $DATABASE_URL (default: `just db`'s), signing and verifying with `just token`'s keys
 dev:
     #!/usr/bin/env bash
     set -euo pipefail
+    export DATABASE_URL="${DATABASE_URL:-{{local_app_url}}}"
     export RECRUITER_TOKEN_KEYS="$(uv run --locked python scripts/dev_token.py keys recruiter)"
     export GUEST_TOKEN_KEYS="$(uv run --locked python scripts/dev_token.py keys guest)"
     export GUEST_SIGNING_KEY_PATH="${GUEST_SIGNING_KEY_PATH:-.keys/guest.pem}"
@@ -23,13 +30,30 @@ dev:
 token *args:
     @uv run --locked python scripts/dev_token.py {{args}}
 
-# migrate $MIGRATION_DATABASE_URL to the latest revision, logged in as the schema owner
-migrate:
-    uv run --locked alembic upgrade head
+# start or reuse the local Postgres 16 container, with the owner and app logins and the database
+db:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! docker container inspect {{db_container}} >/dev/null 2>&1; then
+      docker run -d --name {{db_container}} -e POSTGRES_PASSWORD=postgres \
+        -p 127.0.0.1:{{db_port}}:5432 postgres:16 >/dev/null
+    fi
+    docker start {{db_container}} >/dev/null
+    until docker exec {{db_container}} pg_isready -q -h 127.0.0.1 -U postgres; do sleep 0.5; done
+    docker exec -i {{db_container}} psql -q -v ON_ERROR_STOP=1 -U postgres < scripts/local_db.sql
+    echo "Postgres is up on 127.0.0.1:{{db_port}} in container {{db_container}}"
 
-# run the Stage 04 worker against $DATABASE_URL: `just worker --scope ten_silico:pod_7p2m:2`
+# migrate $MIGRATION_DATABASE_URL (default: `just db`'s) to the latest revision, logged in as the schema owner
+migrate:
+    MIGRATION_DATABASE_URL="${MIGRATION_DATABASE_URL:-{{local_owner_url}}}" uv run --locked alembic upgrade head
+
+# insert or update the demo Client Pods and Requisitions in `just db`'s database
+seed-demo:
+    docker exec -i {{db_container}} psql -q -v ON_ERROR_STOP=1 -U postgres -d talentflow < scripts/seed_demo.sql
+
+# run the Stage 04 worker against $DATABASE_URL (default: `just db`'s): `just worker --scope ten_silico:pod_7p2m:2`
 worker *args:
-    uv run --locked talentflow --worker {{args}}
+    DATABASE_URL="${DATABASE_URL:-{{local_app_url}}}" uv run --locked talentflow --worker {{args}}
 
 # print the OpenAPI contract
 openapi:
