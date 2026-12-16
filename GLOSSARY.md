@@ -61,7 +61,7 @@ A quote that supports one Requisition criterion, cited by its page in the model-
 _Avoid_: Citation, excerpt
 
 **Band**:
-Where an evaluation lands for human review: `shortlist` (0.75 and above), `review` (0.45 to 0.74) or `triage` (below 0.45).
+Where an evaluation lands for human review: `strong` (0.80 and above), `partial` (0.55 to below 0.80), `low` (0.30 to below 0.55) or `insufficient` (below 0.30).
 _Avoid_: Bucket, tier, grade
 
 **Disposition**:

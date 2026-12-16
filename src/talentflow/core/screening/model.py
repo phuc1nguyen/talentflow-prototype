@@ -6,6 +6,7 @@ from enum import StrEnum
 class Band(StrEnum):
   """Where an Evaluation lands for human review."""
 
-  shortlist = "shortlist"
-  review = "review"
-  triage = "triage"
+  strong = "strong"
+  partial = "partial"
+  low = "low"
+  insufficient = "insufficient"

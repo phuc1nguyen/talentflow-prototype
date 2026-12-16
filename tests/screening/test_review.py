@@ -116,7 +116,7 @@ def test_recruiter_sees_evidence_saves_and_approves_exact_revision(
 
   review = browser.get(url)
   assert review.status_code == 200 and review.headers["Cache-Control"] == "no-store"
-  assert "Shortlist</strong> (0.85)" in review.text
+  assert "Strong</strong> (0.85)" in review.text
   assert f"Model {MODEL}" in review.text
   assert "Model-safe text from the redacted CV pages used for evaluation." in review.text
   assert "Page 3" in review.text and "Đối soát nhật ký / audit trail reconciliation" in review.text
@@ -220,7 +220,7 @@ def test_low_fit_has_no_automatic_decision_or_delivery(
     assert conn.execute(text("SELECT to_regclass('public.outbox_emails')")).scalar_one() is None
 
   page = browser.get(url)
-  assert "Triage</strong> (0.25)" in page.text
+  assert "Insufficient</strong> (0.25)" in page.text
   assert "Awaiting recruiter decision" in page.text
   fields = {
     "expected_revision": "0",

@@ -133,11 +133,13 @@ class Inferred:
 
 
 def band(score: float) -> Band:
-  if score >= 0.75:
-    return Band.shortlist
-  if score >= 0.45:
-    return Band.review
-  return Band.triage
+  if score >= 0.80:
+    return Band.strong
+  if score >= 0.55:
+    return Band.partial
+  if score >= 0.30:
+    return Band.low
+  return Band.insufficient
 
 
 def _comparable(text: str) -> str:
