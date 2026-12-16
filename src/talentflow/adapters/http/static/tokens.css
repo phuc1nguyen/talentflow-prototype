@@ -2,6 +2,7 @@
  * TalentFlow design tokens, light mode only.
  *
  * :root carries the default theme (Carbon Bank): teal brand, blue-slate neutrals, compact density.
+ * [data-tenant="carbon_bank"] repeats it, so a Carbon Bank subtree inside a Silico page resets.
  * [data-tenant="silico"] overrides brand, neutrals, density, radii, elevation and the top chrome.
  * Band and alert colors are locked: an Evaluation's Band must look the same in every Tenant, so
  * no Tenant block may override a --tf-band-* token.
@@ -10,7 +11,8 @@
  * system fonts until the faces are vendored under /static.
  */
 
-:root {
+:root,
+[data-tenant="carbon_bank"] {
   color-scheme: light;
 
   /* Brand */
