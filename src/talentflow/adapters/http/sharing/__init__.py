@@ -15,7 +15,7 @@ from talentflow.core.identity import Recruiter
 from talentflow.core.sharing.workflow import ChangeFailure, IssuedLink, SharingAction
 from talentflow.core.tenancy import ShortlistId, ShortlistScope, SourceShortlistId
 
-pages = RecruiterPages(__name__, label="Sharing", in_nav=False)
+pages = RecruiterPages(__name__, label="Sharing")
 NOTICES: dict[SharingAction, str] = {
   "publish": "Shortlist published.",
   "replace": "Replacement revision published.",
