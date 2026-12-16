@@ -2,6 +2,7 @@
 synthetic Tenants, Client Pods, actors and rows the tests seed."""
 
 import json
+import uuid
 from collections.abc import Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
@@ -65,6 +66,16 @@ class Cluster:
     copy = f" TEMPLATE {template}" if template else ""
     with autocommit(self.superuser_url) as superuser:
       superuser.execute(sqlalchemy.text(f"CREATE DATABASE {name} OWNER {OWNER}{copy}"))
+
+  def migrated_database(self) -> Postgres:
+    """A fresh database copied from the migrated template."""
+    name = f"test_{uuid.uuid4().hex}"
+    self.create_database(name, template=TEMPLATE)
+    return Postgres(
+      superuser_url=self.url(name),
+      owner_url=self.url(name, login=OWNER),
+      app_url=self.url(name, login=APP_LOGIN),
+    )
 
 
 @dataclass(frozen=True)

@@ -30,9 +30,35 @@ def home(request: Request) -> HTMLResponse:
 ```
 
 The template sits in `<module>/templates/home.html` and starts with
-`{% extends "recruiter.html" %}`, filling the `title` and `content` blocks. Each module has its own
+`{% extends "recruiter.html" %}`, filling the `title` and `content` blocks. The breadcrumb shows
+the module's label and, when it differs, the `title`. Each module has its own
 template folder, so two modules' `home.html` never collide. Every module serves its home at
 `/<module>/`, since the navigation links there.
+
+## The frame
+
+`layouts/recruiter.html` is the one frame for both Tenants: a left rail with the navigation, and a
+workspace with a top bar above `main`. The top bar holds the breadcrumb, the Scope chip (Tenant,
+Client Pods and Clearance from the verified token) and the account menu with sign-out, which names
+the actor id until accounts have names (#53). `frame()` in `pages.py` builds what the layout
+shows from the Recruiter a handler's `RecruiterAuth` or `SignedInRecruiter` recorded.
+
+The signed-in Recruiter's Tenant sets `data-tenant` on `<html>` from `TENANTS` in `pages.py`, which
+switches colors and density only. Signed-out pages keep the default theme.
+
+- `static/tokens.css` holds the design tokens (`--tf-*`): the default theme (Carbon Bank) on
+  `:root`, the Silico override on `[data-tenant="silico"]`, and the four Band colors, which no
+  Tenant overrides. Light mode only. Style with these names, never a literal color or size.
+- `static/app.css` styles elements and the frame from the tokens. Its top comment lists the layout
+  rules.
+- `static/fonts/` self-hosts Inter, Be Vietnam Pro and JetBrains Mono (Latin, Latin Extended and
+  Vietnamese subsets), each beside its OFL license. `just vendor-fonts` downloads them again.
+
+`tests/test_frame_layout.py` checks the layout rules in headless Chromium at 1366x768 and
+1920x1080, for a Silico and a Carbon Bank Recruiter, on a Screening list long enough to scroll, a
+screened job and Intake. After scrolling to the bottom it asserts no horizontal scroll, the rail and
+top bar unmoved, `html` and `body` painting the canvas at least the viewport tall, no space outside
+the frame, and the last focusable element in `main` visible and uncovered. Add a new page there.
 
 ## An htmx partial
 
@@ -58,7 +84,7 @@ exactly one Shortlist, and passing nothing beyond it, is the sharing module's jo
 
 - Every page sends a Content-Security-Policy that allows same-origin assets only. Write no inline
   `<script>`, `<style>` or `style` attribute, no `hx-on` (htmx's eval is off), and no external
-  URL. Styles go in `static/app.css`.
+  URL. Styles go in `static/app.css`, from the tokens in `static/tokens.css`.
 - Nothing turns autoescape off: no `|safe`, `{% autoescape false %}` or `Markup()`. Render the
   value escaped.
 - Every template compiles, and every template it extends, includes or imports exists, even when no
@@ -75,7 +101,8 @@ sets `in_nav=False`: its own tests then cover its home.
 
 A module's home declares `SignedInRecruiter` and renders for a visitor who has not signed in;
 every other recruiter route declares `RecruiterAuth`. Either one records the Recruiter on the
-request, and `RecruiterPages.render` then shows the sign-out button in the layout. Recruiter pages
+request, and `RecruiterPages.render` then themes the page and shows the Scope chip and the account
+menu with sign-out in the frame. Recruiter pages
 send `Cache-Control: no-store` and `Referrer-Policy: same-origin`. Forms carry no hidden nonce: the
 sign-in cookie is SameSite=Strict, and `RecruiterAuth` refuses a cookie write from another origin.
 See [the identity guide](identity.md#signing-in-from-a-browser).

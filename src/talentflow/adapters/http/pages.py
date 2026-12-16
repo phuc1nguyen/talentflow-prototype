@@ -5,6 +5,8 @@ A module declares its pages in `adapters/http/<module>/__init__.py` and keeps it
 navigation lists every module that declares `RecruiterPages` with `in_nav` left on, so no list names
 the modules.
 `GuestPages` serves the Guest Review Link from a separate environment that never sees `nav`.
+Every recruiter page renders in one frame, `layouts/recruiter.html`, themed by the signed-in
+Recruiter's Tenant.
 """
 
 import importlib
@@ -13,12 +15,16 @@ from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import jinja2
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
+
+from talentflow.core.identity import Recruiter
+from talentflow.core.tenancy import TenantId
 
 HERE = Path(__file__).parent
 LAYOUTS = HERE / "layouts"
@@ -41,6 +47,40 @@ class NavItem:
   href: str
 
 
+@dataclass(frozen=True)
+class TenantLook:
+  """How the frame shows a Tenant: its name, and the `data-tenant` theme tokens.css styles.
+
+  `theme` None keeps the default theme on `:root`.
+  """
+
+  name: str
+  theme: str | None
+
+
+TENANTS = MappingProxyType(
+  {
+    TenantId("ten_carbon_bank"): TenantLook("Carbon Bank", "carbon_bank"),
+    TenantId("ten_silico"): TenantLook("Silico", "silico"),
+  }
+)
+
+
+def frame(request: Request) -> dict[str, Any]:
+  """What `recruiter.html` shows around a page: the navigation and, once a handler's
+  `RecruiterAuth` or `SignedInRecruiter` recorded one on `request.state`, the Recruiter."""
+  recruiter: Recruiter | None = getattr(request.state, "recruiter", None)
+  tenant = None
+  if recruiter is not None:
+    tenant = TENANTS.get(recruiter.scope.tenant, TenantLook(recruiter.scope.tenant.value, None))
+  return {
+    "nav": nav(),
+    "recruiter": recruiter,
+    "tenant": tenant,
+    "signed_in": recruiter is not None,
+  }
+
+
 def _environment(page_dir: Path) -> jinja2.Environment:
   """Layouts load first, so a module's template cannot shadow `recruiter.html`."""
   return jinja2.Environment(
@@ -60,15 +100,11 @@ class RecruiterPages:
     self.label = label
     self.in_nav = in_nav
     self.router = APIRouter(prefix=f"/{self.module}", include_in_schema=False)
-    self.templates = Jinja2Templates(
-      env=_environment(Path(str(files(package))) / "templates"),
-      context_processors=[lambda _: {"nav": nav()}],
-    )
+    self.templates = Jinja2Templates(env=_environment(Path(str(files(package))) / "templates"))
 
   def render(self, request: Request, template: str, **context: Any) -> HTMLResponse:
-    """The layout offers sign-out once a handler's `RecruiterAuth` or `SignedInRecruiter`
-    verified the request, which records the Recruiter on `request.state`."""
-    context.setdefault("signed_in", getattr(request.state, "recruiter", None) is not None)
+    """A handler may override what `frame()` gives the layout, as scorecards does `signed_in`."""
+    context = frame(request) | {"section": NavItem(self.label, f"/{self.module}/")} | context
     return self.templates.TemplateResponse(request, template, context, headers=AUTH_HEADERS)
 
 
@@ -76,8 +112,8 @@ class GuestPages:
   """A module's pages for a Reviewer holding a Guest Review Link: router at `/guest/<module>`,
   templates in `<module>/templates/guest/`.
 
-  No context processor feeds this environment, so a guest template sees only what its handler
-  passes, and one that extends `recruiter.html` fails to render for want of `nav`.
+  `render` passes no `frame()`, so a guest template sees only what its handler passes, and one
+  that extends `recruiter.html` fails to render for want of `nav`.
   """
 
   def __init__(self, package: str) -> None:

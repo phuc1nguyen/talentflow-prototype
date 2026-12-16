@@ -29,6 +29,7 @@ dev = [
     "import-linter",
     "codespell",
     "testcontainers[postgres]",
+    "playwright>=1.66.0",
 ]
 
 [build-system]

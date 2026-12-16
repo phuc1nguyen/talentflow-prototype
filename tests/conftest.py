@@ -1,7 +1,6 @@
 """Postgres 16 for the tests, one container per run with a fresh migrated database per test, and
 fresh token signing keys per run."""
 
-import uuid
 from collections.abc import Iterator
 
 import pytest
@@ -45,13 +44,7 @@ def cluster() -> Iterator[Cluster]:
 
 @pytest.fixture
 def postgres(cluster: Cluster) -> Postgres:
-  name = f"test_{uuid.uuid4().hex}"
-  cluster.create_database(name, template=TEMPLATE)
-  return Postgres(
-    superuser_url=cluster.url(name),
-    owner_url=cluster.url(name, login=OWNER),
-    app_url=cluster.url(name, login=APP_LOGIN),
-  )
+  return cluster.migrated_database()
 
 
 @pytest.fixture
