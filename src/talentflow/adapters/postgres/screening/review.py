@@ -1,7 +1,7 @@
 """Read advisory evidence and persist append-only recruiter review history."""
 
 from dataclasses import dataclass
-from typing import Any, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 from sqlalchemy import Connection, Row, and_, insert, or_, select
 
@@ -15,8 +15,11 @@ from talentflow.core.screening.review import (
   Approval,
   Decision,
   Disposition,
+  JobRecord,
   JobReview,
+  JobSummary,
   ReviewFailure,
+  disposition_rationale,
   review_rationale,
 )
 from talentflow.core.telemetry import EventSink
@@ -39,6 +42,7 @@ class _EvaluationRecord(TypedDict):
   matched: list[dict[str, Any]]
   missing: list[str]
   model: str
+  pages: NotRequired[list[str]]
 
 
 def _evaluation(result: object) -> Evaluation | None:
@@ -52,12 +56,19 @@ def _evaluation(result: object) -> Evaluation | None:
     tuple(Evidence(**evidence) for evidence in data["matched"]),
     tuple(data["missing"]),
     data["model"],
+    tuple(data.get("pages", ())),
   )
 
 
-def _job_status(row: Row[*tuple[Any, ...]]) -> JobStatus:
+def _job_record(row: Row[*tuple[Any, ...]]) -> JobRecord:
   reason = TriageReason(row.triage_reason) if row.triage_reason is not None else None
-  return JobStatus(JobId(row.id), JobState(row.status), row.attempt, reason)
+  return JobRecord(
+    JobStatus(JobId(row.id), JobState(row.status), row.attempt, reason),
+    CandidateId(row.candidate_id),
+    ClientPodId(row.pod_id) if row.pod_id is not None else None,
+    ConfidentialityTier(row.confidentiality_tier),
+    row.created_at,
+  )
 
 
 def _source_shortlist(job_id: JobId) -> SourceShortlistId:
@@ -108,7 +119,7 @@ def _lock_reviewable_job(
   connection: Connection, scope: RecruiterScope, job_id: JobId
 ) -> Row[*tuple[Any, ...]] | None:
   return connection.execute(
-    select(jobs)
+    select(jobs, evaluations.c.result)
     .join(
       evaluations,
       and_(jobs.c.tenant_id == evaluations.c.tenant_id, jobs.c.id == evaluations.c.job_id),
@@ -181,14 +192,25 @@ class PostgresScreeningReview:
     self._database = database
     self._events = events
 
-  def workbench(self, scope: RecruiterScope) -> tuple[JobStatus, ...]:
+  def workbench(self, scope: RecruiterScope) -> tuple[JobSummary, ...]:
     with self._database.transaction(scope) as connection:
       rows = connection.execute(
-        select(jobs.c.id, jobs.c.status, jobs.c.attempt, jobs.c.triage_reason)
+        select(
+          jobs,
+          evaluations.c.result["band"].astext.label("band"),
+          evaluations.c.result["score"].as_float().label("score"),
+        )
+        .outerjoin(
+          evaluations,
+          and_(jobs.c.tenant_id == evaluations.c.tenant_id, jobs.c.id == evaluations.c.job_id),
+        )
         .where(jobs.c.tenant_id == scope.tenant.value)
         .order_by(jobs.c.created_at.desc(), jobs.c.id)
       )
-      return tuple(_job_status(row) for row in rows)
+      return tuple(
+        JobSummary(_job_record(row), Band(row.band) if row.band is not None else None, row.score)
+        for row in rows
+      )
 
   def detail(self, scope: RecruiterScope, job_id: JobId) -> JobReview | None:
     tenant, job = scope.tenant.value, job_id.value
@@ -210,8 +232,7 @@ class PostgresScreeningReview:
         _read_approval(connection, tenant, job, current.revision) if current is not None else None
       )
       return JobReview(
-        _job_status(subject),
-        CandidateId(subject.candidate_id),
+        _job_record(subject),
         _evaluation(subject.result),
         _source_shortlist(job_id),
         _disposition(current) if current is not None else None,
@@ -233,6 +254,7 @@ class PostgresScreeningReview:
       subject = _lock_reviewable_job(connection, scope, job_id)
       if subject is None:
         return ReviewFailure.unavailable
+      rationale = disposition_rationale(rationale, Band(subject.result["band"]))
       current = _current_disposition(connection, tenant, job)
       revision = 0 if current is None else current.revision
       if revision != expected_revision:
