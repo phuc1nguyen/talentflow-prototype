@@ -4,8 +4,10 @@ from talentflow.adapters.pdf import read_text_pages
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import BoundCandidates
 from talentflow.adapters.postgres.screening import BoundScreeningApprovals
+from talentflow.core.screening.events import approval_decided
 from talentflow.core.screening.review import Approval, ReviewFailure
 from talentflow.core.sharing.projection import ApprovedShortlist
+from talentflow.core.telemetry import EventSink
 from talentflow.core.tenancy import ActorId, JobId, RecruiterScope
 from talentflow.lib.redaction import Refused
 
@@ -33,10 +35,23 @@ def _matches(recorded: ApprovedShortlist, expected: ProjectionApproval, source: 
 
 
 class PostgresShortlistApprovals:
-  def __init__(self, database: Database) -> None:
+  def __init__(self, database: Database, events: EventSink) -> None:
     self._database = database
+    self._events = events
 
   def approve(
+    self,
+    scope: RecruiterScope,
+    actor: ActorId,
+    job_id: JobId,
+    expected_revision: int,
+    rationale: str,
+  ) -> Approval | ReviewFailure:
+    outcome = self._approve(scope, actor, job_id, expected_revision, rationale)
+    self._events.emit(approval_decided(scope, actor, job_id, outcome))
+    return outcome
+
+  def _approve(
     self,
     scope: RecruiterScope,
     actor: ActorId,

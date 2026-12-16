@@ -13,7 +13,7 @@ class Settings(BaseSettings):
   """`RECRUITER_TOKEN_KEYS` and `GUEST_TOKEN_KEYS` are JWKS JSON, set together or not at all.
 
   Serving the app needs both, `DATABASE_URL` and `GUEST_SIGNING_KEY_PATH`; the worker needs only
-  `DATABASE_URL`.
+  `DATABASE_URL`. Both append usage events to `TELEMETRY_PATH`, one JSON line each.
   """
 
   model_config = SettingsConfigDict(env_ignore_empty=True, hide_input_in_errors=True)
@@ -24,6 +24,7 @@ class Settings(BaseSettings):
   guest_signing_key_path: Path | None = None
   recruiter_token_keys: KeySet | None = None
   guest_token_keys: KeySet | None = None
+  telemetry_path: Path = Path(".data/telemetry.jsonl")
 
   @model_validator(mode="after")
   def token_keys_come_together(self) -> Self:

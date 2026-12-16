@@ -34,8 +34,9 @@ from talentflow.adapters.postgres.screening import (
   PostgresScreeningReview,
 )
 from talentflow.adapters.postgres.screening.tables import approvals, dispositions
-from talentflow.adapters.postgres.screening_handoff import BoundScreeningHandoff, HandedOffInputs
+from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand_off_to_screening
 from talentflow.adapters.postgres.shortlists.seed import seed_stage05
+from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.screening.review import Approval, Decision, Disposition, ReviewFailure
 from talentflow.core.tenancy import (
   ActorId,
@@ -57,9 +58,10 @@ def _poll(database: Database, worker: str) -> None:
   assert (
     run_worker(
       queue,
-      HandedOffInputs(IntakeStore(database, BoundScreeningHandoff)),
+      HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink()))),
       DeterministicInference(),
       worker_options(["--scope", worker, "--once"]),
+      MemorySink(),
     )
     == 0
   )
@@ -161,7 +163,7 @@ def test_recruiter_sees_evidence_saves_and_approves_exact_revision(
   actor = ACTORS[alias]
   scope = actor.scope
   assert isinstance(scope, RecruiterScope)
-  store = PostgresScreeningReview(database)
+  store = PostgresScreeningReview(database, MemorySink())
   job_id = JobId(url.split("/")[-1])
   first = store.detail(scope, job_id)
   assert first is not None and first.disposition is not None and first.approval is not None
@@ -241,7 +243,7 @@ def test_approval_joins_the_caller_transaction_and_serializes_revision_edits(
   scope = actor.scope
   assert isinstance(scope, RecruiterScope)
   job = JobId(url.split("/")[-1])
-  store = PostgresScreeningReview(database)
+  store = PostgresScreeningReview(database, MemorySink())
 
   def save() -> Disposition | ReviewFailure:
     return store.save_disposition(

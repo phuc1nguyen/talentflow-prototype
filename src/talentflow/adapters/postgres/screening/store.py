@@ -11,6 +11,7 @@ from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.screening.tables import evaluations, jobs
 from talentflow.core.screening.queue import (
   ClaimedJob,
+  ExhaustedJob,
   JobOutcome,
   JobState,
   JobStatus,
@@ -79,7 +80,7 @@ class PostgresJobQueue:
     reason = TriageReason(record.triage_reason) if record.triage_reason is not None else None
     return JobStatus(job_id, JobState(record.status), record.attempt, reason)
 
-  def claim(self, poll_scope: RecruiterScope) -> ClaimedJob | None:
+  def claim(self, poll_scope: RecruiterScope) -> ClaimedJob | ExhaustedJob | None:
     if len(poll_scope.pods) > 1:
       raise ValueError("Each worker poll must name at most one Client Pod")
     pod = next(iter(poll_scope.pods), None)
@@ -110,6 +111,12 @@ class PostgresJobQueue:
             lease_token=None,
             lease_expires_at=None,
           )
+        )
+        return ExhaustedJob(
+          id=JobId(stalled.id),
+          candidate=CandidateId(stalled.candidate_id),
+          tenant=TenantId(stalled.tenant_id),
+          pod=ClientPodId(stalled.pod_id) if stalled.pod_id is not None else None,
         )
 
       record = connection.execute(
@@ -143,6 +150,7 @@ class PostgresJobQueue:
         ),
         token=token,
         attempt=attempt,
+        pod=ClientPodId(record.pod_id) if record.pod_id is not None else None,
       )
 
   def finish(self, claim: ClaimedJob, outcome: JobOutcome) -> bool:

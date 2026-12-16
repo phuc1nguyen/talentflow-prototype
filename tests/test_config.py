@@ -9,6 +9,7 @@ from support import TokenKeys
 
 from talentflow.__main__ import build_app
 from talentflow.adapters.identity.tokens import SigningKey
+from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.config import Settings
 
 
@@ -41,14 +42,14 @@ def test_serving_needs_the_database(token_keys: TokenKeys) -> None:
   )
 
   with pytest.raises(ValueError, match="DATABASE_URL"):
-    build_app(settings)
+    build_app(settings, MemorySink())
 
 
 def test_serving_needs_the_token_keys_and_the_guest_signing_key() -> None:
   settings = Settings(database_url=SecretStr("postgresql://app@127.0.0.1:1/talentflow"))
 
   with pytest.raises(ValueError, match="GUEST_SIGNING_KEY_PATH"):
-    build_app(settings)
+    build_app(settings, MemorySink())
 
 
 def test_the_guest_signing_key_must_match_the_guest_key_set(
@@ -66,4 +67,4 @@ def test_the_guest_signing_key_must_match_the_guest_key_set(
   )
 
   with pytest.raises(ValueError, match="must match GUEST_TOKEN_KEYS"):
-    build_app(settings)
+    build_app(settings, MemorySink())

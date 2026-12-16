@@ -22,7 +22,7 @@ from intake.test_stage04_http import (
 )
 from intake.test_stage04_http import demo as demo
 from pypdf import PdfReader
-from screening.test_worker import CLAIM, ProbeInputs, ProbeQueue, worker_command
+from screening.test_worker import CLAIM, REQUISITION, ProbeInputs, ProbeQueue, worker_command
 from sqlalchemy import text
 from support import CARBON_BANK, OTHER_POD, REFERENCE_POD, Postgres, recruiter
 
@@ -30,16 +30,17 @@ from talentflow.adapters.cli.screening import worker
 from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
-from talentflow.adapters.postgres.screening_handoff import BoundScreeningHandoff, HandedOffInputs
+from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand_off_to_screening
 from talentflow.adapters.postgres.shortlists.seed_input import (
   BILINGUAL_NAME_PARTS,
   BILINGUAL_PAGES,
   OVERLAP_PAGES,
 )
+from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.screening.inference import Criterion, EvaluationPolicy, Scored
 from talentflow.core.screening.queue import TriageReason
 from talentflow.core.screening.worker import ScreeningInput
-from talentflow.core.tenancy import ConfidentialityTier, JobId, RecruiterScope
+from talentflow.core.tenancy import ConfidentialityTier, JobId, RecruiterScope, RequisitionId
 from talentflow.lib.redaction import CandidateName, Profile, Redacted, redact
 
 FIXTURES = Path(__file__).with_name("fixtures")
@@ -144,13 +145,14 @@ def test_worker_calls_the_evaluator_only_with_model_safe_pdf_text(refused: bool)
 
   pdf = fixture_bytes("model-refused" if refused else "si-high")
   queue = ProbeQueue(job=CLAIM)
-  inputs = ProbeInputs(ScreeningInput(pdf, NAME, POLICY))
+  inputs = ProbeInputs(ScreeningInput(pdf, NAME, POLICY, REQUISITION))
   assert (
     worker.run_worker(
       queue,
       inputs,
       Observed(),
       worker.worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
+      MemorySink(),
     )
     == 0
   )
@@ -348,7 +350,7 @@ def test_pilot_scope_controls_with_the_non_owner_app_login(
       {"job": _job_id(high_location)},
     ).scalar_one()
   high_job = JobId(_job_id(high_location))
-  inputs = HandedOffInputs(IntakeStore(database, BoundScreeningHandoff))
+  inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink())))
   marker = text("SELECT clearance_marker FROM intake_cv_uploads WHERE candidate_id = :candidate")
   with database.transaction(BANK_HIGH) as connection:
     assert connection.execute(marker, {"candidate": stamped}).scalar_one() == "exec_band_L9"
@@ -357,7 +359,7 @@ def test_pilot_scope_controls_with_the_non_owner_app_login(
       assert connection.execute(marker, {"candidate": stamped}).all() == []
     assert inputs.load(blocked_scope, high_job) is None
   model_data = inputs.load(BANK_HIGH, high_job)
-  assert model_data == ScreeningInput(high_bytes, NAME, POLICY)
+  assert model_data == ScreeningInput(high_bytes, NAME, POLICY, RequisitionId(CB_SCREEN))
   assert "exec_band_L9" not in "\n".join(extracted(high_bytes))
 
   _run_worker(postgres, "ten_carbon_bank::2")

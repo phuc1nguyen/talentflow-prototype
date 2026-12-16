@@ -5,8 +5,21 @@ from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
 
-from talentflow.core.screening.inference import Evaluation
-from talentflow.core.tenancy import ActorId, CandidateId, JobId, RecruiterScope
+from talentflow.core.screening.inference import (
+  Evaluation,
+  Inferred,
+  Unavailable,
+  Unusable,
+  UnusableReason,
+)
+from talentflow.core.tenancy import (
+  ActorId,
+  CandidateId,
+  ClientPodId,
+  JobId,
+  RecruiterScope,
+  TenantId,
+)
 
 
 class JobState(StrEnum):
@@ -45,14 +58,54 @@ class ClaimedJob:
   scope: RecruiterScope
   token: UUID
   attempt: int
+  pod: ClientPodId | None
+
+
+@dataclass(frozen=True)
+class ExhaustedJob:
+  """A job whose final lease expired, moved to manual triage as `attempts_exhausted`."""
+
+  id: JobId
+  candidate: CandidateId
+  tenant: TenantId
+  pod: ClientPodId | None
 
 
 type JobOutcome = Evaluation | TriageReason
+type Screened = Inferred | TriageReason
+
+
+def _triage(unusable: Unusable) -> TriageReason:
+  match unusable.reason:
+    case UnusableReason.malformed:
+      return TriageReason.model_output_malformed
+    case UnusableReason.score_out_of_range:
+      return TriageReason.model_score_out_of_range
+    case UnusableReason.evidence_not_on_page:
+      return TriageReason.model_evidence_not_on_page
+    case UnusableReason.unknown_criterion:
+      return TriageReason.model_unknown_criterion
+
+
+def job_outcome(screened: Screened) -> JobOutcome:
+  """What the queue records: the Evaluation, or why the job needs manual triage."""
+  if isinstance(screened, TriageReason):
+    return screened
+  match screened.result:
+    case Evaluation() as evaluation:
+      return evaluation
+    case Unusable() as unusable:
+      return _triage(unusable)
+    case Unavailable():
+      return TriageReason.model_unavailable
 
 
 class JobQueue(Protocol):
-  def claim(self, poll_scope: RecruiterScope) -> ClaimedJob | None:
-    """Commit one lease in the given Tenant and exact Client Pod, if eligible work exists."""
+  def claim(self, poll_scope: RecruiterScope) -> ClaimedJob | ExhaustedJob | None:
+    """Commit one lease in the given Tenant and exact Client Pod, if eligible work exists.
+
+    A job whose final lease expired is moved to manual triage first and returned on its own.
+    """
     ...
 
   def finish(self, claim: ClaimedJob, outcome: JobOutcome) -> bool:

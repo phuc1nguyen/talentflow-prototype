@@ -37,3 +37,6 @@ htmlcov/
 # Agent worktrees and personal Claude Code settings
 .claude/worktrees/
 .claude/settings.local.json
+
+# Local usage events (TELEMETRY_PATH)
+.data/

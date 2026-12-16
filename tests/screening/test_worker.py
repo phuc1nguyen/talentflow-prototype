@@ -21,7 +21,8 @@ from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInf
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import PostgresJobQueue
-from talentflow.adapters.postgres.screening_handoff import BoundScreeningHandoff
+from talentflow.adapters.postgres.screening_handoff import hand_off_to_screening
+from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.intake.model import CandidateName, CvUpload
 from talentflow.core.screening.inference import (
   Criterion,
@@ -54,6 +55,7 @@ POLICY = EvaluationPolicy("synthetic-policy-v1", (Criterion("sql", 1, SPAN),))
 REFERENCE_SCOPE = recruiter(REFERENCE_POD, clearance=ConfidentialityTier.restricted)
 OTHER_SCOPE = recruiter(OTHER_POD, clearance=ConfidentialityTier.restricted)
 BANK_SCOPE = recruiter(tenant=CARBON_BANK)
+REQUISITION = RequisitionId("req_2c7hn5q8")
 CLAIM = ClaimedJob(
   JobId("job_workerprobe"),
   CandidateId("cand_workerprobe"),
@@ -61,6 +63,7 @@ CLAIM = ClaimedJob(
   REFERENCE_SCOPE,
   UUID(int=1),
   1,
+  REFERENCE_POD,
 )
 
 
@@ -129,10 +132,11 @@ def screen_pdf(
 ) -> JobOutcome:
   caplog.set_level(logging.WARNING, logger="pypdf")
   queue = ProbeQueue(job=CLAIM)
-  inputs = ProbeInputs(ScreeningInput(pdf, NAME.for_redaction(), POLICY))
+  inputs = ProbeInputs(ScreeningInput(pdf, NAME.for_redaction(), POLICY, REQUISITION))
   options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
+  inference = inference or DeterministicInference()
 
-  assert run_worker(queue, inputs, inference or DeterministicInference(), options) == 0
+  assert run_worker(queue, inputs, inference, options, MemorySink()) == 0
   (outcome,) = queue.outcomes
   return outcome
 
@@ -266,7 +270,7 @@ def test_worker_once_polls_all_scopes_even_if_one_fails(
     ]
   )
 
-  result = run_worker(queue, ProbeInputs(), DeterministicInference(), options)
+  result = run_worker(queue, ProbeInputs(), DeterministicInference(), options, MemorySink())
   captured = capsys.readouterr()
 
   assert queue.polled == [OTHER_SCOPE, BANK_SCOPE, REFERENCE_SCOPE]
@@ -278,7 +282,9 @@ def test_worker_once_polls_all_scopes_even_if_one_fails(
     assert captured.err == ""
 
 
-def worker_command(scope: str, database_url: str | None) -> subprocess.CompletedProcess[str]:
+def worker_command(
+  scope: str, database_url: str | None, telemetry: Path = Path(os.devnull)
+) -> subprocess.CompletedProcess[str]:
   executable = shutil.which("talentflow", path=str(Path(sys.executable).parent))
   assert executable is not None
   env = {
@@ -286,6 +292,7 @@ def worker_command(scope: str, database_url: str | None) -> subprocess.Completed
     for key, value in os.environ.items()
     if key.upper() in {"PATH", "PYTHONPATH", "SYSTEMROOT"}
   }
+  env["TELEMETRY_PATH"] = str(telemetry)
   if database_url is not None:
     env["DATABASE_URL"] = database_url
   return subprocess.run(
@@ -320,7 +327,7 @@ def test_worker_entrypoint_excludes_wrong_pod_and_finishes_its_job_once(
 ) -> None:
   seed_requisitions(postgres)
   queue = PostgresJobQueue(database)
-  store = IntakeStore(database, BoundScreeningHandoff)
+  store = IntakeStore(database, hand_off_to_screening(MemorySink()))
   upload = CvUpload(
     NAME,
     "fixture-worker-cv.pdf",

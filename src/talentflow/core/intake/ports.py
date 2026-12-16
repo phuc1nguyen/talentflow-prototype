@@ -20,6 +20,7 @@ class ScreeningRequest:
   """An admitted CV to screen, with the scope the Screening Job keeps."""
 
   candidate: CandidateId
+  requisition: RequisitionId
   requester: ActorId
   pod: ClientPodId | None
   tier: ConfidentialityTier
@@ -28,6 +29,10 @@ class ScreeningRequest:
 class ScreeningHandoff(Protocol):
   def request(self, scope: RecruiterScope, request: ScreeningRequest) -> JobId:
     """Record the request in the upload's transaction, so both commit or neither does."""
+    ...
+
+  def committed(self) -> None:
+    """Called once the upload that made the request has committed, and never if it rolled back."""
     ...
 
 

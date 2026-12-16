@@ -2,8 +2,8 @@
 
 import json
 import sys
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Generator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
 import uvicorn
@@ -24,11 +24,13 @@ from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.scorecards import PostgresScorecards
 from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
-from talentflow.adapters.postgres.screening_handoff import BoundScreeningHandoff, HandedOffInputs
+from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand_off_to_screening
 from talentflow.adapters.postgres.sharing import SharingStore
 from talentflow.adapters.postgres.shortlists import PostgresApprovedShortlists
 from talentflow.adapters.postgres.shortlists.approval import PostgresShortlistApprovals
+from talentflow.adapters.telemetry.json_lines import JsonLinesSink
 from talentflow.config import Settings
+from talentflow.core.telemetry import EventSink
 
 
 def _load_signing_key(path: Path, key_set: KeySet) -> SigningKey:
@@ -44,7 +46,18 @@ def _load_signing_key(path: Path, key_set: KeySet) -> SigningKey:
   return key
 
 
-def build_app(settings: Settings) -> FastAPI:
+@contextmanager
+def _telemetry(path: Path) -> Generator[EventSink]:
+  try:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stream = path.open("a", encoding="utf-8")
+  except OSError:
+    raise ValueError(f"Cannot append telemetry to TELEMETRY_PATH {path}") from None
+  with stream:
+    yield JsonLinesSink(stream)
+
+
+def build_app(settings: Settings, events: EventSink) -> FastAPI:
   """Every module's pages, backed by Postgres. Sharing signs Guest Review Links, so it needs the
   guest signing key as well as the public keys every token is verified with."""
   database_url, guest_path = settings.database_url, settings.guest_signing_key_path
@@ -70,11 +83,11 @@ def build_app(settings: Settings) -> FastAPI:
 
   tokens = JwtTokenVerifier(recruiter_keys=recruiter_keys, guest_keys=guest_keys)
   app = create_app(tokens=tokens, lifespan=lifespan)
-  configure_intake(app, store=IntakeStore(database, BoundScreeningHandoff))
+  configure_intake(app, store=IntakeStore(database, hand_off_to_screening(events)))
   configure_screening(
     app,
-    PostgresScreeningReview(database),
-    approvals=PostgresShortlistApprovals(database),
+    PostgresScreeningReview(database, events),
+    approvals=PostgresShortlistApprovals(database, events),
     queue=PostgresJobQueue(database),
   )
   configure_scorecards(app, PostgresScorecards(database))
@@ -96,7 +109,8 @@ def main() -> None:
     settings = Settings()
     if sys.argv[1:2] == ["--worker"]:
       sys.exit(_run_screening_worker(settings, sys.argv[2:]))
-    uvicorn.run(build_app(settings), host=settings.host, port=settings.port)
+    with _telemetry(settings.telemetry_path) as events:
+      uvicorn.run(build_app(settings, events), host=settings.host, port=settings.port)
   except ValueError as error:
     sys.exit(str(error))
 
@@ -109,9 +123,11 @@ def _run_screening_worker(settings: Settings, argv: list[str]) -> int:
     database = Database(settings.database_url.get_secret_value())
   except ValueError, SQLAlchemyError:
     raise ValueError("The worker requires the migrated application login") from None
-  inputs = HandedOffInputs(IntakeStore(database, BoundScreeningHandoff))
   try:
-    return run_worker(PostgresJobQueue(database), inputs, DeterministicInference(), options)
+    with _telemetry(settings.telemetry_path) as events:
+      inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(events)))
+      queue = PostgresJobQueue(database)
+      return run_worker(queue, inputs, DeterministicInference(), options, events)
   finally:
     database.dispose()
 
