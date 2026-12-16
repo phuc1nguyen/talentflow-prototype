@@ -39,12 +39,13 @@ template folder, so two modules' `home.html` never collide. Every module serves 
 
 `layouts/recruiter.html` is the one frame for both Tenants: a left rail with the navigation, and a
 workspace with a top bar above `main`. The top bar holds the breadcrumb, the Scope chip (Tenant,
-Client Pods and Clearance from the verified token) and the account menu with sign-out, which names
-the actor id until accounts have names (#53). `frame()` in `pages.py` builds what the layout
+Client Pods and Clearance from the verified token) and the account menu with sign-out, which shows
+the demo account's name, or the actor id for a token outside the catalog. `frame()` in `pages.py` builds what the layout
 shows from the Recruiter a handler's `RecruiterAuth` or `SignedInRecruiter` recorded.
 
 The signed-in Recruiter's Tenant sets `data-tenant` on `<html>` from `TENANTS` in `pages.py`, which
-switches colors and density only. Signed-out pages keep the default theme.
+switches colors and density only. Signed-out pages keep the default theme. The sign-in page is outside the frame: a picker of demo
+account cards whose Tenant sections set `data-tenant`, so each card carries its Tenant's brand.
 
 - `static/tokens.css` holds the design tokens (`--tf-*`): the default theme (Carbon Bank) on
   `:root`, the Silico override on `[data-tenant="silico"]`, and the four Band colors, which no

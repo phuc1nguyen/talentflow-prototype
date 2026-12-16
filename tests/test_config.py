@@ -21,6 +21,7 @@ def no_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     "HOST",
     "DATABASE_URL",
     "GUEST_SIGNING_KEY_PATH",
+    "RECRUITER_SIGNING_KEY_PATH",
   ):
     monkeypatch.delenv(name, raising=False)
 
@@ -45,26 +46,30 @@ def test_serving_needs_the_database(token_keys: TokenKeys) -> None:
     build_app(settings, MemorySink())
 
 
-def test_serving_needs_the_token_keys_and_the_guest_signing_key() -> None:
+def test_serving_needs_the_token_keys_and_both_signing_keys() -> None:
   settings = Settings(database_url=SecretStr("postgresql://app@127.0.0.1:1/talentflow"))
 
-  with pytest.raises(ValueError, match="GUEST_SIGNING_KEY_PATH"):
+  with pytest.raises(ValueError, match="RECRUITER_SIGNING_KEY_PATH and GUEST_SIGNING_KEY_PATH"):
     build_app(settings, MemorySink())
 
 
-def test_the_guest_signing_key_must_match_the_guest_key_set(
-  token_keys: TokenKeys, tmp_path: Path
+def pem(path: Path, key: SigningKey) -> Path:
+  path.write_bytes(key.private.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
+  return path
+
+
+@pytest.mark.parametrize("stray", ["guest", "recruiter"])
+def test_each_signing_key_must_match_its_key_set(
+  token_keys: TokenKeys, tmp_path: Path, stray: str
 ) -> None:
-  stray = tmp_path / "guest.pem"
-  stray.write_bytes(
-    SigningKey().private.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
-  )
+  keys = {"guest": token_keys.guest, "recruiter": token_keys.recruiter, stray: SigningKey()}
   settings = Settings(
     database_url=SecretStr("postgresql://app@127.0.0.1:1/talentflow"),
     recruiter_token_keys=token_keys.recruiter.key_set(),
     guest_token_keys=token_keys.guest.key_set(),
-    guest_signing_key_path=stray,
+    guest_signing_key_path=pem(tmp_path / "guest.pem", keys["guest"]),
+    recruiter_signing_key_path=pem(tmp_path / "recruiter.pem", keys["recruiter"]),
   )
 
-  with pytest.raises(ValueError, match="must match GUEST_TOKEN_KEYS"):
+  with pytest.raises(ValueError, match=f"must match {stray.upper()}_TOKEN_KEYS"):
     build_app(settings, MemorySink())

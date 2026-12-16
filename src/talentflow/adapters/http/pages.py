@@ -23,6 +23,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
+from talentflow.adapters.identity.demo_accounts import NAMES
 from talentflow.core.identity import Recruiter
 from talentflow.core.tenancy import TenantId
 
@@ -68,15 +69,18 @@ TENANTS = MappingProxyType(
 
 def frame(request: Request) -> dict[str, Any]:
   """What `recruiter.html` shows around a page: the navigation and, once a handler's
-  `RecruiterAuth` or `SignedInRecruiter` recorded one on `request.state`, the Recruiter."""
+  `RecruiterAuth` or `SignedInRecruiter` recorded one on `request.state`, the Recruiter and the
+  demo account's name, which is None for an actor outside the catalog."""
   recruiter: Recruiter | None = getattr(request.state, "recruiter", None)
-  tenant = None
+  tenant = name = None
   if recruiter is not None:
     tenant = TENANTS.get(recruiter.scope.tenant, TenantLook(recruiter.scope.tenant.value, None))
+    name = NAMES.get(recruiter.actor)
   return {
     "nav": nav(),
     "recruiter": recruiter,
     "tenant": tenant,
+    "account_name": name,
     "signed_in": recruiter is not None,
   }
 

@@ -42,6 +42,7 @@ RECRUITER_AUDIENCE = "talentflow"
 GUEST_AUDIENCE = "talentflow-guest"
 GUEST_SESSION_AUDIENCE = "talentflow-guest-session"
 GUEST_SESSION_TTL = timedelta(minutes=15)
+RECRUITER_LIFETIME = timedelta(hours=8)
 LEEWAY_SECONDS = 30
 RECRUITER_CLAIMS = ("iss", "aud", "iat", "exp", "sub", "tenant_id", "pod_ids", "clearance")
 GUEST_CLAIMS = ("iss", "aud", "iat", "exp", "jti", "tenant_id", "shortlist_id")

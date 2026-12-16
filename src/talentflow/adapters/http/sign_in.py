@@ -1,55 +1,58 @@
-"""Recruiter sign-in for the browser pages: a recruiter token goes into an HttpOnly cookie.
+"""Recruiter sign-in for the browser pages: pick a demo account, and the server signs its recruiter
+token into an HttpOnly cookie.
 
-The sign-in form verifies the token exactly as `RecruiterAuth` does, so a token the form accepts
-is one every recruiter route accepts, from the cookie or from `Authorization: Bearer`.
+The token is the one `just token` signs for the same actor and scope, so every recruiter route
+verifies it as it verifies a bearer token. Anyone who can open the page can sign in as any demo
+account; the prototype accepts that.
 """
 
-import logging
-
-from fastapi import APIRouter, Request, Response, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from talentflow.adapters.http.auth import (
   RECRUITER_COOKIE,
+  SignedInRecruiter,
   require_same_origin,
   set_browser_cookie,
-  verifier,
 )
-from talentflow.adapters.http.pages import AUTH_HEADERS, LAYOUTS, frame
-from talentflow.core.identity import Rejection
+from talentflow.adapters.http.pages import AUTH_HEADERS, LAYOUTS, TENANTS
+from talentflow.adapters.identity.demo_accounts import ADMINS, RECRUITER_ACCOUNTS, RECRUITERS
+from talentflow.adapters.identity.tokens import RECRUITER_LIFETIME, SigningKey, sign_recruiter
 
-logger = logging.getLogger(__name__)
 router = APIRouter(include_in_schema=False)
 TEMPLATES = Jinja2Templates(directory=LAYOUTS)
-MAX_TOKEN_BYTES = 4096
-
-
-def _page(request: Request, *, refused: bool = False) -> Response:
-  return TEMPLATES.TemplateResponse(
-    request,
-    "sign_in.html",
-    frame(request) | {"section": None, "refused": refused},
-    status_code=status.HTTP_401_UNAUTHORIZED if refused else status.HTTP_200_OK,
-    headers=AUTH_HEADERS,
-  )
 
 
 @router.get("/sign-in")
-def sign_in_page(request: Request) -> Response:
-  return _page(request)
+def sign_in_page(request: Request, signed_in: SignedInRecruiter) -> Response:
+  if signed_in is not None:
+    return RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER, headers=AUTH_HEADERS)
+  tenants = [
+    (look, [account for account in RECRUITERS if account.recruiter.scope.tenant == tenant])
+    for tenant, look in TENANTS.items()
+  ]
+  return TEMPLATES.TemplateResponse(
+    request,
+    "sign_in.html",
+    {"tenants": tenants, "admins": ADMINS, "looks": TENANTS},
+    headers=AUTH_HEADERS,
+  )
 
 
 @router.post("/sign-in")
 async def sign_in(request: Request) -> Response:
   require_same_origin(request)
-  async with request.form(max_files=0, max_fields=1, max_part_size=MAX_TOKEN_BYTES) as form:
-    values = form.getlist("token")
-  token = values[0].strip() if len(values) == 1 and isinstance(values[0], str) else ""
-  outcome = verifier(request).recruiter(token)
-  if isinstance(outcome, Rejection):
-    logger.info("Refused a recruiter token at sign-in: %s", outcome)
-    return _page(request, refused=True)
+  async with request.form(max_files=0, max_fields=1, max_part_size=64) as form:
+    values = form.getlist("actor")
+  actor = values[0] if len(values) == 1 and isinstance(values[0], str) else ""
+  account = RECRUITER_ACCOUNTS.get(actor)
+  key: SigningKey | None = request.app.state.recruiter_key
+  if account is None:
+    raise HTTPException(status.HTTP_400_BAD_REQUEST)
+  if key is None:
+    raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+  token = sign_recruiter(key, account.recruiter, lifetime=RECRUITER_LIFETIME)
   response = RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER, headers=AUTH_HEADERS)
   set_browser_cookie(request, response, RECRUITER_COOKIE, token)
   return response

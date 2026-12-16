@@ -187,23 +187,23 @@ def test_a_signed_out_page_keeps_the_default_theme() -> None:
   assert '<html lang="en">' in client.get("/sign-in").text
 
 
-def test_the_top_bar_shows_the_scope_and_the_actor_from_the_verified_token() -> None:
+def test_the_top_bar_shows_the_scope_and_the_demo_accounts_name() -> None:
   silico, carbon_bank = signed_in_page("SI_RECRUITER"), signed_in_page("CB_T3")
 
   assert all(
     text in silico
-    for text in ("Silico", "Client Pod <code>pod_7p2m</code>", "Clearance 2", "act_2c7hn5q8")
+    for text in ("Silico", "Client Pod <code>pod_7p2m</code>", "Clearance 2", "Trần Mai Anh")
   )
-  assert all(text in carbon_bank for text in ("Carbon Bank", "Clearance 3", "act_4d7yr5v2"))
+  assert all(text in carbon_bank for text in ("Carbon Bank", "Clearance 3", "Phạm Thu Trang"))
   assert "Client Pod" not in carbon_bank
   assert all('action="/sign-out"' in page for page in (silico, carbon_bank))
 
 
-def test_the_breadcrumb_names_the_module_and_the_page() -> None:
-  crumbs = re.search(r'<nav class="crumbs".*?</nav>', client.get("/sign-in").text, re.S)
+def test_the_account_menu_names_an_actor_outside_the_demo_accounts_by_id() -> None:
+  assert "<summary><code>act_6c4md2k7</code></summary>" in signed_in_page("SI_NO_POD")
 
-  assert crumbs is not None
-  assert re.sub(r"\s+", " ", crumbs.group()).count("Sign in") == 1
+
+def test_the_breadcrumb_names_the_module_and_the_page() -> None:
   assert '<a href="/intake/">Intake</a>' in client.get("/intake/").text
 
 

@@ -9,13 +9,14 @@ sync:
     uv sync --locked
     uv run playwright install chromium
 
-# serve the app on $PORT (default 8090) against $DATABASE_URL, verifying tokens signed by `just token`
+# serve the app on $PORT (default 8090) against $DATABASE_URL, signing and verifying with `just token`'s keys
 dev:
     #!/usr/bin/env bash
     set -euo pipefail
     export RECRUITER_TOKEN_KEYS="$(uv run --locked python scripts/dev_token.py keys recruiter)"
     export GUEST_TOKEN_KEYS="$(uv run --locked python scripts/dev_token.py keys guest)"
     export GUEST_SIGNING_KEY_PATH="${GUEST_SIGNING_KEY_PATH:-.keys/guest.pem}"
+    export RECRUITER_SIGNING_KEY_PATH="${RECRUITER_SIGNING_KEY_PATH:-.keys/recruiter.pem}"
     exec uv run --locked talentflow
 
 # sign a synthetic token: `just token recruiter ten_silico --actor act_2c7hn5q8 --pod pod_7p2m --clearance 2`, `just token guest ten_silico shl_demo`
