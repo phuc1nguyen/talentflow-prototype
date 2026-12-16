@@ -1,7 +1,8 @@
 """The frame's layout rules, measured in Chromium on the running app at the two target viewports.
 
 The app runs on uvicorn against a migrated test database seeded with enough CV jobs that the
-Screening list scrolls, and one screened job per Tenant whose review page shows an Evaluation.
+Screening list scrolls, and two screened jobs per Tenant: one with the mock's Evaluation and one
+whose Evidence quotes run for hundreds of characters.
 Each case opens a page as a Silico or a Carbon Bank Recruiter and scrolls it to the bottom.
 """
 
@@ -38,8 +39,17 @@ from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import PostgresJobQueue
 from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand_off_to_screening
 from talentflow.adapters.telemetry.memory import MemorySink
+from talentflow.core.screening.inference import (
+  EvaluationPolicy,
+  Evidence,
+  Inference,
+  InferenceResult,
+  Scored,
+)
 
-SCREENED_CV = Path(__file__).parent / "screening" / "fixtures" / "fixture-s04-si-high-cv.pdf"
+FIXTURES = Path(__file__).parent / "screening" / "fixtures"
+SCREENED_CV = FIXTURES / "fixture-s04-si-high-cv.pdf"
+LONG_QUOTE_CV = FIXTURES / "fixture-s04-si-low-cv.pdf"
 QUEUED_JOBS = 40
 VIEWPORTS = [(1366, 768), (1920, 1080)]
 FAMILY_NAMES = ["Nguyễn", "Trần", "Lê", "Phạm", "Hoàng", "Huỳnh", "Phan", "Vũ"]
@@ -94,14 +104,28 @@ class Site:
   url: str
   tokens: dict[str, str]
   screened: dict[str, str]
+  long_quotes: dict[str, str]
 
 
-def _screen_one(database: Database, scope: str) -> None:
+class LongQuotes:
+  """Cites each criterion with the first 600 characters of a page that has text."""
+
+  def evaluate(self, pages: tuple[str, ...], policy: EvaluationPolicy) -> InferenceResult:
+    cited = [number for number, page in enumerate(pages, start=1) if page.strip()]
+    return Scored(
+      0.4,
+      tuple(
+        Evidence(criterion.key, number, pages[number - 1][:600])
+        for criterion, number in zip(policy.criteria, cited, strict=False)
+      ),
+      "synthetic-long-quote-model",
+    )
+
+
+def _screen_one(database: Database, scope: str, inference: Inference) -> None:
   inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink())))
   options = worker_options(["--scope", scope, "--once"])
-  outcome = run_worker(
-    PostgresJobQueue(database), inputs, DeterministicInference(), options, MemorySink()
-  )
+  outcome = run_worker(PostgresJobQueue(database), inputs, inference, options, MemorySink())
   assert outcome == 0
 
 
@@ -135,12 +159,15 @@ def site(
   database = Database(postgres.app_url)
   tokens = {alias: recruiter_token(token_keys, alias) for alias in TENANTS}
   screened: dict[str, str] = {}
+  long_quotes: dict[str, str] = {}
   with TestClient(app, base_url=ORIGIN) as browser:
     for alias, (requisition, scope) in TENANTS.items():
       sign_in(browser, tokens[alias])
       screened[alias] = _upload(browser, requisition, 0, SCREENED_CV.read_bytes())
-      _screen_one(database, scope)
-      for index in range(1, QUEUED_JOBS + 1):
+      _screen_one(database, scope, DeterministicInference())
+      long_quotes[alias] = _upload(browser, requisition, 1, LONG_QUOTE_CV.read_bytes())
+      _screen_one(database, scope, LongQuotes())
+      for index in range(2, QUEUED_JOBS + 2):
         _upload(browser, requisition, index, _blank_cv(index))
   database.dispose()
 
@@ -151,7 +178,7 @@ def site(
     assert thread.is_alive(), "uvicorn stopped before it started"
     threading.Event().wait(0.05)
   port = server.servers[0].sockets[0].getsockname()[1]
-  yield Site(f"http://127.0.0.1:{port}", tokens, screened)
+  yield Site(f"http://127.0.0.1:{port}", tokens, screened, long_quotes)
   server.should_exit = True
   thread.join(timeout=10)
 
@@ -183,20 +210,25 @@ def unmoved(before: list[float], after: list[float]) -> bool:
 
 @pytest.mark.parametrize("size", VIEWPORTS, ids=lambda size: f"{size[0]}x{size[1]}")
 @pytest.mark.parametrize("alias", TENANTS)
-@pytest.mark.parametrize("page", ["screening list", "screening job", "intake"])
+@pytest.mark.parametrize(
+  "page",
+  ["screening list", "filtered list", "screening job", "long quotes", "intake"],
+)
 def test_the_frame_keeps_its_layout_rules(
   chromium: Browser, site: Site, alias: str, page: str, size: tuple[int, int]
 ) -> None:
   path = {
     "screening list": "/screening/",
+    "filtered list": "/screening/?state=queued",
     "screening job": site.screened[alias],
+    "long quotes": site.long_quotes[alias],
     "intake": "/intake/",
   }[page]
   measured = measure(chromium, site, alias, path, size)
   height = measured["viewport"][1]
 
-  if page == "screening list":
-    assert measured["scrolled"] > 0, "the seeded Screening list must be long enough to scroll"
+  if page in ("screening list", "filtered list", "long quotes"):
+    assert measured["scrolled"] > 0, f"the seeded {page} page must be long enough to scroll"
   assert measured["overflow_x"] <= 0, "the page scrolls sideways"
   rail_top, rail_bottom = measured["rail"]
   assert unmoved(rail_top, rail_bottom), "the rail moved when the page scrolled to the bottom"

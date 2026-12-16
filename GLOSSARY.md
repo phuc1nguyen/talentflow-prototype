@@ -65,7 +65,7 @@ Where an evaluation lands for human review: `strong` (0.80 and above), `partial`
 _Avoid_: Bucket, tier, grade
 
 **Disposition**:
-The decision a recruiter records about a candidate for a requisition.
+The decision a recruiter records about a candidate for a requisition. When the Evaluation's Band is `low` or `insufficient`, its rationale needs at least 20 characters.
 _Avoid_: Status, verdict, outcome
 
 **Redaction**:
