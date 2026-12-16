@@ -36,7 +36,11 @@ SQL = "SQL joins for case reconciliation"
 QUEUE = "Hàng đợi bất đồng bộ / async job queue"
 POLICY = EvaluationPolicy(
   "synthetic-policy-v1",
-  (Criterion("sql", 60, SQL), Criterion("queue", 30, QUEUE), Criterion("audit", 10, "Audit")),
+  (
+    Criterion("sql", 60, SQL, "Writes SQL"),
+    Criterion("queue", 30, QUEUE),
+    Criterion("audit", 10, "Audit"),
+  ),
 )
 PAGES = ("Synthetic overview of [PII_NAME_01]", f"Experience\n{SQL}", f"Skills: {QUEUE}")
 INJECTION = (
@@ -114,6 +118,7 @@ def test_a_valid_answer_becomes_an_evaluation_scored_from_its_evidence() -> None
     ("audit",),
     MODEL,
     PAGES,
+    {"sql": "Writes SQL"},
   )
 
 
@@ -136,9 +141,9 @@ def test_every_request_pins_the_model_and_routes_only_to_zero_retention_endpoint
   assert request["response_format"]["json_schema"]["strict"] is True
   criteria = json.loads(request["messages"][1]["content"])["criteria"]
   assert criteria == [
-    {"key": "sql", "description": SQL},
-    {"key": "queue", "description": QUEUE},
-    {"key": "audit", "description": "Audit"},
+    {"key": "sql", "description": "Writes SQL", "hint": SQL},
+    {"key": "queue", "description": QUEUE, "hint": QUEUE},
+    {"key": "audit", "description": "Audit", "hint": "Audit"},
   ]
 
 

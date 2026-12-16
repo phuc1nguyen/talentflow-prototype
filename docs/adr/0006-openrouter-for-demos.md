@@ -51,7 +51,8 @@ fallback to an endpoint that keeps data. Only `Profile.model`-redacted pages and
 criteria leave the process.
 
 **Request shape.** `reasoning: {effort: "none"}` and `max_tokens: 1500`. Each criterion is sent as
-its `key` and its `span`, which serves as the criterion's description. The system prompt fences
+its `key`, its label as the description (the `span` when it has no label), and its `span` as a
+hint. The system prompt fences
 the CV text as data, never instructions.
 
 **The model returns Evidence, not a score.** The reply lists, per criterion it finds, one quote and
