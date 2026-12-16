@@ -1,19 +1,23 @@
 """The worker and queue port use the real Postgres app login and admitted Requisition fixtures."""
 
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, datetime
-from threading import Barrier
+from threading import Barrier, Event
+from typing import Any
 
 import pytest
-from psycopg.errors import InsufficientPrivilege
-from sqlalchemy import text
-from sqlalchemy.exc import DatabaseError
+from psycopg.errors import ForeignKeyViolation, InsufficientPrivilege
+from sqlalchemy import Connection, text
+from sqlalchemy.exc import DatabaseError, IntegrityError
 from support import CARBON_BANK, Postgres, recruiter, seed_requisitions
 
 from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import PostgresJobQueue
+from talentflow.adapters.postgres.screening_handoff import BoundScreeningHandoff, HandedOffInputs
 from talentflow.core.intake.model import CandidateName, CvUpload
 from talentflow.core.screening.queue import ClaimedJob, JobOutcome, JobState, TriageReason
 from talentflow.core.screening.worker import ScreeningInput, run_once, screen
@@ -25,6 +29,7 @@ from talentflow.core.tenancy import (
   RecruiterScope,
   RequisitionId,
   ReviewerActorScope,
+  Scope,
   ShortlistId,
   ShortlistScope,
 )
@@ -42,7 +47,7 @@ CONSENT = datetime(2026, 12, 1, 9, tzinfo=UTC)
 def queued(database: Database, postgres: Postgres) -> tuple[PostgresJobQueue, IntakeStore, JobId]:
   seed_requisitions(postgres)
   queue = PostgresJobQueue(database)
-  intake = IntakeStore(database, queue)
+  intake = IntakeStore(database, BoundScreeningHandoff)
   return queue, intake, submit(intake, 1)
 
 
@@ -127,13 +132,13 @@ def test_a_scoped_worker_loads_the_committed_input_off_request_and_finishes_once
     recruiter(POD, clearance=ConfidentialityTier.standard),
   ):
     assert queue.status(denied, job_id) is None
-    assert not run_once(queue, intake, mock_processor, denied)
+    assert not run_once(queue, HandedOffInputs(intake), mock_processor, denied)
 
-  assert run_once(queue, intake, mock_processor, SCOPE)
+  assert run_once(queue, HandedOffInputs(intake), mock_processor, SCOPE)
   status = queue.status(SCOPE, job_id)
   assert status is not None
   assert (status.status, status.attempt) == (JobState.completed, 1)
-  assert not run_once(queue, intake, mock_processor, SCOPE)
+  assert not run_once(queue, HandedOffInputs(intake), mock_processor, SCOPE)
   assert evaluation_counts(database, job_id) == [1, 0, 0, 0]
 
 
@@ -152,6 +157,40 @@ def test_two_concurrent_workers_cannot_both_claim_one_job(
     second = executor.submit(start)
     claims = [claim for future in (first, second) if (claim := future.result(timeout=5))]
   assert [claim.id for claim in claims] == [job_id]
+
+
+def test_two_workers_claim_different_jobs_without_waiting_on_each_other(
+  queued: tuple[PostgresJobQueue, IntakeStore, JobId],
+  postgres: Postgres,
+  monkeypatch: pytest.MonkeyPatch,
+) -> None:
+  queue, intake, first_id = queued
+  second_id = submit(intake, 2)
+  first_claimed, release_first = Event(), Event()
+  holder = Database(postgres.app_url)
+  open_transaction = holder.transaction
+
+  @contextmanager
+  def held_open(scope: Scope, **options: Any) -> Generator[Connection]:
+    with open_transaction(scope, **options) as connection:
+      yield connection
+      first_claimed.set()
+      assert release_first.wait(timeout=10)
+
+  monkeypatch.setattr(holder, "transaction", held_open)
+  try:
+    with ThreadPoolExecutor(max_workers=2) as executor:
+      first = executor.submit(PostgresJobQueue(holder).claim, SCOPE)
+      assert first_claimed.wait(timeout=5)
+      try:
+        second = executor.submit(queue.claim, SCOPE).result(timeout=5)
+      finally:
+        release_first.set()
+      first_claim = first.result(timeout=5)
+  finally:
+    holder.dispose()
+  assert first_claim is not None and second is not None
+  assert {first_claim.id, second.id} == {first_id, second_id}
 
 
 def test_worker_skips_locked_job_and_claims_next_row(
@@ -177,7 +216,7 @@ def test_expired_lease_is_fenced_and_retry_can_finish(
 ) -> None:
   queue, intake, job_id = queued
   first = claim(queue)
-  data = intake.load(first.scope, first.candidate)
+  data = HandedOffInputs(intake).load(first.scope, first.id)
   assert data is not None
   result = mock_processor(data)
 
@@ -223,7 +262,7 @@ def test_processing_refusal_goes_to_actionable_triage_without_evaluation(
   reason: TriageReason, queued: tuple[PostgresJobQueue, IntakeStore, JobId], database: Database
 ) -> None:
   queue, intake, job_id = queued
-  assert run_once(queue, intake, lambda _input: reason, SCOPE)
+  assert run_once(queue, HandedOffInputs(intake), lambda _input: reason, SCOPE)
   status = queue.status(SCOPE, job_id)
   assert status is not None
   assert (status.status, status.triage_reason) == (JobState.triage, reason)
@@ -277,8 +316,8 @@ def test_integrated_poll_requires_the_same_tenant_and_confidentiality_tier(
   assert queue.status(tier2, job_id) is None
   assert queue.status(SCOPE, job_id) is None
   assert queue.status(tier3, earlier_silico) is None
-  assert not run_once(queue, intake, mock_processor, tier2)
-  assert run_once(queue, intake, mock_processor, tier3)
+  assert not run_once(queue, HandedOffInputs(intake), mock_processor, tier2)
+  assert run_once(queue, HandedOffInputs(intake), mock_processor, tier3)
   status = queue.status(tier3, job_id)
   assert status is not None
   assert status.status == JobState.completed
@@ -291,7 +330,6 @@ def test_integrated_poll_requires_the_same_tenant_and_confidentiality_tier(
     pytest.param({"requested_pods": []}, id="changed-requester-pods"),
     pytest.param({"requested_clearance": 3}, id="changed-requester-clearance"),
     pytest.param({"status": "completed", "attempt": 1}, id="job-starts-completed"),
-    pytest.param({"requester": "act_9k2mz7r6"}, id="wrong-upload-requester"),
   ],
 )
 def test_job_insert_requires_queued_state_and_captured_requester_scope(
@@ -331,6 +369,30 @@ def test_job_insert_requires_queued_state_and_captured_requester_scope(
   assert queue.status(SCOPE, JobId("job_scope_probe")) is None
 
 
+def test_a_job_commits_only_with_the_upload_that_requested_it(
+  queued: tuple[PostgresJobQueue, IntakeStore, JobId], database: Database
+) -> None:
+  queue, _, job_id = queued
+  with (
+    pytest.raises(IntegrityError, match="violates foreign key constraint") as denied,
+    database.transaction(SCOPE) as connection,
+  ):
+    connection.execute(
+      text("""
+        INSERT INTO screening_jobs (
+          tenant_id, id, pod_id, confidentiality_tier, candidate_id,
+          requester_id, requester_pod_ids, requester_clearance, status, attempt
+        )
+        SELECT tenant_id, 'job_without_upload', pod_id, confidentiality_tier, candidate_id,
+          requester_id, requester_pod_ids, requester_clearance, 'queued', 0
+        FROM screening_jobs WHERE id = :job
+      """),
+      {"job": job_id.value},
+    )
+  assert isinstance(denied.value.orig, ForeignKeyViolation)
+  assert queue.status(SCOPE, JobId("job_without_upload")) is None
+
+
 @pytest.mark.parametrize("initial", [JobState.queued, JobState.triage])
 def test_evaluation_insert_requires_a_completed_job(
   queued: tuple[PostgresJobQueue, IntakeStore, JobId],
@@ -339,7 +401,9 @@ def test_evaluation_insert_requires_a_completed_job(
 ) -> None:
   queue, intake, job_id = queued
   if initial is JobState.triage:
-    assert run_once(queue, intake, lambda _input: TriageReason.unreadable_pdf, SCOPE)
+    assert run_once(
+      queue, HandedOffInputs(intake), lambda _input: TriageReason.unreadable_pdf, SCOPE
+    )
   status = queue.status(SCOPE, job_id)
   assert status is not None and status.status is initial
   with (
@@ -375,19 +439,21 @@ def test_same_tenant_shortlist_and_reviewer_scopes_see_no_stage04_relations(
     req=RequisitionId("req_4d7yr5v2"),
     actor=ActorId("act_4d7yr5v2"),
   )
-  assert run_once(queue, intake, mock_processor, allowed)
+  assert run_once(queue, HandedOffInputs(intake), mock_processor, allowed)
   status = queue.status(allowed, job_id)
   assert status is not None and status.status is JobState.completed
   counts = text("""
     SELECT (SELECT count(*) FROM intake_requisitions),
-      (SELECT count(*) FROM intake_cv_uploads), (SELECT count(*) FROM intake_operations),
+      (SELECT count(*) FROM intake_cv_uploads), (SELECT count(*) FROM intake_candidates),
+      (SELECT count(*) FROM intake_candidate_details),
+      (SELECT count(*) FROM intake_candidate_directory),
       (SELECT count(*) FROM screening_jobs), (SELECT count(*) FROM screening_evaluations)
   """)
   with database.transaction(allowed) as connection:
-    assert tuple(connection.execute(counts).one()) == (1, 1, 1, 1, 1)
+    assert tuple(connection.execute(counts).one()) == (1, 1, 1, 1, 1, 1, 1)
   for denied in (
     ShortlistScope(CARBON_BANK, ShortlistId("shl_scope_control")),
     ReviewerActorScope(CARBON_BANK, ActorId("act_3r8xn2q6")),
   ):
     with database.transaction(denied) as connection:
-      assert tuple(connection.execute(counts).one()) == (0, 0, 0, 0, 0), denied
+      assert tuple(connection.execute(counts).one()) == (0, 0, 0, 0, 0, 0, 0), denied

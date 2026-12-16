@@ -115,6 +115,26 @@ import it by its module path, never through a package __init__ that sharing also
 """
 
 [[tool.importlinter.contracts]]
+name = "intake never reaches screening"
+type = "forbidden"
+source_modules = ["talentflow.core.intake", "talentflow.adapters.*.intake"]
+forbidden_modules = ["talentflow.core.screening", "talentflow.adapters.*.screening"]
+broken_contract_guidance = """
+Intake hands an admitted CV onward through its ScreeningHandoff port.
+Only talentflow.adapters.postgres.screening_handoff joins intake and screening.
+"""
+
+[[tool.importlinter.contracts]]
+name = "screening never reaches intake"
+type = "forbidden"
+source_modules = ["talentflow.core.screening", "talentflow.adapters.*.screening"]
+forbidden_modules = ["talentflow.core.intake", "talentflow.adapters.*.intake"]
+broken_contract_guidance = """
+Screening reads its input through its ScreeningInputs port.
+Only talentflow.adapters.postgres.screening_handoff joins intake and screening.
+"""
+
+[[tool.importlinter.contracts]]
 name = "lib imports nothing from the app"
 type = "forbidden"
 source_modules = ["talentflow.lib"]

@@ -15,7 +15,7 @@ from talentflow.core.screening.inference import (
   verify,
 )
 from talentflow.core.screening.queue import JobOutcome, JobQueue, TriageReason
-from talentflow.core.tenancy import CandidateId, RecruiterScope
+from talentflow.core.tenancy import JobId, RecruiterScope
 from talentflow.lib.redaction import CandidateName
 
 
@@ -27,8 +27,8 @@ class ScreeningInput:
 
 
 class ScreeningInputs(Protocol):
-  def load(self, scope: RecruiterScope, candidate: CandidateId) -> ScreeningInput | None:
-    """Read the Candidate's consented CV and scoring policy in a scoped transaction."""
+  def load(self, scope: RecruiterScope, job: JobId) -> ScreeningInput | None:
+    """Read the job's consented CV and frozen Requisition policy in a scoped transaction."""
     ...
 
 
@@ -68,7 +68,7 @@ def run_once(
   claim = queue.claim(poll_scope)
   if claim is None:
     return False
-  data = inputs.load(claim.scope, claim.candidate)
+  data = inputs.load(claim.scope, claim.id)
   outcome = TriageReason.input_unavailable if data is None else processor(data)
   queue.finish(claim, outcome)
   return True

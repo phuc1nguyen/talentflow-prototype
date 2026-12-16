@@ -7,9 +7,16 @@ status: active
 
 # Screening
 
+Screening owns Screening Jobs and their states, and imports nothing from Intake. A job is created
+by the joint hand-off in `adapters/postgres/screening_handoff/`, through `BoundJobQueue`, in the
+same transaction as the upload. Each job references that upload with a deferred foreign key, so
+a job without its upload cannot commit. The worker reads its input through the `ScreeningInputs`
+port by job id. The job status page, `/screening/jobs/{job_id}/status`, is the page an upload's
+202 points to.
+
 The Postgres queue is scoped to Tenant, Client Pod and Clearance. The worker polls the scopes its
 command line names, one `--scope TENANT:PODS:CLEARANCE` each, such as `ten_silico:pod_7p2m:2` or
-`ten_carbon_bank::3`. It claims a row with a 60-second lease and a monotonically increasing
+`ten_carbon_bank::3`. It claims a row with `FOR UPDATE SKIP LOCKED`, a 60-second lease and a monotonically increasing
 attempt, then loads the consented CV and frozen policy using the scope recorded for the original
 requester. The queue and input transactions close before computation starts. Completion checks
 the lease token, attempt and expiry again before it records completion and one advisory Evaluation

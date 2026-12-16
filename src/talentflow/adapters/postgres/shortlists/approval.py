@@ -2,7 +2,7 @@
 
 from talentflow.adapters.pdf import read_text_pages
 from talentflow.adapters.postgres import Database
-from talentflow.adapters.postgres.intake.store import BoundConsentedCvs
+from talentflow.adapters.postgres.intake.store import BoundCandidates
 from talentflow.adapters.postgres.screening import BoundScreeningApprovals
 from talentflow.core.screening.review import Approval, ReviewFailure
 from talentflow.core.sharing.projection import ApprovedShortlist
@@ -52,9 +52,7 @@ class PostgresShortlistApprovals:
         if isinstance(approval, ReviewFailure):
           return approval
 
-        source = BoundConsentedCvs(connection).load(
-          approval.tenant, approval.candidate, approval.pod, approval.tier
-        )
+        source = BoundCandidates(connection).consented_cv(job_id)
         if source is None:
           raise _PreparationFailed(ReviewFailure.release_refused)
         provenance = ProjectionApproval(

@@ -30,7 +30,7 @@ FILENAME = "fixture-s04-si-high-cv.pdf"
 CONSENT = "2026-12-01T09:00:00Z"
 COUNTS = text("""
   SELECT (SELECT count(*) FROM intake_cv_uploads),
-    (SELECT count(*) FROM intake_operations), (SELECT count(*) FROM screening_jobs),
+    (SELECT count(*) FROM intake_candidates), (SELECT count(*) FROM screening_jobs),
     (SELECT count(*) FROM screening_evaluations)
 """)
 
@@ -99,7 +99,7 @@ def job_location(response: Response) -> str:
   assert response.status_code == 202
   assert response.headers["cache-control"] == "no-store"
   assert set(response.json()) == {"job_id", "status_url"}
-  expected = f"/intake/jobs/{response.json()['job_id']}"
+  expected = f"/screening/jobs/{response.json()['job_id']}/status"
   assert response.headers["location"] == response.json()["status_url"] == expected
   return expected
 
@@ -266,9 +266,9 @@ def test_scope_controls_hide_jobs_and_revalidate_retries(demo: Demo, postgres: P
     upload_cv(lower, CB_SCREEN, lower_fields | {"confidentiality_tier": "3"}).status_code == 404
   )
   tier2_job = job_location(
-    upload_cv(lower, CB_SCREEN, lower_fields | {"confidentiality_tier": "2"})
+    upload_cv(lower, CB_SCREEN, lower_fields | {"confidentiality_tier": "2"}, content=_pdf(2))
   )
   assert lower.get(tier2_job).status_code == 200
   assert carbon.get(tier2_job).status_code == 200
   assert tier2_job != tier3_job
-  assert _counts(postgres) == (4, 4, 4, 0)
+  assert _counts(postgres) == (4, 3, 4, 0)

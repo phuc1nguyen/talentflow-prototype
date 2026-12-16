@@ -6,4 +6,5 @@ from talentflow.adapters.postgres.screening.review import (
 from talentflow.adapters.postgres.screening.review import (
   PostgresScreeningReview as PostgresScreeningReview,
 )
+from talentflow.adapters.postgres.screening.store import BoundJobQueue as BoundJobQueue
 from talentflow.adapters.postgres.screening.store import PostgresJobQueue as PostgresJobQueue

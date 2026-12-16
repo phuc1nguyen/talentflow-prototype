@@ -7,8 +7,6 @@ down_revision = "0002"
 branch_labels = None
 depends_on = None
 
-OPERATION_JOB = "intake_operations_tenant_id_job_id_actor_id_confidentialit_fkey"
-
 
 def _scope_policies(table: str, *, insert_check: str) -> None:
   scope = "app.recruiter_can_access(tenant_id, pod_id, confidentiality_tier)"
@@ -69,8 +67,11 @@ def upgrade() -> None:
       created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
       PRIMARY KEY (tenant_id, id),
       FOREIGN KEY (tenant_id, pod_id) REFERENCES client_pods (tenant_id, id),
-      FOREIGN KEY (tenant_id, candidate_id) REFERENCES intake_cv_uploads (tenant_id, candidate_id),
-      UNIQUE (tenant_id, id, requester_id, confidentiality_tier, pod_scope),
+      -- The joint hand-off inserts the job before the upload that records it, in one transaction.
+      FOREIGN KEY (tenant_id, id, candidate_id, requester_id, confidentiality_tier, pod_scope)
+        REFERENCES intake_cv_uploads (
+          tenant_id, job_id, candidate_id, requester_id, confidentiality_tier, pod_scope
+        ) DEFERRABLE INITIALLY DEFERRED,
       CHECK (CASE WHEN status = 'running'
         THEN lease_token IS NOT NULL AND lease_expires_at IS NOT NULL
         ELSE lease_token IS NULL AND lease_expires_at IS NULL
@@ -89,14 +90,6 @@ def upgrade() -> None:
     status = 'queued'
     AND requester_pod_ids = app.pod_ids()
     AND requester_clearance = app.clearance()
-    AND EXISTS (
-      SELECT FROM intake_cv_uploads AS upload
-      WHERE upload.tenant_id = screening_jobs.tenant_id
-        AND upload.candidate_id = screening_jobs.candidate_id
-        AND upload.pod_id IS NOT DISTINCT FROM screening_jobs.pod_id
-        AND upload.confidentiality_tier = screening_jobs.confidentiality_tier
-        AND upload.requester_id = screening_jobs.requester_id
-    )
   """,
   )
   op.execute("""
@@ -107,14 +100,6 @@ def upgrade() -> None:
   op.execute("""
     GRANT UPDATE (status, attempt, lease_token, lease_expires_at, triage_reason)
       ON screening_jobs TO talentflow_app
-  """)
-
-  # Intake writes the receipt before the job in one transaction, so the key is deferred.
-  op.execute(f"""
-    ALTER TABLE intake_operations ADD CONSTRAINT {OPERATION_JOB}
-      FOREIGN KEY (tenant_id, job_id, actor_id, confidentiality_tier, pod_scope)
-      REFERENCES screening_jobs (tenant_id, id, requester_id, confidentiality_tier, pod_scope)
-      DEFERRABLE INITIALLY DEFERRED
   """)
 
   op.execute("""
@@ -201,8 +186,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-  op.execute(f"""
-    DROP TABLE screening_approvals, screening_dispositions, screening_evaluations;
-    ALTER TABLE intake_operations DROP CONSTRAINT {OPERATION_JOB};
-    DROP TABLE screening_jobs
+  op.execute("""
+    DROP TABLE screening_approvals, screening_dispositions, screening_evaluations, screening_jobs
   """)

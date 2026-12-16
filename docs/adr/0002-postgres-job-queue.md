@@ -81,7 +81,7 @@ one without changing a module.
 
 ## Rules CI enforces
 
-None yet. #10 adds the tests: two workers never claim the same job, an enqueue with a known key
+See the 2026-12-16 amendment for the tests #10 added. They cover: two workers never claim the same job, an enqueue with a known key
 returns the existing job, and a worker without Tenant context sees no jobs.
 
 ## Alternatives considered
@@ -92,3 +92,25 @@ returns the existing job, and a worker without Tenant context sees no jobs.
 | FastAPI background tasks in the API process | No queue at all | A restart loses in-flight jobs; no retry, no idempotency, no separate workers |
 | A Postgres queue library such as procrastinate | Retries and scheduling built in | A dependency for what one table and one query cover; its tables would sit outside the module's own migrations and RLS |
 | A managed cloud queue | Operated for us | The prototype has no cloud account, and tests would need a fake anyway |
+
+## Amendment, 2026-12-16: a lease plus `SKIP LOCKED`
+
+#10 chose a lease column over holding a row lock for the whole job. A worker claims in one short
+transaction: `SELECT ... FOR UPDATE SKIP LOCKED` picks the oldest eligible job in its poll scope,
+and the same transaction marks it running with a lease token, an attempt number and a 60-second
+expiry. The row lock lasts only for that claim, so a second worker skips the row instead of
+waiting, and no connection stays open while a CV is scored.
+
+The lease covers what the row lock no longer does. A job whose lease expires is eligible again.
+Completion is fenced: it commits only while the token, attempt and expiry still match. After
+three expired attempts the job moves to manual triage.
+
+The job is inserted in the same transaction as the upload, through the joint hand-off in
+`adapters/postgres/screening_handoff/`. Each job references the upload that requested it, and
+that foreign key is deferred, so a job without its upload cannot commit. Intake records the
+returned job id on the upload as the receipt of its operation key, which is how a retried upload
+returns the original job.
+
+Tests: `tests/screening/test_queue.py` shows two workers claiming different jobs without waiting
+on each other, a worker skipping a locked row, an expired lease being fenced and retried, and
+a job without its upload being refused.

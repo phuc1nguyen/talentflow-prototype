@@ -24,6 +24,7 @@ from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.scorecards import PostgresScorecards
 from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
+from talentflow.adapters.postgres.screening_handoff import BoundScreeningHandoff, HandedOffInputs
 from talentflow.adapters.postgres.sharing import SharingStore
 from talentflow.adapters.postgres.shortlists import PostgresApprovedShortlists
 from talentflow.adapters.postgres.shortlists.approval import PostgresShortlistApprovals
@@ -69,10 +70,12 @@ def build_app(settings: Settings) -> FastAPI:
 
   tokens = JwtTokenVerifier(recruiter_keys=recruiter_keys, guest_keys=guest_keys)
   app = create_app(tokens=tokens, lifespan=lifespan)
-  queue = PostgresJobQueue(database)
-  configure_intake(app, store=IntakeStore(database, queue), queue=queue)
+  configure_intake(app, store=IntakeStore(database, BoundScreeningHandoff))
   configure_screening(
-    app, PostgresScreeningReview(database), approvals=PostgresShortlistApprovals(database)
+    app,
+    PostgresScreeningReview(database),
+    approvals=PostgresShortlistApprovals(database),
+    queue=PostgresJobQueue(database),
   )
   configure_scorecards(app, PostgresScorecards(database))
   configure_sharing(
@@ -106,9 +109,9 @@ def _run_screening_worker(settings: Settings, argv: list[str]) -> int:
     database = Database(settings.database_url.get_secret_value())
   except ValueError, SQLAlchemyError:
     raise ValueError("The worker requires the migrated application login") from None
-  queue = PostgresJobQueue(database)
+  inputs = HandedOffInputs(IntakeStore(database, BoundScreeningHandoff))
   try:
-    return run_worker(queue, IntakeStore(database, queue), DeterministicInference(), options)
+    return run_worker(PostgresJobQueue(database), inputs, DeterministicInference(), options)
   finally:
     database.dispose()
 

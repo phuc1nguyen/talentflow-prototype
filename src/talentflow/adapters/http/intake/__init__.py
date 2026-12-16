@@ -15,7 +15,6 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from talentflow.adapters.http.auth import RecruiterAuth, SignedInRecruiter
 from talentflow.adapters.http.pages import RecruiterPages
 from talentflow.adapters.postgres.intake.store import IntakeStore
-from talentflow.adapters.postgres.screening import PostgresJobQueue
 from talentflow.core.intake.model import (
   MAX_CV_BYTES,
   CandidateName,
@@ -23,7 +22,7 @@ from talentflow.core.intake.model import (
   IntakeFailure,
   valid_operation_key,
 )
-from talentflow.core.tenancy import ConfidentialityTier, JobId, RequisitionId
+from talentflow.core.tenancy import ConfidentialityTier, RequisitionId
 
 pages = RecruiterPages(__name__, label="Intake")
 PRIVATE = {"Cache-Control": "no-store"}
@@ -43,11 +42,10 @@ FIELDS = frozenset(
 @dataclass(frozen=True)
 class _Intake:
   store: IntakeStore
-  queue: PostgresJobQueue
 
 
-def configure_intake(app: FastAPI, *, store: IntakeStore, queue: PostgresJobQueue) -> None:
-  app.state.intake = _Intake(store, queue)
+def configure_intake(app: FastAPI, *, store: IntakeStore) -> None:
+  app.state.intake = _Intake(store)
 
 
 def _intake(request: Request) -> _Intake | None:
@@ -186,7 +184,7 @@ async def upload(request: Request, requisition: str, recruiter: RecruiterAuth) -
   if result is IntakeFailure.conflict:
     raise HTTPException(status.HTTP_409_CONFLICT, headers=PRIVATE)
 
-  status_url = str(request.app.url_path_for("intake_job_status", job_id=result.value))
+  status_url = str(request.app.url_path_for("screening_job_status", job_id=result.value))
   headers = PRIVATE | {"Location": status_url}
   if "text/html" in request.headers.get("accept", ""):
     response = pages.render(request, "accepted.html", status_url=status_url)
@@ -197,29 +195,4 @@ async def upload(request: Request, requisition: str, recruiter: RecruiterAuth) -
     {"job_id": result.value, "status_url": status_url},
     status_code=status.HTTP_202_ACCEPTED,
     headers=headers,
-  )
-
-
-@pages.router.get("/jobs/{job_id}", name="intake_job_status")
-def job_status(request: Request, job_id: str, recruiter: RecruiterAuth) -> Response:
-  intake = _intake(request)
-  if intake is None:
-    raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE)
-  try:
-    requested = JobId(job_id)
-  except ValueError:
-    raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE) from None
-  job = intake.queue.status(recruiter.scope, requested)
-  if job is None:
-    raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE)
-  if "text/html" in request.headers.get("accept", ""):
-    return pages.render(request, "job.html", job=job)
-  return JSONResponse(
-    {
-      "job_id": job.id.value,
-      "status": job.status,
-      "attempt": job.attempt,
-      "triage_reason": job.triage_reason,
-    },
-    headers=PRIVATE,
   )
