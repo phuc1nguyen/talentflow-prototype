@@ -86,6 +86,25 @@ ignored `.keys/` folder and still signs tokens for scripts, and `just dev` expor
 public keys and both signing keys. See [the identity guide](docs/agents/identity.md) and
 [the intake guide](docs/agents/intake.md#sample-cvs).
 
+### Screen with a real model through OpenRouter
+
+The worker screens with the deterministic mock unless `OPENROUTER_API_KEY` is set. With the key, it
+sends Candidates at Confidentiality Tier 1 and 2 to `OPENROUTER_MODEL` through OpenRouter, and keeps
+Tier 3 on the in-process mock, so a Tier 3 CV never leaves the process. Use synthetic CVs only.
+[ADR 0006](docs/adr/0006-openrouter-for-demos.md) says why and lists the guardrails.
+
+To turn it on, copy `.env.example` to `.env`, put the key in it, and export it in both shells
+before `just dev` and `just worker`:
+
+```sh
+set -a; . ./.env; set +a
+```
+
+The app reads the key only to tell Intake that the Expected Bands are the mock's. The worker stops
+sending calls once the calls it made cost `OPENROUTER_SPEND_LIMIT_USD` (default $1.00), until it
+restarts. To turn it off, unset `OPENROUTER_API_KEY` and restart both. Tests and CI never set the
+key; `tests/screening/test_openrouter_live.py` runs one real call when it is set.
+
 ## Who reviews what
 
 `main` takes squash merges only, after three checks pass: `quality` (`just ci`), `squash-message` (the PR title and one-line commits that become the squash commit) and `owner-review`.

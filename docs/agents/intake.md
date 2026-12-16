@@ -57,6 +57,11 @@ name parts the PDF prints. The catalog is the allowlist: `/intake/samples/{filen
 a listed file name, and `/intake/samples` screens only a listed one. No path from the request
 reaches the file system.
 
+When `OPENROUTER_API_KEY` is set, the composition root passes `real_model=True` to
+`configure_intake`. The page then heads the column "Expected with the mock" and says that a real
+model screens Tiers 1 and 2, so its Band can differ, and that Tier 3 stays on the in-process mock
+([ADR 0006](../adr/0006-openrouter-for-demos.md)).
+
 Screening a sample builds the same `CvUpload` an upload does and calls the same
 `IntakeStore.submit`, so the Candidate by CV hash, the operation receipt and the hand-off to
 Screening do not change. Only the bytes come from the catalog. The form posts the Requisition,
