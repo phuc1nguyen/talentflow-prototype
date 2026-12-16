@@ -59,7 +59,7 @@ def _poll(database: Database, worker: str) -> None:
     run_worker(
       queue,
       HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink()))),
-      DeterministicInference(),
+      lambda _tier: DeterministicInference(),
       worker_options(["--scope", worker, "--once"]),
       MemorySink(),
     )
@@ -518,7 +518,7 @@ def test_the_server_requires_a_20_character_rationale_for_low_and_insufficient_b
   run_worker(
     PostgresJobQueue(database),
     HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink()))),
-    CitesOnly(*cited),
+    lambda _tier: CitesOnly(*cited),
     worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
     MemorySink(),
   )

@@ -26,7 +26,7 @@ from talentflow.core.screening.queue import (
   job_outcome,
 )
 from talentflow.core.telemetry import EventSink
-from talentflow.core.tenancy import JobId, RecruiterScope, RequisitionId
+from talentflow.core.tenancy import ConfidentialityTier, JobId, RecruiterScope, RequisitionId
 from talentflow.lib.redaction import CandidateName
 
 
@@ -36,6 +36,7 @@ class ScreeningInput:
   name: CandidateName = field(repr=False)
   policy: EvaluationPolicy
   requisition: RequisitionId
+  tier: ConfidentialityTier
 
 
 class ScreeningInputs(Protocol):

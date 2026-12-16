@@ -129,7 +129,9 @@ class LongQuotes:
 def _screen_one(database: Database, scope: str, inference: Inference) -> None:
   inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink())))
   options = worker_options(["--scope", scope, "--once"])
-  outcome = run_worker(PostgresJobQueue(database), inputs, inference, options, MemorySink())
+  outcome = run_worker(
+    PostgresJobQueue(database), inputs, lambda _tier: inference, options, MemorySink()
+  )
   assert outcome == 0
 
 

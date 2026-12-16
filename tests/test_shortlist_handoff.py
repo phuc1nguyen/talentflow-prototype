@@ -339,7 +339,7 @@ def _start_live_review(client: TestClient, database: Database, filename: str) ->
     run_worker(
       queue,
       HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink()))),
-      DeterministicInference(),
+      lambda _tier: DeterministicInference(),
       worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
       MemorySink(),
     )

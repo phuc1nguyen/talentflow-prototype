@@ -60,6 +60,7 @@ class ConsentedCv:
   pdf: bytes = field(repr=False)
   name: CandidateName = field(repr=False)
   policy: RequisitionPolicy
+  tier: ConfidentialityTier
 
 
 @dataclass(frozen=True)

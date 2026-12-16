@@ -135,11 +135,13 @@ def screen_pdf(
 ) -> JobOutcome:
   caplog.set_level(logging.WARNING, logger="pypdf")
   queue = ProbeQueue(job=CLAIM)
-  inputs = ProbeInputs(ScreeningInput(pdf, NAME.for_redaction(), POLICY, REQUISITION))
+  inputs = ProbeInputs(
+    ScreeningInput(pdf, NAME.for_redaction(), POLICY, REQUISITION, ConfidentialityTier.standard)
+  )
   options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
   inference = inference or DeterministicInference()
 
-  assert run_worker(queue, inputs, inference, options, MemorySink()) == 0
+  assert run_worker(queue, inputs, lambda _tier: inference, options, MemorySink()) == 0
   (outcome,) = queue.outcomes
   return outcome
 
@@ -276,7 +278,9 @@ def test_worker_once_polls_all_scopes_even_if_one_fails(
     ]
   )
 
-  result = run_worker(queue, ProbeInputs(), DeterministicInference(), options, MemorySink())
+  result = run_worker(
+    queue, ProbeInputs(), lambda _tier: DeterministicInference(), options, MemorySink()
+  )
   captured = capsys.readouterr()
 
   assert queue.polled == [OTHER_SCOPE, BANK_SCOPE, REFERENCE_SCOPE]

@@ -56,7 +56,7 @@ from talentflow.core.screening.queue import ClaimedJob, JobOutcome, TriageReason
 from talentflow.core.screening.review import Decision, ReviewFailure
 from talentflow.core.screening.worker import ScreeningInput, run_once
 from talentflow.core.telemetry import Ref, TelemetryEvent, TenantContext, UiTrigger
-from talentflow.core.tenancy import JobId
+from talentflow.core.tenancy import ConfidentialityTier, JobId
 from talentflow.lib.redaction import CandidateName
 
 REDACTION_NAME = NAME.for_redaction()
@@ -83,8 +83,11 @@ def worker_events(
 ) -> MemorySink:
   events = MemorySink()
   options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
-  inputs = ProbeInputs(ScreeningInput(pdf, name, policy, REQUISITION))
-  assert run_worker(queue or ProbeQueue(job=CLAIM), inputs, inference, options, events) == 0
+  inputs = ProbeInputs(ScreeningInput(pdf, name, policy, REQUISITION, ConfidentialityTier.standard))
+  assert (
+    run_worker(queue or ProbeQueue(job=CLAIM), inputs, lambda _tier: inference, options, events)
+    == 0
+  )
   return events
 
 
@@ -264,7 +267,9 @@ def screened(
   inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink())))
   options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
   queue = PostgresJobQueue(database)
-  assert run_worker(queue, inputs, DeterministicInference(), options, MemorySink()) == 0
+  assert (
+    run_worker(queue, inputs, lambda _tier: DeterministicInference(), options, MemorySink()) == 0
+  )
   return browser, job
 
 

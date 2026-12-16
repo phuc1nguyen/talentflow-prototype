@@ -34,6 +34,7 @@ from talentflow.core.tenancy import (
   ActorId,
   CandidateId,
   ClientPodId,
+  ConfidentialityTier,
   JobId,
   RecruiterScope,
   RequisitionId,
@@ -92,6 +93,7 @@ class BoundCandidates:
         cv_uploads.c.requisition_id,
         cv_uploads.c.policy_version,
         cv_uploads.c.criteria,
+        cv_uploads.c.confidentiality_tier,
         candidate_details,
       )
       .join(
@@ -113,6 +115,7 @@ class BoundCandidates:
         row.policy_version,
         tuple(RequisitionCriterion(**criterion) for criterion in criteria),
       ),
+      tier=ConfidentialityTier(row.confidentiality_tier),
     )
 
 

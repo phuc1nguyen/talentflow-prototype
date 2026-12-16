@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from fastapi import FastAPI
 from sqlalchemy.exc import SQLAlchemyError
 
-from talentflow.adapters.cli.screening.worker import run_worker, worker_options
+from talentflow.adapters.cli.screening.worker import InferenceRoute, run_worker, worker_options
 from talentflow.adapters.http.access_log import redact_guest_tokens
 from talentflow.adapters.http.app import create_app
 from talentflow.adapters.http.intake import configure_intake
@@ -131,6 +131,12 @@ def main() -> None:
     sys.exit(str(error))
 
 
+def screening_route(settings: Settings) -> InferenceRoute:
+  """The model for each Confidentiality Tier: in process, until a real model is configured."""
+  local = DeterministicInference()
+  return lambda _tier: local
+
+
 def _run_screening_worker(settings: Settings, argv: list[str]) -> int:
   options = worker_options(argv)
   if settings.database_url is None:
@@ -144,7 +150,7 @@ def _run_screening_worker(settings: Settings, argv: list[str]) -> int:
       events = GuardedSink(sink)
       inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(events)))
       queue = PostgresJobQueue(database)
-      return run_worker(queue, inputs, DeterministicInference(), options, events)
+      return run_worker(queue, inputs, screening_route(settings), options, events)
   finally:
     database.dispose()
 
