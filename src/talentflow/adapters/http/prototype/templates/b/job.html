@@ -1,6 +1,7 @@
 {% extends frame %}
 {% from "_macros.html" import record, evidence_card, disposition, pending, state_badge, pages_chip %}
 {% block title %}{{ job.candidate_name }}{% endblock %}
+{% block crumbs %}<span>Screening</span><span><code>{{ job.id }}</code></span>{% endblock %}
 {% block content %}
 <p><a href="{{ u('/prototype/screening/') }}">&larr; Screening</a></p>
 <div class="page-head">
@@ -15,7 +16,7 @@
     {% for page in job.pages %}
     <article class="cv-page" id="page-{{ loop.index }}">
       <h3 class="page-no">Page {{ loop.index }}</h3>
-      <p>{% for segment in job.marked_page(loop.index) %}{% if segment.criterion %}<mark title="{{ job.requisition.label(segment.criterion) }}">{{ segment.text }}</mark>{% else %}{{ segment.text }}{% endif %}{% endfor %}</p>
+      <p>{% for segment in job.marked_page(loop.index) %}{% if segment.criterion %}<mark id="ev-{{ segment.anchor }}" title="{{ job.requisition.label(segment.criterion) }}">{{ segment.text }}</mark>{% else %}{{ segment.text }}{% endif %}{% endfor %}</p>
     </article>
     {% endfor %}
     {% else %}<p class="muted">No pages read yet.</p>{% endif %}

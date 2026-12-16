@@ -54,7 +54,7 @@
       <li>
         <span class="criterion">{{ job.requisition.label(item.criterion) }}</span>
         <blockquote class="quote">{{ item.quote }}</blockquote>
-        {% if page_links %}<a class="chip chip-mono page-chip" href="#page-{{ item.page }}">p.{{ item.page }}</a>
+        {% if page_links %}<a class="chip chip-mono page-chip" href="#ev-{{ loop.index }}" title="Show this quote on page {{ item.page }}">p.{{ item.page }}</a>
         {% else %}<span class="chip chip-mono page-chip">p.{{ item.page }}</span>{% endif %}
       </li>
       {% endfor %}

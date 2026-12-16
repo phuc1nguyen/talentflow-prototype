@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from enum import StrEnum
+from hashlib import sha1
 
 from talentflow.core.screening.inference import band
 from talentflow.core.screening.model import Band
@@ -68,7 +69,7 @@ ACCOUNT_LIST = (
   ),
   Account(
     "act_9k2mz7r6",
-    "Lê Hoàng Nam",
+    "Lê Hoàng Phong",
     Role.recruiter,
     SILICO,
     MERIDIAN,
@@ -197,7 +198,43 @@ TREASURY = Requisition(
     Criterion("leadership", 30, "Leading an engineering team"),
   ),
 )
-REQUISITIONS = (CASE_SYSTEMS, DATA_QUALITY, OPERATIONS, RECONCILIATION, TREASURY)
+PLATFORM = Requisition(
+  "req_6t2wq8n4",
+  SILICO,
+  LANTERN,
+  "Principal case-management platform engineer, document intake and asynchronous queue "
+  "operations (remote-first, Đà Nẵng)",
+  "case-platform-v1",
+  (
+    Criterion("python_services", 30, "Python service design"),
+    Criterion("queue", 30, "Async job queue operations"),
+    Criterion("on_call", 20, "On-call incident handling"),
+    Criterion("mentoring", 20, "Mentoring engineers across Client Pods"),
+  ),
+)
+SETTLEMENT = Requisition(
+  "req_5m9xk3c7",
+  CARBON_BANK,
+  None,
+  "Senior reconciliation and settlement platform engineer for cross-border card schemes "
+  "(Hà Nội and Hồ Chí Minh City)",
+  "settlement-v2",
+  (
+    Criterion("sql", 25, "SQL joins for case reconciliation"),
+    Criterion("queue", 25, "Hàng đợi bất đồng bộ / async job queue"),
+    Criterion("audit", 25, "Đối soát nhật ký / audit trail reconciliation"),
+    Criterion("schemes", 25, "Card scheme settlement files"),
+  ),
+)
+REQUISITIONS = (
+  CASE_SYSTEMS,
+  DATA_QUALITY,
+  OPERATIONS,
+  PLATFORM,
+  RECONCILIATION,
+  TREASURY,
+  SETTLEMENT,
+)
 
 
 @dataclass(frozen=True)
@@ -230,6 +267,7 @@ class Disposition:
 class Segment:
   text: str
   criterion: str | None
+  anchor: int | None = None
 
 
 @dataclass(frozen=True)
@@ -268,17 +306,17 @@ class Job:
     text = self.pages[number - 1]
     quotes = sorted(
       (
-        (text.index(e.quote), e)
-        for e in (self.evaluation.matched if self.evaluation else ())
+        (text.index(e.quote), index, e)
+        for index, e in enumerate(self.evaluation.matched if self.evaluation else (), 1)
         if e.page == number
       ),
-      key=lambda pair: pair[0],
+      key=lambda triple: triple[0],
     )
     segments: list[Segment] = []
     cursor = 0
-    for start, evidence in quotes:
+    for start, index, evidence in quotes:
       segments.append(Segment(text[cursor:start], None))
-      segments.append(Segment(evidence.quote, evidence.criterion))
+      segments.append(Segment(evidence.quote, evidence.criterion, index))
       cursor = start + len(evidence.quote)
     segments.append(Segment(text[cursor:], None))
     return tuple(segments)
@@ -353,7 +391,7 @@ def _pending(
   )
 
 
-JOBS = (
+_SEEDED = (
   _evaluated(
     "job_4m8q2v7k",
     CASE_SYSTEMS,
@@ -449,7 +487,7 @@ JOBS = (
     ("cand_6v2kp9w4", "Võ Khánh Linh", 2),
     0.81,
     (
-      "Võ Khánh Linh. Operations analyst, six years in fulfilment centers.",
+      "Võ Khánh Linh. Operations analyst, six years in fulfillment centers.",
       "Rebuilt the weekly SQL reporting for twelve warehouses. Published operational dashboards "
       "the floor leads check every shift.",
       "Cut pick-to-pack time by 18% through a process improvement program with the floor teams.",
@@ -578,6 +616,75 @@ JOBS = (
   ),
   _pending("job_4c8w1n5j", TREASURY, ("cand_7z3mk1r4", "Tô Bảo Khang", 3), JobState.queued, 4),
 )
+# Enough extra synthetic jobs that every list scrolls, with the longest names and quotes the
+# layout has to wrap: compound Vietnamese names and multi-clause Evidence.
+FAMILY = ("Nguyễn", "Trần", "Lê", "Phạm", "Huỳnh", "Võ", "Đặng", "Bùi", "Dương", "Lương")
+GIVEN = (
+  "Thị Thanh Xuân Quỳnh Như",
+  "Hoàng Bảo Ngọc",
+  "Phước Bửu Long Hoàng Minh Khang",
+  "Minh Tuấn",
+  "Nữ Diệu Huyền Trâm Anh",
+  "Quang Vinh",
+  "Thị Mỹ Duyên",
+  "Đức Trọng",
+)
+PHRASES = {
+  "python_services": "Designed Python services that split one monolith into four deployable units",
+  "postgres": "tuned PostgreSQL indexes for the nightly case export",
+  "queue": "kept the asynchronous job queue for document imports under five minutes of backlog "
+  "through quarter-end peaks, with idempotent retries and a dead-letter review every morning",
+  "on_call": "led the weekend on-call rotation and wrote the incident runbooks",
+  "mentoring": "mentored six engineers across two Client Pods",
+  "sql": "wrote SQL joins for case reconciliation between the card ledger and the settlement files",
+  "audit": "prepared audit trail reconciliation packs for the external auditors",
+  "continuity": "rehearsed disaster recovery for the settlement database twice a year",
+  "schemes": "parsed card scheme settlement files from three networks",
+  "core_banking": "owned the core banking platform interface for treasury",
+  "leadership": "leads a team of nine engineers",
+  "data_contracts": "agreed data contracts between the billing and support teams",
+  "testing": "added automated data tests to every nightly load",
+}
+
+
+def _bulk(tenant: Tenant, requisitions: tuple[Requisition, ...], count: int) -> tuple[Job, ...]:
+  jobs: list[Job] = []
+  for i in range(count):
+    key = sha1(f"{tenant.key}-{i}".encode()).hexdigest()
+    requisition = requisitions[i % len(requisitions)]
+    name = f"{FAMILY[i % len(FAMILY)]} {GIVEN[(i * 3) % len(GIVEN)]}"
+    candidate = (
+      f"cand_{key[8:16]}",
+      name,
+      1 + (i % 2) + (1 if tenant == CARBON_BANK and i % 5 == 0 else 0),
+    )
+    minutes = 120 + i * 17
+    if i % 9 == 4:
+      jobs.append(_pending(f"job_{key[:8]}", requisition, candidate, JobState.queued, minutes))
+      continue
+    cited = requisition.criteria[: 1 + i % len(requisition.criteria)]
+    lines = [f"{name}. Engineer, {3 + i % 9} years."]
+    lines += [f"{PHRASES[c.key][0].upper()}{PHRASES[c.key][1:]}." for c in cited]
+    score = round(0.12 + 0.8 * len(cited) / len(requisition.criteria) - 0.03 * (i % 3), 2)
+    jobs.append(
+      _evaluated(
+        f"job_{key[:8]}",
+        requisition,
+        candidate,
+        score,
+        (lines[0], " ".join(lines[1:])),
+        tuple((c.key, 2, PHRASES[c.key][1:]) for c in cited),
+        minutes,
+      )
+    )
+  return tuple(jobs)
+
+
+JOBS = (
+  _SEEDED
+  + _bulk(SILICO, (CASE_SYSTEMS, PLATFORM, DATA_QUALITY), 26)
+  + _bulk(CARBON_BANK, (RECONCILIATION, SETTLEMENT, TREASURY), 26)
+)
 JOB_BY_ID = {job.id: job for job in JOBS}
 
 
@@ -697,4 +804,96 @@ def ict(moment: datetime) -> str:
 
 def ago(moment: datetime) -> str:
   minutes = int((NOW - moment).total_seconds() // 60)
-  return "just now" if minutes < 1 else f"{minutes} min ago"
+  if minutes < 1:
+    return "just now"
+  return f"{minutes} min ago" if minutes < 120 else f"{minutes // 60} h ago"
+
+
+@dataclass(frozen=True)
+class SampleCv:
+  """A synthetic fixture PDF a demo user can screen instead of uploading a file.
+
+  `expected` is what the deterministic mock scores it under the bp02 criteria, as the replay and
+  handoff tests assert; None means no Evaluation is saved and the job goes to manual triage.
+  """
+
+  file: str
+  label: str
+  note: str
+  pages: int
+  expected: float | None
+  triage: TriageReason | None = None
+
+  @property
+  def band(self) -> Band | None:
+    return None if self.expected is None else band(self.expected)
+
+
+SAMPLES = (
+  SampleCv(
+    "fixture-s04-si-high-cv.pdf",
+    "Bilingual reconciliation CV, complete",
+    "Evidence on pages 1 to 3; only disaster-recovery rehearsal is missing.",
+    4,
+    0.85,
+  ),
+  SampleCv(
+    "fixture-s04-si-changed-cv.pdf",
+    "Same CV, queue line moved to page 4",
+    "Still Partial because every page is read; a 4,096-character cut would give 0.25.",
+    4,
+    0.60,
+  ),
+  SampleCv(
+    "fixture-s04-si-mid-cv.pdf",
+    "Same CV, audit line replaced",
+    "Audit trail and disaster recovery are missing.",
+    4,
+    0.60,
+  ),
+  SampleCv(
+    "fixture-s04-si-low-cv.pdf",
+    "Same CV, queue line replaced",
+    "Only the SQL criterion has Evidence.",
+    4,
+    0.25,
+  ),
+  SampleCv(
+    "fixture-s04-model-refused-cv.pdf",
+    "One-page CV that Redaction refuses",
+    "Redaction finds an overlap it cannot resolve, so the model never sees the CV.",
+    1,
+    None,
+    TriageReason.model_input_refused,
+  ),
+  SampleCv(
+    "fixture-s05-live-approved-cv.pdf",
+    "Bilingual CV with an extra skills line",
+    "Strong, and Guest Review can share it.",
+    4,
+    0.85,
+  ),
+  SampleCv(
+    "fixture-s05-live-held-cv.pdf",
+    "Bilingual CV, employer name overlaps an email",
+    "Strong for the model, but Guest Review later refuses to share it.",
+    4,
+    0.85,
+  ),
+)
+SAMPLE_BY_FILE = {sample.file: sample for sample in SAMPLES}
+# The Requisitions the replay tests screen these PDFs against, best match first.
+SAMPLE_FITS = (RECONCILIATION, CASE_SYSTEMS, OPERATIONS)
+
+
+def requisitions_in_scope(account: Account) -> tuple[Requisition, ...]:
+  return tuple(
+    r
+    for r in REQUISITIONS
+    if r.tenant == account.tenant and (account.pod is None or r.pod == account.pod)
+  )
+
+
+def sample_fit(account: Account) -> Requisition | None:
+  scope = requisitions_in_scope(account)
+  return next((r for r in SAMPLE_FITS if r in scope), None)

@@ -1,0 +1,52 @@
+{% extends frame %}
+{% block title %}Intake{% endblock %}
+{% block crumbs %}<span>Intake</span>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Screen a sample CV</h1><p class="muted">The demo screens synthetic CVs only. Download one to read it, then screen it against a Requisition in your scope.</p></div>
+</div>
+{% if requisitions %}
+<form class="d-intake" method="post" action="{{ u('/prototype/intake/samples') }}">
+  <section class="panel d-intake-fields" aria-labelledby="screen-against">
+    <h2 id="screen-against">Screen against</h2>
+    <div class="field-row">
+      <label>Requisition
+        <select name="requisition" required>
+          {% for r in requisitions %}<option value="{{ r.id }}"{% if fit and r.id == fit.id %} selected{% endif %}>{{ r.title }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="d-tier">Confidentiality Tier
+        <select name="confidentiality_tier" required>
+          {% for tier in range(1, (account.clearance or 3) + 1) %}<option>{{ tier }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <label class="check{% if request.query_params.get('error') == 'consent' %} check-error{% endif %}"><input type="checkbox" name="consent" value="recorded" required> The Candidate's consent to screening is on record. Its time is recorded when you press Screen.</label>
+    <p class="hint">Each sample carries its own synthetic name parts; Redaction uses them to remove the name before the model reads any page. Expected Bands are what the deterministic mock gives under policy <code>bp02-criteria-v1</code>, as the replay tests assert.</p>
+  </section>
+  <section class="panel table-panel" aria-label="Sample CVs">
+    <table class="grid d-samples">
+      <colgroup><col class="col-sample"><col class="col-pages"><col class="col-fits"><col class="col-expected"><col class="col-actions"></colgroup>
+      <thead><tr><th scope="col">Sample CV</th><th scope="col" class="right">Pages</th><th scope="col">Fits</th><th scope="col" title="What the deterministic mock gives under policy bp02-criteria-v1, as the replay tests assert">Expected Band</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody>
+        {% for s in samples %}
+        <tr>
+          <td><strong>{{ s.label }}</strong><small class="muted block">{{ s.note }}</small><small class="block"><code class="muted">{{ s.file }}</code></small></td>
+          <td class="right num">{{ s.pages }}</td>
+          <td>{% if fit %}{{ fit.title }}{% else %}<span class="muted">No matching Requisition in your scope</span>{% endif %}</td>
+          <td>{% if s.band %}<span class="badge band-{{ s.band.value }}"><span class="dot" aria-hidden="true"></span><span class="num">{{ "%.2f" | format(s.expected) }}</span><span>{{ BANDS[s.band][0] }}</span></span>
+            {% else %}<span class="badge status-alert"><span class="dot" aria-hidden="true"></span>Manual triage</span>{% endif %}</td>
+          <td class="right d-row-actions">
+            <a class="btn btn-quiet btn-sm" href="/prototype/samples/{{ s.file }}" download>Download PDF</a>
+            <button class="btn btn-primary btn-sm" type="submit" name="sample" value="{{ s.file }}">Screen this CV</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</form>
+{% else %}
+<p class="muted">There are no Requisitions in your scope.</p>
+{% endif %}
+{% endblock %}

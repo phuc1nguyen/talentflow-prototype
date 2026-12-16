@@ -1,12 +1,13 @@
 """Prototype routes. Every page reads `?variant=` for the frame and `?as=` for the demo account."""
 
+from hashlib import sha1
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlencode
 
 import jinja2
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from talentflow.adapters.http.pages import PAGE_HEADERS
@@ -15,8 +16,19 @@ from talentflow.core.screening.model import Band
 
 HERE = Path(__file__).parent
 STATIC = HERE / "static"
-VARIANTS = {"A": "Rail + inspector", "B": "Top bar, full pages", "C": "Task-first board"}
+TEMPLATES = HERE / "templates"
+# Read-only: only the filenames in data.SAMPLES are ever served from here.
+FIXTURES = HERE.parents[4] / "tests" / "screening" / "fixtures"
+VARIANTS = {
+  "D": "A frame + B Evaluation",
+  "A": "Rail + inspector",
+  "B": "Top bar, full pages",
+  "C": "Task-first board",
+}
 KEYS = list(VARIANTS)
+DEFAULT = KEYS[0]
+# D borrows A's frame; every other variant has its own.
+FRAME_OF = {"D": "a", "A": "a", "B": "b", "C": "c"}
 BANDS = {
   Band.strong: ("Strong", "Strong evidence"),
   Band.partial: ("Partial", "Partial: check what is missing"),
@@ -41,7 +53,7 @@ ADMIN_SECTIONS = {
 router = APIRouter(prefix="/prototype", include_in_schema=False)
 templates = Jinja2Templates(
   env=jinja2.Environment(
-    loader=jinja2.FileSystemLoader(HERE / "templates"),
+    loader=jinja2.FileSystemLoader(TEMPLATES),
     autoescape=True,
     undefined=jinja2.StrictUndefined,
   )
@@ -53,8 +65,16 @@ cast(dict[str, Any], templates.env.globals).update(
 
 
 def _variant(request: Request) -> str:
-  key = request.query_params.get("variant", "A").upper()
-  return key if key in VARIANTS else "A"
+  key = request.query_params.get("variant", DEFAULT).upper()
+  return key if key in VARIANTS else DEFAULT
+
+
+def _template(variant: str, name: str) -> str:
+  """The variant's own page if it has one, else its frame's, else the shared one."""
+  for folder in dict.fromkeys((variant.lower(), FRAME_OF[variant])):
+    if (TEMPLATES / folder / name).is_file():
+      return f"{folder}/{name}"
+  return name
 
 
 def _account(request: Request) -> data.Account | None:
@@ -90,7 +110,7 @@ def _render(
     "tenant": account.tenant.key if account else theme,
     "v": variant,
     "variant_name": VARIANTS[variant],
-    "frame": f"{variant.lower()}/frame.html",
+    "frame": f"{FRAME_OF[variant]}/frame.html",
     "u": u,
     "path": request.url.path,
     "prev_href": to_variant(KEYS[index - 1]),
@@ -118,7 +138,7 @@ def sign_in(request: Request) -> Response:
   tenant = next((t for t in data.TENANTS if t.key == picked), None)
   return _render(
     request,
-    f"{variant.lower()}/sign_in.html",
+    _template(variant, "sign_in.html"),
     account=None,
     theme=tenant.key if variant == "C" and tenant else "",
     tenants=data.TENANTS,
@@ -130,14 +150,14 @@ def sign_in(request: Request) -> Response:
 def _screening(request: Request, account: data.Account, selected: data.Job | None) -> Response:
   variant = _variant(request)
   jobs = data.visible_jobs(account)
-  if variant == "B" and selected is not None:
+  if variant in ("B", "D") and selected is not None:
     return _render(request, "b/job.html", account=account, job=selected, section="screening")
   if variant == "A" and selected is None:
     selected = next((job for job in jobs if job.evaluation is not None), None)
   band_filter = request.query_params.get("band", "")
   return _render(
     request,
-    f"{variant.lower()}/screening.html",
+    _template(variant, "screening.html"),
     account=account,
     jobs=jobs,
     shown=[job for job in jobs if not band_filter or job.column == band_filter],
@@ -157,7 +177,7 @@ def home(request: Request) -> Response:
   jobs = data.visible_jobs(account)
   return _render(
     request,
-    f"{_variant(request).lower()}/admin.html",
+    _template(_variant(request), "admin.html"),
     account=account,
     events=data.events_for(account.tenant),
     jobs=jobs,
@@ -194,13 +214,81 @@ def intake(request: Request) -> Response:
     return _sign_in(_variant(request))
   return _render(
     request,
-    "intake.html",
+    _template(_variant(request), "intake.html"),
     account=account,
-    requisitions=[
-      r
-      for r in data.REQUISITIONS
-      if r.tenant == account.tenant and (account.pod is None or r.pod == account.pod)
-    ],
+    requisitions=data.requisitions_in_scope(account),
+    samples=data.SAMPLES,
+    fit=data.sample_fit(account),
+    section="intake",
+  )
+
+
+@router.get("/samples/{name}")
+def sample_pdf(name: str) -> Response:
+  """A synthetic fixture CV, by allowlisted filename only."""
+  if name not in data.SAMPLE_BY_FILE:
+    return Response(status_code=404)
+  return FileResponse(FIXTURES / name, media_type="application/pdf", filename=name)
+
+
+@router.post("/intake/samples")
+async def screen_sample(request: Request) -> RedirectResponse:
+  """Stub for "Screen this CV": checks the fields the real upload needs, saves nothing."""
+  account = _account(request)
+  variant = _variant(request)
+  if account is None:
+    return _sign_in(variant)
+  async with request.form() as form:
+    fields = {
+      key: form.get(key) for key in ("sample", "requisition", "consent", "confidentiality_tier")
+    }
+  in_scope = {r.id for r in data.requisitions_in_scope(account)}
+  if fields["sample"] not in data.SAMPLE_BY_FILE or fields["requisition"] not in in_scope:
+    return RedirectResponse(
+      _url("/prototype/intake", **{"as": account.id, "variant": variant}), 303
+    )
+  if fields["consent"] != "recorded":
+    return RedirectResponse(
+      _url("/prototype/intake", **{"as": account.id, "variant": variant, "error": "consent"}), 303
+    )
+  return RedirectResponse(
+    _url(
+      "/prototype/intake/accepted",
+      **{
+        "as": account.id,
+        "variant": variant,
+        "sample": str(fields["sample"]),
+        "requisition": str(fields["requisition"]),
+        "tier": str(fields["confidentiality_tier"] or "1"),
+      },
+    ),
+    303,
+  )
+
+
+@router.get("/intake/accepted")
+def intake_accepted(request: Request) -> Response:
+  account = _account(request)
+  if account is None:
+    return _sign_in(_variant(request))
+  sample = data.SAMPLE_BY_FILE.get(request.query_params.get("sample", ""))
+  scope = data.requisitions_in_scope(account)
+  picked = request.query_params.get("requisition")
+  requisition = next((r for r in scope if r.id == picked), data.sample_fit(account))
+  if sample is None or requisition is None:
+    return RedirectResponse(
+      _url("/prototype/intake", **{"as": account.id, "variant": _variant(request)}), 303
+    )
+  key = sha1(f"{account.id}{sample.file}{requisition.id}".encode()).hexdigest()
+  return _render(
+    request,
+    "intake_accepted.html",
+    account=account,
+    sample=sample,
+    requisition=requisition,
+    tier=request.query_params.get("tier", "1"),
+    job_id=f"job_{key[:8]}",
+    consent_at=data.NOW,
     section="intake",
   )
 

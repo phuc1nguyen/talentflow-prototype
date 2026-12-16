@@ -1,0 +1,26 @@
+{% extends frame %}
+{% from "_macros.html" import when %}
+{% block title %}CV accepted{% endblock %}
+{% block crumbs %}<span>Intake</span><span>Accepted</span>{% endblock %}
+{% block task %}CV accepted{% endblock %}
+{% block content %}
+<div class="narrow">
+  <div class="page-head"><div><h1>CV accepted</h1><p class="muted">The Screening Job is queued. You can leave this page; the Evaluation appears in Screening once every page is read.</p></div></div>
+  <section class="panel d-accepted" aria-label="Job status">
+    <div class="panel-head"><h2>Job status</h2><span class="badge status-info"><span class="dot" aria-hidden="true"></span>Queued · attempt 0</span></div>
+    <dl class="record d-accepted-record">
+      <div><dt>Screening Job</dt><dd><code>{{ job_id }}</code></dd></div>
+      <div><dt>Requisition</dt><dd>{{ requisition.title }} <code>{{ requisition.id }}</code></dd></div>
+      <div><dt>Sample CV</dt><dd>{{ sample.label }} <code>{{ sample.file }}</code></dd></div>
+      <div><dt>Pages</dt><dd class="num">{{ sample.pages }}</dd></div>
+      <div><dt>Confidentiality Tier</dt><dd class="num">{{ tier }}</dd></div>
+      <div><dt>Consent recorded</dt><dd>{{ when(consent_at) }}</dd></div>
+    </dl>
+    <p class="d-next">{% if sample.band %}The deterministic mock will give <span class="badge band-{{ sample.band.value }}"><span class="dot" aria-hidden="true"></span><span class="num">{{ "%.2f" | format(sample.expected) }}</span><span>{{ BANDS[sample.band][1] }}</span></span>{% else %}This CV goes to <span class="badge status-alert"><span class="dot" aria-hidden="true"></span>Manual triage</span> ({{ sample.triage.value | replace("_", " ") }}); no Evaluation is saved.{% endif %}</p>
+    <div class="actions d-accepted-actions">
+      <a class="btn btn-secondary" href="{{ u('/prototype/intake') }}">Screen another CV</a>
+      <a class="btn btn-primary" href="{{ u('/prototype/screening/') }}">Go to Screening</a>
+    </div>
+  </section>
+</div>
+{% endblock %}
