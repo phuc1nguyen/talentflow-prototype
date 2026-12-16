@@ -269,7 +269,6 @@ LIVE_OK = "fixture-s05-live-approved-cv.pdf"
 LIVE_HELD = "fixture-s05-live-held-cv.pdf"
 LIVE_LINE = "Live handoff rehearsal alpha"
 AUDIT_LINE = "Đối soát nhật ký / audit trail reconciliation"
-GUEST_VIEW = "/guest/sharing/view"
 LIVE_COUNTS = text("""
   SELECT (SELECT count(*) FROM screening_dispositions),
     (SELECT count(*) FROM screening_approvals),
@@ -360,11 +359,7 @@ def _publish(client: TestClient, source: SourceShortlistId, revision: int) -> Re
   return client.post(
     "/sharing/publish",
     headers=FORM_HEADERS,
-    data={
-      "operation_key": uuid4().hex,
-      "source": source.value,
-      "revision": str(revision),
-    },
+    data={"source": source.value, "revision": str(revision)},
   )
 
 
@@ -434,21 +429,12 @@ def test_live_approval_publishes_only_the_exact_guest_safe_revision(
   token = invitation_path.rsplit("/", 1)[-1]
 
   guest = demo.browser()
-  assert guest.get(GUEST_VIEW).status_code == 404
-  assert guest.get(invitation_path).status_code == 200
-  redeemed = guest.post(
-    invitation_path,
-    headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"},
-    follow_redirects=False,
-  )
-  if redeemed.status_code != 303 or redeemed.headers.get("Location") != GUEST_VIEW:
-    pytest.fail("Guest redemption did not redirect to the clean viewer")
   # An edited Disposition creates a draft while the original publication remains available.
   _save_disposition(client, review.path, 1)
   assert review.approve(client).status_code == 409
   assert reader.get(scope, review.source, 2) is None
   for _ in range(2):
-    saved = guest.get(GUEST_VIEW)
+    saved = guest.get(invitation_path)
     assert saved.status_code == 200
     assert all(line in saved.text for line in (AUDIT_LINE, LIVE_LINE, "Candidate A"))
     _assert_no_raw_text(saved.text, token, candidate.candidate_id.value)
@@ -489,7 +475,6 @@ def test_model_safe_cv_can_still_refuse_guest_approval(
   assert PostgresApprovedShortlists(database).get(scope, held.source, 1) is None
   assert held.source.value not in client.get("/sharing/").text
   assert _publish(client, held.source, 1).status_code == 404
-  assert demo.browser().get(GUEST_VIEW).status_code == 404
   _assert_no_raw_text(refused.text + caplog.text, "Quillforge Ops", "Ops.join@bp02.invalid")
   assert _counts(database, scope) == (1, 0, 0, 0)
 

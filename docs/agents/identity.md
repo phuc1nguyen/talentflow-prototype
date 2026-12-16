@@ -17,29 +17,22 @@ Review Links.
 | Kind | Audience | Claims | Becomes |
 |---|---|---|---|
 | Recruiter | `talentflow` | `sub` (an `act_` id), `tenant_id`, `pod_ids`, `clearance` | `Recruiter` |
-| Guest invitation | `talentflow-guest` | `tenant_id`, `shortlist_id`, `jti` (a `grl_` id) | `Reviewer` |
-| Guest continuation | `talentflow-guest-session` | `tenant_id`, `shortlist_id`, `sid`, `purpose: "guest_continuation"` | `GuestContinuation` |
+| Guest Review Link | `talentflow-guest` | `tenant_id`, `shortlist_id`, `jti` (a `grl_` id) | `Reviewer` |
 
-All three use Ed25519 and issuer `talentflow`. The recruiter and guest key families are separate.
+Both use Ed25519 and issuer `talentflow`. The recruiter and guest key families are separate.
 A `Recruiter` is the actor id from `sub` and the `RecruiterScope`. Every audit column that records
 who acted (Dispositions, Shortlist approvals, sharing publications, scorecard debriefs) takes
 `recruiter.actor`. A recruiter token without a valid `act_` id in `sub` is refused as `bad_claims`.
 
-An invitation lives at most 72 hours from its signed `iat` to `exp`. The sharing issuer calls
-`sign_guest` with the issuance time from the scoped Postgres transaction. Invitation verification
-allows 30 seconds of clock leeway. Sharing checks durable grant expiry at exchange.
+A guest token lives at most 72 hours from its signed `iat` to `exp`. The sharing issuer calls
+`sign_guest` with the issuance time from the scoped Postgres transaction. Verification allows 30
+seconds of clock leeway. On every guest request, Sharing also checks that the token's grant is not
+revoked and has not expired on the database clock. See
+[the token adapter](../../src/talentflow/adapters/identity/tokens.py) and
+[the sharing guide](sharing.md).
 
-`sign_guest_session` and `verify_guest_session` use the configured local guest key and the
-continuation audience and purpose. The continuation lasts at most 15 minutes and ends by
-the grant expiry. Its verifier checks both timestamps with zero leeway and requires a scoped
-tenant, publication and random session handle. The host-only, HttpOnly, SameSite Strict cookie
-is used at the clean `/guest/sharing/view` route. Sharing checks the hashed handle and active
-grant in Postgres for every view. See [the token adapter](../../src/talentflow/adapters/identity/tokens.py)
-and [the sharing guide](sharing.md).
-
-The `TokenVerifier` port verifies recruiter tokens through `recruiter(token)` and guest
-invitations through `reviewer(token)`. Each returns its principal or a `Rejection`. A continuation
-uses its own verifier and cannot be exchanged as an invitation.
+The `TokenVerifier` port verifies recruiter tokens through `recruiter(token)` and guest tokens
+through `reviewer(token)`. Each returns its principal or a `Rejection`.
 
 ## In a page handler
 

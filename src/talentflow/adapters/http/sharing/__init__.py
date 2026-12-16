@@ -1,7 +1,5 @@
 """Recruiter pages for releasing approved Shortlists and managing their Guest Review Links."""
 
-import secrets
-
 from fastapi import HTTPException, Request, status
 from fastapi.responses import HTMLResponse
 from starlette.concurrency import run_in_threadpool
@@ -14,18 +12,12 @@ from talentflow.adapters.http.sharing.wiring import Sharing, sharing_of
 from talentflow.adapters.http.sharing.wiring import configure_sharing as configure_sharing
 from talentflow.adapters.identity.tokens import sign_guest
 from talentflow.core.identity import Recruiter
-from talentflow.core.sharing.workflow import ChangeFailure, SharingAction
-from talentflow.core.tenancy import (
-  GuestReviewLinkId,
-  ShortlistId,
-  ShortlistScope,
-  SourceShortlistId,
-)
+from talentflow.core.sharing.workflow import ChangeFailure, IssuedLink, SharingAction
+from talentflow.core.tenancy import ShortlistId, ShortlistScope, SourceShortlistId
 
 pages = RecruiterPages(__name__, label="Sharing", in_nav=False)
 NOTICES: dict[SharingAction, str] = {
   "publish": "Shortlist published.",
-  "reissue": "New Guest Review Link issued.",
   "replace": "Replacement revision published.",
   "withdraw": "Shortlist withdrawn.",
   "revoke": "Guest Review Link revoked.",
@@ -48,7 +40,6 @@ def _render_home(
     publications=publications,
     published={(item.source, item.revision) for item in publications},
     current={item.source: item for item in publications if item.status != "replaced"},
-    new_operation_key=lambda: secrets.token_hex(16),
     invitation=invitation,
     notice=notice,
   )
@@ -72,11 +63,8 @@ async def change(request: Request, action: str, recruiter: RecruiterAuth) -> HTM
   sharing = sharing_of(request)
   if sharing is None or action not in NOTICES:
     raise HTTPException(status.HTTP_404_NOT_FOUND)
-  async with request.form(max_files=0, max_fields=5, max_part_size=512) as form:
+  async with request.form(max_files=0, max_fields=3, max_part_size=512) as form:
     try:
-      operation_key = _field(form, "operation_key")
-      if len(operation_key) != 32 or any(c not in "0123456789abcdef" for c in operation_key):
-        raise ValueError
       source = SourceShortlistId(_field(form, "source"))
       revision_text = _field(form, "revision")
       if not (revision_text.isascii() and revision_text.isdecimal() and len(revision_text) <= 10):
@@ -85,7 +73,6 @@ async def change(request: Request, action: str, recruiter: RecruiterAuth) -> HTM
       if not 0 < revision <= 2_147_483_647:
         raise ValueError
       prior = ShortlistId(_field(form, "prior_publication")) if action != "publish" else None
-      grant = GuestReviewLinkId(_field(form, "grant")) if action == "revoke" else None
     except ValueError:
       raise HTTPException(status.HTTP_404_NOT_FOUND) from None
 
@@ -96,9 +83,7 @@ async def change(request: Request, action: str, recruiter: RecruiterAuth) -> HTM
     action,
     source,
     revision,
-    operation_key,
     prior_publication=prior,
-    grant=grant,
   )
   if result is ChangeFailure.conflict:
     raise HTTPException(status.HTTP_409_CONFLICT)
@@ -106,7 +91,7 @@ async def change(request: Request, action: str, recruiter: RecruiterAuth) -> HTM
     raise HTTPException(status.HTTP_404_NOT_FOUND)
 
   invitation = None
-  if result.show_invite:
+  if isinstance(result, IssuedLink):
     token = sign_guest(
       sharing.guest_key,
       result.grant,

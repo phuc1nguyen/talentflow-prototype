@@ -33,8 +33,7 @@ SET_CONTEXT = sqlalchemy.text(
   " set_config('app.clearance', :clearance, true),"
   " set_config('app.shortlist_id', :shortlist_id, true),"
   " set_config('app.actor_id', :actor_id, true),"
-  " set_config('app.debrief_actor_id', :debrief_actor_id, true),"
-  " set_config('app.redeeming_grant_id', :redeeming_grant_id, true)"
+  " set_config('app.debrief_actor_id', :debrief_actor_id, true)"
 )
 LOGIN_PERMISSIONS = sqlalchemy.text(
   """
@@ -76,7 +75,6 @@ def context_settings(scope: Scope, *, debrief_actor: ActorId | None = None) -> M
     "shortlist_id": "",
     "actor_id": "",
     "debrief_actor_id": "",
-    "redeeming_grant_id": "",
   }
   match scope:
     case RecruiterScope(pods=pods, clearance=clearance):
@@ -84,10 +82,8 @@ def context_settings(scope: Scope, *, debrief_actor: ActorId | None = None) -> M
       settings["clearance"] = str(clearance.value)
       if debrief_actor is not None:
         settings["debrief_actor_id"] = debrief_actor.value
-    case ShortlistScope(shortlist=shortlist, redeeming_grant=grant):
+    case ShortlistScope(shortlist=shortlist):
       settings["shortlist_id"] = shortlist.value
-      if grant is not None:
-        settings["redeeming_grant_id"] = grant.value
     case ReviewerActorScope(actor=actor):
       settings["actor_id"] = actor.value
   return settings

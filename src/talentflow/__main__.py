@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from sqlalchemy.exc import SQLAlchemyError
 
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
+from talentflow.adapters.http.access_log import redact_guest_tokens
 from talentflow.adapters.http.app import create_app
 from talentflow.adapters.http.intake import configure_intake
 from talentflow.adapters.http.scorecards import configure_scorecards
@@ -117,6 +118,7 @@ def main() -> None:
     settings = Settings()
     if sys.argv[1:2] == ["--worker"]:
       sys.exit(_run_screening_worker(settings, sys.argv[2:]))
+    redact_guest_tokens()
     with _telemetry(settings.telemetry_path) as events:
       uvicorn.run(build_app(settings, events), host=settings.host, port=settings.port)
   except ValueError as error:

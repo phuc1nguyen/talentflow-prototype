@@ -78,7 +78,12 @@ _Avoid_: Masking, anonymization, scrubbing
 An exact Recruiter-approved revision that supplies ordered guest-redacted pages for release.
 The source Shortlist has an `ssl_` reference. Its publication has a separate `shl_` reference
 and retains the guest page content as released.
-_Avoid_: Draft Shortlist, publication
+_Avoid_: Draft Shortlist
+
+**Publication**:
+The immutable, guest-redacted release of one Approved Shortlist revision, with its own `shl_`
+reference and one Guest Review Link grant. It ends when withdrawn or replaced by a newer revision.
+_Avoid_: Packet
 
 **Shortlist**:
 The candidates a recruiter approves to show reviewers for one requisition.

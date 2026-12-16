@@ -69,17 +69,17 @@ def test_the_root_redirects_to_the_first_module() -> None:
   assert response.headers["location"] == nav()[0].href
 
 
-def test_the_guest_review_page_renders_without_navigation_or_other_modules() -> None:
+def test_a_refused_guest_review_link_shows_no_navigation_or_token() -> None:
   response = client.get(GUEST_REVIEW)
 
-  assert response.status_code == 200
+  assert response.status_code == 404
   assert RAIL not in response.text
   assert not any(item.label in response.text for item in nav())
   assert "a-guest-review-link-token" not in response.text
   assert '<meta name="robots" content="noindex">' in response.text
 
 
-def test_the_guest_review_page_keeps_its_link_out_of_referrers_and_caches() -> None:
+def test_a_refused_guest_review_link_keeps_it_out_of_referrers_and_caches() -> None:
   response = client.get(GUEST_REVIEW)
 
   assert response.headers["referrer-policy"] == "no-referrer"

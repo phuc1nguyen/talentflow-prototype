@@ -270,7 +270,7 @@ def test_approval_joins_the_caller_transaction_and_serializes_revision_edits(
   assert isinstance(store.approve(scope, actor.actor_id, job, 1, "Confirmed."), Approval)
 
 
-def test_stage05_guest_session_does_not_authorize_stage04(demo: Demo, database: Database) -> None:
+def test_stage05_guest_link_does_not_authorize_stage04(demo: Demo, database: Database) -> None:
   seed_stage05(database)
   recruiter = demo.browser("SI_RECRUITER")
   status_url, url = _submit(recruiter, SI_SHARE, HIGH, 1)
@@ -278,25 +278,15 @@ def test_stage05_guest_session_does_not_authorize_stage04(demo: Demo, database: 
   publish = recruiter.post(
     "/sharing/publish",
     headers=FORM_HEADERS,
-    data={
-      "operation_key": uuid4().hex,
-      "source": "ssl_7f2pk4x8",
-      "revision": "1",
-    },
+    data={"source": "ssl_7f2pk4x8", "revision": "1"},
   )
   match = re.search(r'name="invitation"[^>]*value="([^"]+)"', publish.text)
   if match is None:
     pytest.fail("The seeded Stage 05 publication did not issue an invitation.")
   invitation = urlsplit(html.unescape(match[1])).path
   guest = demo.browser()
-  reviewed = guest.post(
-    invitation,
-    headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"},
-    follow_redirects=False,
-  )
-  assert reviewed.status_code == 303
-  packet = guest.get("/guest/sharing/view")
-  assert packet.status_code == 200 and "audit trail reconciliation" in packet.text
+  shared = guest.get(invitation)
+  assert shared.status_code == 200 and "audit trail reconciliation" in shared.text
   assert guest.get(status_url).status_code == 401
   assert guest.get(url).status_code == 401
   assert _save(guest, f"{url}/disposition", {"expected_revision": "0", "decision": "hold"}) == 401

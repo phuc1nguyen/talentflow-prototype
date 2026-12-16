@@ -1,12 +1,10 @@
 {% extends "recruiter.html" %}
 {% block title %}Sharing{% endblock %}
-{% macro action_form(action, label, source, revision, prior=none, grant=none) %}
+{% macro action_form(action, label, source, revision, prior=none) %}
 <form method="post" action="/sharing/{{ action }}">
-  <input type="hidden" name="operation_key" value="{{ new_operation_key() }}">
   <input type="hidden" name="source" value="{{ source.value }}">
   <input type="hidden" name="revision" value="{{ revision }}">
   {% if prior %}<input type="hidden" name="prior_publication" value="{{ prior.value }}">{% endif %}
-  {% if grant %}<input type="hidden" name="grant" value="{{ grant.value }}">{% endif %}
   <button type="submit">{{ label }}</button>
 </form>
 {% endmacro %}
@@ -20,7 +18,7 @@
 <section class="shortlist-card">
   <label for="invitation">Guest Review Link</label>
   <input class="invitation-url" id="invitation" name="invitation" type="text" value="{{ invitation }}" readonly>
-  <p>Copy this link now. A guest can open it once within 24 hours.</p>
+  <p>Copy this link now. A Reviewer can open it for 72 hours unless you revoke it.</p>
 </section>
 {% endif %}
 {% if revisions %}
@@ -51,16 +49,15 @@
 {% endif %}
 {% if publications %}
 <h2>Saved publications</h2>
-{% set labels = {"ready": "Link ready", "redeemed": "Link redeemed", "expired": "Link expired", "revoked": "Link revoked", "withdrawn": "Withdrawn", "replaced": "Replaced"} %}
+{% set labels = {"ready": "Link ready", "expired": "Link expired", "revoked": "Link revoked", "withdrawn": "Withdrawn", "replaced": "Replaced"} %}
 {% for item in publications %}
-<section class="shortlist-card" data-publication="{{ item.publication.value }}" data-grant="{{ item.grant.value if item.grant else '' }}">
+<section class="shortlist-card" data-publication="{{ item.publication.value }}">
   <h3>{{ item.source.value }} · Revision {{ item.revision }}</h3>
   <p>{{ labels[item.status] }}</p>
   {% if item.status not in ["withdrawn", "replaced"] %}
   <div class="sharing-actions">
-    {{ action_form("reissue", "Reissue link", item.source, item.revision, item.publication) }}
-    {% if item.grant %}
-    {{ action_form("revoke", "Revoke link", item.source, item.revision, item.publication, item.grant) }}
+    {% if item.status == "ready" %}
+    {{ action_form("revoke", "Revoke link", item.source, item.revision, item.publication) }}
     {% endif %}
     {{ action_form("withdraw", "Withdraw Shortlist", item.source, item.revision, item.publication) }}
   </div>
