@@ -24,10 +24,9 @@ from intake.test_stage04_http import demo as demo
 from pypdf import PdfReader
 from screening.test_worker import CLAIM, ProbeInputs, ProbeQueue, worker_command
 from sqlalchemy import text
-from support import CARBON_BANK, Postgres, recruiter
+from support import CARBON_BANK, OTHER_POD, REFERENCE_POD, Postgres, recruiter
 
 from talentflow.adapters.cli.screening import worker
-from talentflow.adapters.identity.course import OTHER_POD, REFERENCE_POD
 from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore

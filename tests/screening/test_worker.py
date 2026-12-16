@@ -11,14 +11,12 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from local_demo_db import install_demo_fixtures
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from sqlalchemy import text
-from support import CARBON_BANK, Postgres, recruiter
+from support import CARBON_BANK, OTHER_POD, REFERENCE_POD, Postgres, recruiter, seed_requisitions
 
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
-from talentflow.adapters.identity.course import OTHER_POD, REFERENCE_POD
 from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
@@ -304,7 +302,7 @@ def test_worker_entrypoint_refuses_privileged_database_logins(postgres: Postgres
 def test_worker_entrypoint_excludes_wrong_pod_and_finishes_its_job_once(
   database: Database, postgres: Postgres
 ) -> None:
-  install_demo_fixtures(postgres.owner_url)
+  seed_requisitions(postgres)
   queue = PostgresJobQueue(database)
   store = IntakeStore(database, queue)
   upload = CvUpload(

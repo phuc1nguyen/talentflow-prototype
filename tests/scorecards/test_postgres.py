@@ -5,10 +5,9 @@ from time import monotonic, sleep
 
 import pytest
 from psycopg.errors import InsufficientPrivilege
-from seed_stage07 import install_stage07
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import DBAPIError
-from support import APP_LOGIN, CARBON_BANK, SILICO, Postgres, recruiter
+from support import APP_LOGIN, CARBON_BANK, SILICO, Postgres, recruiter, seed_scorecard_panel
 
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.scorecards import PostgresScorecards
@@ -81,7 +80,7 @@ FORCE_REVEAL = text("""
 
 @pytest.fixture
 def seeded(database: Database, postgres: Postgres) -> Database:
-  install_stage07(postgres.owner_url)
+  seed_scorecard_panel(postgres)
   return database
 
 
@@ -283,28 +282,6 @@ def test_ordinary_recruiter_cannot_record_a_debrief_under_their_own_identity(
     assert tuple(identity) == (APP_LOGIN, GENERIC_RECRUITER.value)
     connection.execute(INSERT_DEBRIEF, _debrief(GENERIC_RECRUITER))
   assert isinstance(denied.value.orig, InsufficientPrivilege)
-  assert review.review(scope, DEFAULT_PANEL, recruiter_actor=DEBRIEF) == complete
-
-
-def test_repeat_seed_preserves_completed_panel_and_refuses_fixture_drift(
-  seeded: Database, postgres: Postgres, monkeypatch: pytest.MonkeyPatch
-) -> None:
-  review = PostgresScorecards(seeded)
-  scope = recruiter(tenant=CARBON_BANK, clearance=ConfidentialityTier.restricted)
-  a = review.submit(REVIEWER_A, DEFAULT_PANEL, 1, ANSWERS_A)
-  b = review.submit(REVIEWER_B, DEFAULT_PANEL, 1, ANSWERS_B)
-  debrief = review.save_debrief(scope, DEFAULT_PANEL, DEBRIEF, DEBRIEF_DECISION, DEBRIEF_REASON)
-  complete = review.review(scope, DEFAULT_PANEL, recruiter_actor=DEBRIEF)
-  assert set(complete.submissions) == {a, b}
-  assert complete.revealed_at is not None
-  assert complete.debrief == debrief
-
-  install_stage07(postgres.owner_url)
-  assert review.review(scope, DEFAULT_PANEL, recruiter_actor=DEBRIEF) == complete
-
-  monkeypatch.setattr("seed_stage07.DOSSIER", "Changed synthetic dossier.")
-  with pytest.raises(ValueError, match="The stored synthetic panel conflicts with the fixture"):
-    install_stage07(postgres.owner_url)
   assert review.review(scope, DEFAULT_PANEL, recruiter_actor=DEBRIEF) == complete
 
 

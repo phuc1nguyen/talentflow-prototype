@@ -18,15 +18,21 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from psycopg.errors import InsufficientPrivilege
 from pydantic import SecretStr
-from seed_stage07 import install_stage07
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from support import APP_LOGIN, CARBON_BANK, SILICO, Postgres, TokenKeys
+from support import (
+  ACTORS,
+  APP_LOGIN,
+  CARBON_BANK,
+  SILICO,
+  Postgres,
+  TokenKeys,
+  seed_scorecard_panel,
+)
 
 from talentflow.__main__ import build_app
 from talentflow.adapters.http.course_security import COURSE_COOKIE
 from talentflow.adapters.http.sharing.guest_review import SESSION_COOKIE, VIEW
-from talentflow.adapters.identity.course import DEMO_ACTORS
 from talentflow.adapters.identity.tokens import GuestContinuation, verify_guest_session
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.shortlists.seed import CARBON_SCOPE, seed_stage05
@@ -90,7 +96,7 @@ class Demo:
 
 @pytest.fixture
 def demo(postgres: Postgres, token_keys: TokenKeys, tmp_path: Path) -> Demo:
-  install_stage07(postgres.owner_url)
+  seed_scorecard_panel(postgres)
   for family, key in (("recruiter", token_keys.recruiter), ("guest", token_keys.guest)):
     path = tmp_path / f"{family}.pem"
     path.write_bytes(key.private.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
@@ -366,7 +372,7 @@ def test_working_same_tenant_stage05_guest_and_unassigned_actors_cannot_access_p
     with pytest.raises(DBAPIError) as denied, database.transaction(stage05.scope) as connection:
       connection.execute(guest_write)
     assert isinstance(denied.value.orig, InsufficientPrivilege)
-  with database.transaction(DEMO_ACTORS["CB_REVIEWER_A"].scope) as connection:
+  with database.transaction(ACTORS["CB_REVIEWER_A"].scope) as connection:
     panel = connection.execute(
       text("""
         SELECT requisition_id, candidate_id, submitted_count, revealed_at

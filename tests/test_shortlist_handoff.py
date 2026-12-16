@@ -24,10 +24,9 @@ from intake.test_stage04_http import (
 from intake.test_stage04_http import demo as demo
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError, ProgrammingError
-from support import APP_LOGIN, Postgres
+from support import ACTORS, APP_LOGIN, Postgres
 
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
-from talentflow.adapters.identity.course import DEMO_ACTORS
 from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
@@ -301,7 +300,7 @@ class LiveReview:
 
 
 def _live_scope(alias: str = "SI_RECRUITER") -> RecruiterScope:
-  scope = DEMO_ACTORS[alias].scope
+  scope = ACTORS[alias].scope
   assert isinstance(scope, RecruiterScope)
   return scope
 

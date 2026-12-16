@@ -5,11 +5,10 @@ from datetime import UTC, datetime
 from threading import Barrier
 
 import pytest
-from local_demo_db import install_demo_fixtures
 from psycopg.errors import InsufficientPrivilege
 from sqlalchemy import text
 from sqlalchemy.exc import DatabaseError
-from support import CARBON_BANK, Postgres, recruiter
+from support import CARBON_BANK, Postgres, recruiter, seed_requisitions
 
 from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.postgres import Database
@@ -41,7 +40,7 @@ CONSENT = datetime(2026, 12, 1, 9, tzinfo=UTC)
 
 @pytest.fixture
 def queued(database: Database, postgres: Postgres) -> tuple[PostgresJobQueue, IntakeStore, JobId]:
-  install_demo_fixtures(postgres.owner_url)
+  seed_requisitions(postgres)
   queue = PostgresJobQueue(database)
   intake = IntakeStore(database, queue)
   return queue, intake, submit(intake, 1)
