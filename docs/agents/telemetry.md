@@ -40,6 +40,20 @@ suffix is a count.
 
 - `adapters/telemetry/json_lines.py`: one JSON line per event; never raises.
 - `adapters/telemetry/memory.py`: the most recent events, read per Tenant, newest first. Tests use
-  it, and the live console will read it.
+  it.
+
+## The live event console
+
+`/telemetry/` (**Events** in the navigation) shows the signed-in Recruiter's events, newest first,
+and htmx swaps in `/telemetry/live` every 3 seconds. It reads the tail of `TELEMETRY_PATH`
+([`adapters/telemetry/console.py`](../../src/talentflow/adapters/telemetry/console.py)), because
+the worker is a separate process whose events never reach the web app's memory. It keeps the
+Recruiter's Tenant, and of that Tenant only the events outside any Client Pod or in one of the
+Recruiter's. A line that does not parse is skipped, and the page escapes every value.
+
+Above the events, the page computes the 04 CV Screening figures by #19's formulas over the same
+events in the file's tail: time to screen a CV and model latency (p50 and p95), reviewer step time, the overall manual triage
+rate (not split by reason), AI cost per Evaluation and the share of pages parsed among readable
+CVs.
 
 Which events prove which impact statement is decided in the map's impact-events ticket.

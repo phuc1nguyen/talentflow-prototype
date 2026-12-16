@@ -1,0 +1,168 @@
+"""The live event console reads `TELEMETRY_PATH` back for one Tenant and its Client Pods."""
+
+import json
+from datetime import UTC, datetime, timedelta
+from io import StringIO
+from pathlib import Path
+
+from fastapi import Request
+from fastapi.testclient import TestClient
+from support import ACTORS, REFERENCE_POD
+
+from talentflow.adapters.http.app import create_app
+from talentflow.adapters.http.auth import signed_in_recruiter
+from talentflow.adapters.http.telemetry import configure_telemetry
+from talentflow.adapters.telemetry.console import figures, scoped_events
+from talentflow.adapters.telemetry.json_lines import JsonLinesSink
+from talentflow.core.identity import Recruiter
+from talentflow.core.telemetry import Ref, TelemetryEvent, TenantContext
+from talentflow.core.tenancy import RecruiterScope
+
+START = datetime(2026, 12, 16, 9, 0, tzinfo=UTC)
+SILICO_POD = TenantContext(Ref("ten_silico"), REFERENCE_POD.ref)
+SI_RECRUITER = ACTORS["SI_RECRUITER"]
+
+
+def _event(name: str, context: TenantContext, seconds: float, **properties: float | Ref) -> str:
+  event = TelemetryEvent(name, context, properties, occurred_at=START + timedelta(seconds=seconds))
+  stream = StringIO()
+  JsonLinesSink(stream).emit(event)
+  return stream.getvalue()
+
+
+def _write(path: Path, *lines: str) -> Path:
+  path.write_text("".join(lines), encoding="utf-8")
+  return path
+
+
+def _browser(path: Path) -> TestClient:
+  app = create_app()
+  configure_telemetry(app, path)
+  assert isinstance(SI_RECRUITER.scope, RecruiterScope)
+  recruiter = Recruiter(SI_RECRUITER.actor_id, SI_RECRUITER.scope)
+
+  def signed_in(request: Request) -> Recruiter:
+    request.state.recruiter = recruiter
+    return recruiter
+
+  app.dependency_overrides[signed_in_recruiter] = signed_in
+  return TestClient(app)
+
+
+def test_a_file_with_two_tenants_shows_only_the_signed_in_scope_newest_first(
+  tmp_path: Path,
+) -> None:
+  job = Ref("job_first")
+  path = _write(
+    tmp_path / "telemetry.jsonl",
+    _event("screening.job_queued", SILICO_POD, 0, job=job),
+    _event("screening.job_queued", TenantContext(Ref("ten_carbon_bank")), 1, job=Ref("job_cb")),
+    _event("screening.job_queued", TenantContext(Ref("ten_silico"), Ref("pod_8v6n")), 2),
+    "not json\n",
+    json.dumps(
+      {
+        "event_name": "x.y",
+        "tenant_context": {"tenant": "ten_silico", "pod": []},
+        "properties": {},
+        "ui_trigger": None,
+        "occurred_at": START.isoformat(),
+      }
+    )
+    + "\n",
+    json.dumps(
+      {
+        "event_name": "x.naive",
+        "tenant_context": {"tenant": "ten_silico", "pod": None},
+        "properties": {},
+        "ui_trigger": None,
+        "occurred_at": "2026-12-16T09:00:00",
+      }
+    )
+    + "\n",
+    json.dumps({"event_name": "<script>alert(1)</script>"}) + "\n",
+    _event("screening.evaluation_scored", SILICO_POD, 3, job=job, latency_ms=120.0),
+    _event("screening.approval_refused", TenantContext(Ref("ten_silico")), 4, job=job),
+  )
+
+  page = _browser(path).get("/telemetry/")
+
+  assert page.status_code == 200
+  assert "job_cb" not in page.text and "pod_8v6n" not in page.text
+  assert "<script>alert" not in page.text and "x.naive" not in page.text
+  shown = [
+    page.text.index(f"<code>{name}</code>")
+    for name in (
+      "screening.approval_refused",
+      "screening.evaluation_scored",
+      "screening.job_queued",
+    )
+  ]
+  assert shown == sorted(shown)
+  assert 'hx-trigger="every 3s"' in page.text
+  live = _browser(path).get("/telemetry/live")
+  assert live.status_code == 200 and "recruiter.html" not in live.text
+  assert 'id="event-console"' in live.text and "rail-nav" not in live.text
+
+
+def test_a_signed_out_visitor_sees_no_events(tmp_path: Path) -> None:
+  path = _write(tmp_path / "telemetry.jsonl", _event("screening.job_queued", SILICO_POD, 0))
+  app = create_app()
+  configure_telemetry(app, path)
+
+  page = TestClient(app).get("/telemetry/")
+
+  assert page.status_code == 200
+  assert "screening.job_queued" not in page.text
+
+
+def test_the_figures_follow_the_19_formulas(tmp_path: Path) -> None:
+  first, second = Ref("job_first"), Ref("job_second")
+  model = {"page_count": 2, "text_page_count": 1}
+  path = _write(
+    tmp_path / "telemetry.jsonl",
+    _event("screening.job_queued", SILICO_POD, 0, job=first),
+    _event("screening.job_queued", SILICO_POD, 0, job=second),
+    _event(
+      "screening.evaluation_scored",
+      SILICO_POD,
+      10,
+      job=first,
+      latency_ms=200.0,
+      token_cost_usd=0.02,
+      **model,
+    ),
+    _event(
+      "screening.inference_unavailable",
+      SILICO_POD,
+      12,
+      job=second,
+      latency_ms=400.0,
+      token_cost_usd=0.0,
+      **model,
+    ),
+    _event("screening.job_triaged", SILICO_POD, 12, job=second),
+    _event("screening.job_triaged", SILICO_POD, 13, job=Ref("job_queued_before_the_tail")),
+    _event("screening.disposition_saved", SILICO_POD, 40, job=first),
+  )
+  assert isinstance(SI_RECRUITER.scope, RecruiterScope)
+
+  shown = {
+    figure.label: figure.value for figure in figures(scoped_events(path, SI_RECRUITER.scope))
+  }
+
+  assert shown == {
+    "Time to screen a CV, p50 / p95": "10.0 s / 10.0 s",
+    "Model latency, p50 / p95": "200 ms / 400 ms",
+    "Reviewer step time, p50": "30.0 s",
+    "Manual triage rate": "50%",
+    "AI cost per Evaluation": "$0.0200",
+    "Share of pages parsed, readable CVs": "50%",
+  }
+
+
+def test_an_empty_or_missing_file_shows_no_data(tmp_path: Path) -> None:
+  assert isinstance(SI_RECRUITER.scope, RecruiterScope)
+  rows = scoped_events(tmp_path / "missing.jsonl", SI_RECRUITER.scope)
+
+  assert rows == []
+  assert {figure.value for figure in figures(rows)} == {"No data"}

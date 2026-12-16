@@ -1,4 +1,4 @@
-"""Keeps the most recent telemetry events in memory, for tests and the live console."""
+"""Keeps the most recent telemetry events in memory, for tests."""
 
 from collections import deque
 
