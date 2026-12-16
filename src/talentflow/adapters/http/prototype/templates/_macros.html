@@ -1,0 +1,136 @@
+{% macro when(moment) %}<time class="num" datetime="{{ moment.isoformat() }}" title="{{ moment.isoformat() }}">{{ ict(moment) }}</time>{% endmacro %}
+
+{% macro band_badge(evaluation, short=false) %}
+<span class="badge band-{{ evaluation.band.value }}"><span class="dot" aria-hidden="true"></span><span class="num">{{ "%.2f" | format(evaluation.score) }}</span><span>{{ BANDS[evaluation.band][0] if short else BANDS[evaluation.band][1] }}</span></span>
+{% endmacro %}
+
+{% macro state_badge(job, short=false) %}
+{% if job.evaluation %}{{ band_badge(job.evaluation, short) }}
+{% elif job.state.value == "triage" %}<span class="badge status-alert"><span class="dot" aria-hidden="true"></span>Manual triage</span>
+{% elif job.state.value == "running" %}<span class="badge status-info"><span class="dot dot-live" aria-hidden="true"></span>Running · attempt {{ job.attempt }}</span>
+{% else %}<span class="badge status-info"><span class="dot" aria-hidden="true"></span>Queued</span>
+{% endif %}
+{% endmacro %}
+
+{% macro scope_chip(account) %}
+<span class="scope-chip" title="Your scope: every page is filtered to it">
+  <span class="scope-tenant">{{ account.tenant.name }}</span>
+  {% if account.is_admin %}<span>Admin, whole Tenant</span>
+  {% else %}
+  {% if account.pod %}<span>{{ account.pod.name }} <code>{{ account.pod.id }}</code></span>{% endif %}
+  <span>Clearance {{ account.clearance }}</span>
+  {% endif %}
+</span>
+{% endmacro %}
+
+{% macro pages_chip(job) %}
+{% if job.pages %}<span class="chip chip-mono" title="Every page of the CV was extracted and redacted before the model read it">Read {{ job.pages | length }} of {{ job.pages | length }} pages</span>{% endif %}
+{% endmacro %}
+
+{% macro record(job) %}
+<dl class="record" aria-label="System of record">
+  <div><dt>Candidate</dt><dd>{{ job.candidate_name }} <code>{{ job.candidate_id }}</code></dd></div>
+  <div><dt>Requisition</dt><dd>{{ job.requisition.title }} <code>{{ job.requisition.id }}</code></dd></div>
+  {% if job.pod %}<div><dt>Client Pod</dt><dd>{{ job.pod.name }}</dd></div>{% endif %}
+  <div><dt>Confidentiality Tier</dt><dd class="num">{{ job.tier }}</dd></div>
+  <div><dt>Screening Job</dt><dd><code>{{ job.id }}</code> · {{ job.state.value | capitalize }}{% if job.attempt > 1 %} · attempt {{ job.attempt }}{% endif %}</dd></div>
+  <div><dt>Queued</dt><dd>{{ when(job.queued_at) }}</dd></div>
+</dl>
+{% endmacro %}
+
+{% macro evidence_card(job, page_links=false) %}
+{% set evaluation = job.evaluation %}
+<section class="ai-card" aria-label="Advisory Evaluation">
+  <header class="ai-card-head">
+    <span class="ai-label">Advisory Evaluation · model output</span>
+    {{ band_badge(evaluation) }}
+    {{ pages_chip(job) }}
+  </header>
+  <div class="ai-card-body">
+    <h3 class="sub">Matched criteria <span class="count num">{{ evaluation.matched | length }} of {{ job.requisition.criteria | length }}</span></h3>
+    {% if evaluation.matched %}
+    <ol class="evidence-list">
+      {% for item in evaluation.matched %}
+      <li>
+        <span class="criterion">{{ job.requisition.label(item.criterion) }}</span>
+        <blockquote class="quote">{{ item.quote }}</blockquote>
+        {% if page_links %}<a class="chip chip-mono page-chip" href="#page-{{ item.page }}">p.{{ item.page }}</a>
+        {% else %}<span class="chip chip-mono page-chip">p.{{ item.page }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}<p class="muted">No Evidence on any page.</p>{% endif %}
+    <div class="missing">
+      <h3 class="sub">Missing from the CV <span class="count num">{{ evaluation.missing | length }}</span></h3>
+      {% if evaluation.missing %}
+      <ul>{% for key in evaluation.missing %}<li>{{ job.requisition.label(key) }}</li>{% endfor %}</ul>
+      {% else %}<p>Every criterion has Evidence.</p>{% endif %}
+    </div>
+  </div>
+  <footer class="ai-card-foot"><span>Model <code>{{ evaluation.model }}</code></span><span>Policy <code>{{ evaluation.policy_version }}</code></span><span>Advisory only: a Recruiter decides.</span></footer>
+</section>
+{% endmacro %}
+
+{% macro disposition(job, here) %}
+{% set guarded = job.evaluation.band.value in ("low", "insufficient") %}
+<section class="panel disposition" aria-label="Disposition">
+  <h3 class="sub">Disposition</h3>
+  {% if job.disposition %}
+  <p class="recorded">Revision {{ job.disposition.revision }}: <strong>{{ job.disposition.decision | capitalize }}</strong> by {{ job.disposition.actor.name }}, {{ when(job.disposition.recorded_at) }}<br><span class="muted">{{ job.disposition.rationale }}</span></p>
+  {% endif %}
+  <form method="post" action="/prototype/stub">
+    <input type="hidden" name="next" value="{{ here }}">
+    <fieldset class="segmented">
+      <legend>Decision</legend>
+      <label><input type="radio" name="decision" value="shortlist" required> Shortlist</label>
+      <label><input type="radio" name="decision" value="hold"> Hold</label>
+    </fieldset>
+    <label for="rationale-{{ job.id }}">Rationale{% if guarded %} <span class="req">required, 20 characters or more</span>{% else %} <span class="muted">optional</span>{% endif %}</label>
+    <textarea id="rationale-{{ job.id }}" name="rationale" rows="3"{% if guarded %} required minlength="20"{% endif %} placeholder="{{ 'Why this decision, given the gaps above' if guarded else 'Notes for the Shortlist' }}"></textarea>
+    {% if guarded %}<p class="hint">This Evaluation is {{ BANDS[job.evaluation.band][0] | lower }}: any decision needs a written reason.</p>{% endif %}
+    <div class="actions"><button class="btn btn-primary" type="submit">{{ "Save new revision" if job.disposition else "Save disposition" }}</button></div>
+  </form>
+</section>
+{% endmacro %}
+
+{% macro pending(job) %}
+{% if job.triage_reason %}
+<div class="banner banner-alert" role="status"><strong>Manual triage.</strong> {{ job.triage_reason.value | replace("_", " ") | capitalize }}. No Evaluation was saved; review the original CV.</div>
+{% else %}
+<div class="banner banner-info" role="status"><strong>{{ job.state.value | capitalize }}.</strong> The Evaluation appears here once every page is read. Safe to leave this page.</div>
+{% endif %}
+{% endmacro %}
+
+{% macro inspection(job, here, page_links=false) %}
+{{ record(job) }}
+{% if job.evaluation %}
+{{ evidence_card(job, page_links) }}
+{{ disposition(job, here) }}
+{% else %}
+{{ pending(job) }}
+{% endif %}
+{% endmacro %}
+
+{% macro sign_out(v) %}
+<form method="post" action="/prototype/stub" class="inline-form">
+  <input type="hidden" name="next" value="/prototype/sign-in?variant={{ v }}">
+  <button type="submit" class="btn btn-quiet">Sign out</button>
+</form>
+{% endmacro %}
+
+{% macro events_table(events) %}
+<table class="grid">
+  <thead><tr><th scope="col">Occurred</th><th scope="col">Event</th><th scope="col">UI trigger</th><th scope="col">Client Pod</th><th scope="col">Properties</th></tr></thead>
+  <tbody>
+    {% for event in events %}
+    <tr>
+      <td class="num nowrap">{{ when(event.occurred_at) }}</td>
+      <td><code>{{ event.event_name }}</code></td>
+      <td>{% if event.ui_trigger %}<code>{{ event.ui_trigger }}</code>{% else %}<span class="muted">background</span>{% endif %}</td>
+      <td>{% if event.pod %}<code>{{ event.pod.id }}</code>{% else %}<span class="muted">none</span>{% endif %}</td>
+      <td class="props">{% for key, value in event.properties %}<span class="prop"><span class="muted">{{ key }}</span>={{ value }}</span> {% endfor %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}

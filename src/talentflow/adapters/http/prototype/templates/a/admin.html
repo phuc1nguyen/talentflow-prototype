@@ -1,0 +1,17 @@
+{% extends frame %}
+{% from "_macros.html" import events_table %}
+{% block title %}Admin{% endblock %}
+{% block crumbs %}<span>Admin</span><span>Overview</span>{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Admin overview</h1><p class="muted">Scoped to {{ account.tenant.name }}. Nothing here crosses Tenants.</p></div></div>
+<div class="stat-row">
+  <a class="panel stat" href="{{ u('/prototype/admin/queue') }}"><span class="stat-num num">{{ jobs | selectattr("evaluation", "none") | list | length }}</span><span>jobs without an Evaluation</span></a>
+  <a class="panel stat" href="{{ u('/prototype/admin/queue') }}"><span class="stat-num num">{{ triage | length }}</span><span>in manual triage</span></a>
+  <a class="panel stat" href="{{ u('/prototype/admin/requisitions') }}"><span class="stat-num num">{{ requisitions | length }}</span><span>Requisitions</span></a>
+  <a class="panel stat" href="{{ u('/prototype/admin/pods') }}"><span class="stat-num num">{{ pods | length }}</span><span>Client Pods</span></a>
+</div>
+<section class="panel table-panel">
+  <div class="panel-head"><h2>Telemetry events</h2><span class="muted">newest first · no personal data by construction</span></div>
+  {{ events_table(events) }}
+</section>
+{% endblock %}

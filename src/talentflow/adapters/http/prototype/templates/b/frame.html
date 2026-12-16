@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_macros.html" import scope_chip, sign_out %}
+{% block body %}
+<header class="b-topnav chrome">
+  <div class="b-left">
+    <span class="brand"><span class="brand-mark" aria-hidden="true">TF</span><strong>{{ account.tenant.name }} TalentFlow</strong></span>
+    {{ scope_chip(account) }}
+  </div>
+  <nav class="b-links" aria-label="Modules">
+    {% if account.is_admin %}
+    <a href="{{ u('/prototype/') }}"{% if section == "admin" %} aria-current="page"{% endif %}>Overview</a>
+    <a href="{{ u('/prototype/screening/') }}"{% if section == "screening" %} aria-current="page"{% endif %}>Screening</a>
+    {% for key, label in ADMIN_SECTIONS.items() %}
+    <a href="{{ u('/prototype/admin/' ~ key) }}"{% if section == key %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+    {% else %}
+    <a href="{{ u('/prototype/') }}"{% if section == "screening" %} aria-current="page"{% endif %}>Screening</a>
+    <a href="{{ u('/prototype/intake') }}"{% if section == "intake" %} aria-current="page"{% endif %}>Intake</a>
+    {% endif %}
+  </nav>
+  <div class="b-right">
+    <span class="b-user"><span class="avatar" aria-hidden="true">{{ account.name[:1] }}</span>{{ account.name }}</span>
+    {{ sign_out(v) }}
+  </div>
+</header>
+<main class="b-page">{% block content %}{% endblock %}</main>
+{% endblock %}

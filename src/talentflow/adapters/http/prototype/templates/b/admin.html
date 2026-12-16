@@ -1,0 +1,18 @@
+{% extends frame %}
+{% from "_macros.html" import events_table %}
+{% block title %}Admin{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ account.tenant.name }} administration</h1><p class="muted">Everything on this page belongs to {{ account.tenant.name }} only.</p></div></div>
+<div class="b-admin-links">
+  {% for key, label in ADMIN_SECTIONS.items() %}
+  <a class="panel b-admin-link" href="{{ u('/prototype/admin/' ~ key) }}">
+    <strong>{{ label }}</strong>
+    <span class="muted">{% if key == "requisitions" %}{{ requisitions | length }} with criteria{% elif key == "pods" %}{{ pods | length or "No" }} Client Pods{% elif key == "queue" %}{{ triage | length }} in manual triage, retries{% else %}read-only list{% endif %}</span>
+  </a>
+  {% endfor %}
+</div>
+<section class="panel table-panel">
+  <div class="panel-head"><h2>Telemetry events</h2><span class="muted">{{ events | length }} events · newest first</span></div>
+  {{ events_table(events) }}
+</section>
+{% endblock %}

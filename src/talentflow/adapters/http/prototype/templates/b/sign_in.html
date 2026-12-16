@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Choose an account{% endblock %}
+{% block body %}
+<main class="b-picker">
+  <h1>Sign in to the TalentFlow demo</h1>
+  <p class="lead">Pick the account whose view you want to show. Each card says what switching to it demonstrates.</p>
+  {% for t in tenants %}
+  <section aria-labelledby="group-{{ t.key }}">
+    <h2 id="group-{{ t.key }}" class="group-head">{{ t.name }}</h2>
+    {% for a in accounts if a.tenant == t and not a.is_admin %}
+    <a class="b-account" data-tenant="{{ t.key }}" href="{{ u('/prototype/', **{'as': a.id}) }}">
+      <span class="b-demo">{{ a.demonstrates }}</span>
+      <span class="b-meta"><strong>{{ a.name }}</strong> · Recruiter{% if a.pod %} · {{ a.pod.name }}{% endif %} · Clearance {{ a.clearance }}</span>
+      <span class="b-go" aria-hidden="true">Continue &rarr;</span>
+    </a>
+    {% endfor %}
+  </section>
+  {% endfor %}
+  <section aria-labelledby="group-admin" class="admin-section">
+    <h2 id="group-admin" class="group-head">Admins</h2>
+    {% for a in accounts if a.is_admin %}
+    <a class="b-account" data-tenant="{{ a.tenant.key }}" href="{{ u('/prototype/', **{'as': a.id}) }}">
+      <span class="b-demo">{{ a.demonstrates }}</span>
+      <span class="b-meta"><strong>{{ a.name }}</strong> · {{ a.tenant.name }} Admin</span>
+      <span class="b-go" aria-hidden="true">Continue &rarr;</span>
+    </a>
+    {% endfor %}
+  </section>
+</main>
+{% endblock %}

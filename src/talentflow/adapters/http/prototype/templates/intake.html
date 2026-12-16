@@ -1,0 +1,33 @@
+{% extends frame %}
+{% block title %}Intake{% endblock %}
+{% block crumbs %}<span>Intake</span>{% endblock %}
+{% block task %}Upload a CV{% endblock %}
+{% block content %}
+<div class="narrow">
+  <p><a href="{{ u('/prototype/') }}">&larr; Back</a></p>
+  <div class="page-head"><div><h1>Upload a CV</h1><p class="muted">Synthetic PDFs only. Every page is read; the Screening Job starts as soon as the upload is accepted.</p></div></div>
+  {% for requisition in requisitions %}
+  <form class="panel form-card" method="post" action="/prototype/stub" enctype="multipart/form-data">
+    <input type="hidden" name="next" value="{{ u('/prototype/') }}">
+    <h2>{{ requisition.title }} <code class="muted">{{ requisition.id }}</code></h2>
+    <div class="field-row">
+      <label>Family name <input type="text" name="family_name" required></label>
+      <label>Middle name <input type="text" name="middle_name"></label>
+      <label>Given name <input type="text" name="given_name" required></label>
+    </div>
+    <div class="field-row">
+      <label>Confidentiality Tier
+        <select name="confidentiality_tier" required>
+          {% for tier in range(1, (account.clearance or 3) + 1) %}<option>{{ tier }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Recorded consent time <input type="text" name="pdpa_consent_ts" placeholder="2026-12-01T09:00:00Z" required></label>
+    </div>
+    <label>CV <input type="file" name="cv" accept="application/pdf,.pdf" required></label>
+    <div class="actions"><button class="btn btn-primary" type="submit">Upload CV</button></div>
+  </form>
+  {% else %}
+  <p class="muted">There are no Requisitions in your scope.</p>
+  {% endfor %}
+</div>
+{% endblock %}

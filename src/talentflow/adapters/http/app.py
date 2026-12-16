@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from talentflow import VERSION
-from talentflow.adapters.http import sign_in
+from talentflow.adapters.http import prototype, sign_in
 from talentflow.adapters.http.auth import RefuseAllTokens
 from talentflow.adapters.http.pages import STATIC, discover, nav
 from talentflow.core.identity import TokenVerifier
@@ -44,6 +44,7 @@ def create_app(
 
   app.mount("/static", StaticFiles(directory=STATIC), name="static")
   app.include_router(sign_in.router)
+  prototype.mount(app)
   for pages in discover():
     app.include_router(pages.router)
 

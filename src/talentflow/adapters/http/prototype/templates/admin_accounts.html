@@ -1,0 +1,18 @@
+{% extends frame %}
+{% block title %}Demo accounts{% endblock %}
+{% block crumbs %}<span>Admin</span><span>Demo accounts</span>{% endblock %}
+{% block task %}Demo accounts{% endblock %}
+{% block content %}
+{% include "_admin_head.html" %}
+<div class="page-head"><div><h1>Demo accounts</h1><p class="muted">Read-only. These are the accounts the sign-in picker offers for {{ account.tenant.name }}.</p></div></div>
+<section class="panel table-panel">
+  <table class="grid">
+    <thead><tr><th scope="col">Name</th><th scope="col">Actor</th><th scope="col">Role</th><th scope="col">Client Pod</th><th scope="col" class="right">Clearance</th><th scope="col">Demonstrates</th></tr></thead>
+    <tbody>
+      {% for a in tenant_accounts %}
+      <tr><td>{{ a.name }}</td><td><code>{{ a.id }}</code></td><td>{{ a.role.value | capitalize }}</td><td>{{ a.pod.name if a.pod else "" }}</td><td class="right num">{{ a.clearance or "" }}</td><td>{{ a.demonstrates }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

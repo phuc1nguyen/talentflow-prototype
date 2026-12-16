@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_macros.html" import scope_chip, sign_out %}
+{% block body %}
+<div class="a-shell">
+  <aside class="a-rail">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">TF</span><span><strong>TalentFlow</strong><small>{{ account.tenant.name }}</small></span></div>
+    <nav class="a-nav" aria-label="Modules">
+      {% if account.is_admin %}
+      <p class="a-nav-group">Admin</p>
+      <a href="{{ u('/prototype/') }}"{% if section == "admin" %} aria-current="page"{% endif %}>Overview</a>
+      {% for key, label in ADMIN_SECTIONS.items() %}
+      <a href="{{ u('/prototype/admin/' ~ key) }}"{% if section == key %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+      <p class="a-nav-group">Recruiting</p>
+      <a href="{{ u('/prototype/screening/') }}"{% if section == "screening" %} aria-current="page"{% endif %}>Screening</a>
+      {% else %}
+      <p class="a-nav-group">Recruiting</p>
+      <a href="{{ u('/prototype/') }}"{% if section == "screening" %} aria-current="page"{% endif %}>Screening</a>
+      <a href="{{ u('/prototype/intake') }}"{% if section == "intake" %} aria-current="page"{% endif %}>Intake</a>
+      {% endif %}
+    </nav>
+    <p class="a-rail-foot">Prototype · synthetic data</p>
+  </aside>
+  <div class="a-main">
+    <header class="a-topbar chrome">
+      <nav class="crumbs" aria-label="Breadcrumb"><span>{{ account.tenant.name }}</span>{% block crumbs %}{% endblock %}</nav>
+      <div class="a-utils">
+        {{ scope_chip(account) }}
+        <details class="menu">
+          <summary><span class="avatar" aria-hidden="true">{{ account.name[:1] }}</span>{{ account.name }}</summary>
+          <div class="menu-panel">
+            <p><strong>{{ account.name }}</strong><br><span class="muted">{{ account.role.value | capitalize }} · <code>{{ account.id }}</code></span></p>
+            {{ sign_out(v) }}
+          </div>
+        </details>
+      </div>
+    </header>
+    <main class="a-canvas">{% block content %}{% endblock %}</main>
+  </div>
+</div>
+{% endblock %}

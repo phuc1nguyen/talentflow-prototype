@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Choose an account{% endblock %}
+{% block body %}
+<main class="a-picker">
+  <header class="picker-head">
+    <span class="brand-mark" aria-hidden="true">TF</span>
+    <div><h1>Choose a demo account</h1><p class="muted">Each account opens TalentFlow in its own Tenant and scope. Sign out to come back here.</p></div>
+  </header>
+  <div class="a-tenant-columns">
+    {% for t in tenants %}
+    <section class="a-tenant" data-tenant="{{ t.key }}" aria-labelledby="tenant-{{ t.key }}">
+      <h2 id="tenant-{{ t.key }}"><span class="swatch" aria-hidden="true"></span>{{ t.name }} Recruiters</h2>
+      <div class="card-grid">
+        {% for a in accounts if a.tenant == t and not a.is_admin %}
+        <a class="account-card" href="{{ u('/prototype/', **{'as': a.id}) }}">
+          <span class="account-name">{{ a.name }}</span>
+          <span class="account-scope">{% if a.pod %}{{ a.pod.name }} · {% endif %}Clearance {{ a.clearance }}</span>
+          <span class="account-demo">{{ a.demonstrates }}</span>
+        </a>
+        {% endfor %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+  <section class="admin-section" aria-labelledby="admins">
+    <h2 id="admins">Admins</h2>
+    <div class="card-grid">
+      {% for a in accounts if a.is_admin %}
+      <a class="account-card" data-tenant="{{ a.tenant.key }}" href="{{ u('/prototype/', **{'as': a.id}) }}">
+        <span class="account-name">{{ a.name }}</span>
+        <span class="account-scope">{{ a.tenant.name }} Admin</span>
+        <span class="account-demo">{{ a.demonstrates }}</span>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+</main>
+{% endblock %}

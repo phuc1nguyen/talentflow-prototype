@@ -1,0 +1,32 @@
+{% extends frame %}
+{% from "_macros.html" import state_badge, inspection, band_badge, pages_chip %}
+{% block title %}Screening board{% endblock %}
+{% block content %}
+<div class="c-board" aria-label="Screening Jobs by Band">
+  {% for key, label in COLUMNS %}
+  {% set column = jobs | selectattr("column", "equalto", key) | list %}
+  <section class="c-column c-column-{{ key }}" aria-labelledby="col-{{ key }}">
+    <h2 id="col-{{ key }}" class="c-column-head"><span class="dot" aria-hidden="true"></span>{{ label }} <span class="count num">{{ column | length }}</span></h2>
+    {% for job in column %}
+    <a class="c-card{% if selected and selected.id == job.id %} is-open{% endif %}" href="{{ u('/prototype/screening/jobs/' ~ job.id) }}">
+      <span class="c-card-name">{{ job.candidate_name }}</span>
+      <span class="muted">{{ job.requisition.title }}</span>
+      <span class="c-card-foot">{{ state_badge(job, short=true) }}<span class="muted num">{{ ago(job.updated_at) }}</span></span>
+    </a>
+    {% else %}
+    <p class="c-empty muted">Nothing here.</p>
+    {% endfor %}
+  </section>
+  {% endfor %}
+</div>
+{% if selected %}
+<a class="scrim" href="{{ u('/prototype/') }}" aria-label="Close"></a>
+<aside class="drawer" aria-labelledby="drawer-title">
+  <header class="drawer-head">
+    <div><h2 id="drawer-title">{{ selected.candidate_name }}</h2><span class="muted">{{ selected.requisition.title }}</span></div>
+    <a class="btn btn-quiet" href="{{ u('/prototype/') }}" data-drawer-close>Close</a>
+  </header>
+  <div class="drawer-body">{{ inspection(selected, u('/prototype/screening/jobs/' ~ selected.id)) }}</div>
+</aside>
+{% endif %}
+{% endblock %}

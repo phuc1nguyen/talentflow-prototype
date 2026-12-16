@@ -1,0 +1,36 @@
+{% extends frame %}
+{% from "_macros.html" import state_badge, pages_chip %}
+{% block title %}Screening{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Screening</h1><p class="muted">{{ shown | length }} of {{ jobs | length }} Screening Jobs</p></div>
+  {% if not account.is_admin %}<a class="btn btn-primary" href="{{ u('/prototype/intake') }}">Upload CV</a>{% endif %}
+</div>
+<nav class="filter-chips" aria-label="Filter by Band or state">
+  <a class="filter-chip" href="{{ u('/prototype/screening/') }}"{% if not band_filter %} aria-current="true"{% endif %}>All <span class="num">{{ jobs | length }}</span></a>
+  {% for key, label in COLUMNS %}
+  <a class="filter-chip" href="{{ u('/prototype/screening/', band=key) }}"{% if band_filter == key %} aria-current="true"{% endif %}>{{ label }} <span class="num">{{ jobs | selectattr("column", "equalto", key) | list | length }}</span></a>
+  {% endfor %}
+</nav>
+<section class="panel table-panel">
+  <table class="grid">
+    <thead><tr><th scope="col">Candidate</th><th scope="col">Requisition</th>{% if account.tenant.key == "silico" %}<th scope="col">Client Pod</th>{% endif %}<th scope="col" class="right">Tier</th><th scope="col">Band or state</th><th scope="col" class="right">Criteria matched</th><th scope="col">CV pages</th><th scope="col" class="right">Updated</th></tr></thead>
+    <tbody>
+      {% for job in shown %}
+      <tr>
+        <td><a href="{{ u('/prototype/screening/jobs/' ~ job.id) }}">{{ job.candidate_name }}</a> <code class="muted">{{ job.candidate_id }}</code></td>
+        <td>{{ job.requisition.title }}</td>
+        {% if account.tenant.key == "silico" %}<td>{{ job.pod.name if job.pod else "" }}</td>{% endif %}
+        <td class="right num">{{ job.tier }}</td>
+        <td>{{ state_badge(job) }}</td>
+        <td class="right num">{% if job.evaluation %}{{ job.evaluation.matched | length }} / {{ job.requisition.criteria | length }}{% else %}<span class="muted">none yet</span>{% endif %}</td>
+        <td>{{ pages_chip(job) }}</td>
+        <td class="right num muted nowrap">{{ ago(job.updated_at) }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8" class="muted">No Screening Jobs in this filter.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

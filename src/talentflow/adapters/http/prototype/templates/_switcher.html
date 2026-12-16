@@ -1,0 +1,16 @@
+<div class="proto-bar" data-proto-bar role="region" aria-label="Prototype switcher">
+  <a class="proto-arrow" data-proto-prev href="{{ prev_href }}" aria-label="Previous variant" title="Previous variant (Left arrow)">&larr;</a>
+  <span class="proto-label"><strong>{{ v }}</strong> {{ variant_name }}</span>
+  <a class="proto-arrow" data-proto-next href="{{ next_href }}" aria-label="Next variant" title="Next variant (Right arrow)">&rarr;</a>
+  <form class="proto-account" method="get" action="/prototype/switch">
+    <input type="hidden" name="variant" value="{{ v }}">
+    <input type="hidden" name="path" value="{{ path }}">
+    <select name="as" aria-label="Demo account" data-proto-account>
+      <option value="">Signed out: account picker</option>
+      {% for a in accounts %}
+      <option value="{{ a.id }}"{% if account and a.id == account.id %} selected{% endif %}>{{ a.tenant.name }} {{ a.role.value | capitalize }}{% if a.pod %}, {{ a.pod.name }}{% endif %}{% if a.clearance %}, Clearance {{ a.clearance }}{% endif %}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" data-proto-go>Go</button>
+  </form>
+</div>

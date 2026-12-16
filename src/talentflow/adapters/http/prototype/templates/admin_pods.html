@@ -1,0 +1,25 @@
+{% extends frame %}
+{% block title %}Client Pods{% endblock %}
+{% block crumbs %}<span>Admin</span><span>Client Pods</span>{% endblock %}
+{% block task %}Client Pods{% endblock %}
+{% block content %}
+{% include "_admin_head.html" %}
+<div class="page-head"><div><h1>Client Pods</h1><p class="muted">Candidate notes and searches stay inside a Client Pod.</p></div>{% if pods %}<button class="btn btn-primary" type="button" disabled title="Not in the prototype">New Client Pod</button>{% endif %}</div>
+{% if pods %}
+<section class="panel table-panel">
+  <table class="grid">
+    <thead><tr><th scope="col">Client Pod</th><th scope="col">Id</th><th scope="col" class="right">Recruiters</th><th scope="col" class="right">Requisitions</th><th scope="col" class="right">Screening Jobs</th></tr></thead>
+    <tbody>
+      {% for p in pods %}
+      <tr><td>{{ p.name }}</td><td><code>{{ p.id }}</code></td>
+      <td class="right num">{{ tenant_accounts | selectattr("pod", "equalto", p) | list | length }}</td>
+      <td class="right num">{{ requisitions | selectattr("pod", "equalto", p) | list | length }}</td>
+      <td class="right num">{{ jobs | selectattr("pod", "equalto", p) | list | length }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% else %}
+<div class="banner banner-info">{{ account.tenant.name }} has no Client Pods: its Recruiters are scoped by Clearance alone.</div>
+{% endif %}
+{% endblock %}

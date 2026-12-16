@@ -1,0 +1,32 @@
+{% extends frame %}
+{% from "_macros.html" import events_table, state_badge %}
+{% block title %}Admin{% endblock %}
+{% block content %}
+<div class="c-admin">
+  <section class="c-tasks" aria-labelledby="needs">
+    <h1 id="needs">Needs you</h1>
+    {% for job in triage %}
+    <article class="panel c-task-card">
+      <div><strong>{{ job.candidate_name }}</strong> <span class="muted">{{ job.requisition.title }}{% if job.pod %} · {{ job.pod.name }}{% endif %}</span></div>
+      <p>{{ job.triage_reason.value | replace("_", " ") | capitalize }} after {{ job.attempt }} attempt{{ "s" if job.attempt != 1 }}.</p>
+      <form method="post" action="/prototype/stub" class="actions">
+        <input type="hidden" name="next" value="{{ u('/prototype/') }}">
+        <button class="btn btn-primary" name="action" value="retry">Retry</button>
+        <button class="btn btn-secondary" name="action" value="manual">Triage manually</button>
+      </form>
+    </article>
+    {% else %}<p class="muted">Nothing needs you.</p>{% endfor %}
+    <h2 class="c-more">Manage</h2>
+    <ul class="c-manage">
+      {% for key, label in ADMIN_SECTIONS.items() %}
+      <li><a href="{{ u('/prototype/admin/' ~ key) }}">{{ label }}</a></li>
+      {% endfor %}
+      <li><a href="{{ u('/prototype/screening/') }}">Screening board</a></li>
+    </ul>
+  </section>
+  <section class="panel table-panel" aria-labelledby="feed">
+    <div class="panel-head"><h2 id="feed">Telemetry events</h2><span class="muted">{{ account.tenant.name }} only</span></div>
+    {{ events_table(events) }}
+  </section>
+</div>
+{% endblock %}

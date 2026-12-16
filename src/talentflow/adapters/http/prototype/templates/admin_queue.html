@@ -1,0 +1,33 @@
+{% extends frame %}
+{% from "_macros.html" import state_badge, when %}
+{% block title %}Screening queue{% endblock %}
+{% block crumbs %}<span>Admin</span><span>Screening queue</span>{% endblock %}
+{% block task %}Screening queue{% endblock %}
+{% block content %}
+{% include "_admin_head.html" %}
+<div class="page-head"><div><h1>Screening queue</h1><p class="muted">Jobs retry on an expired lease; the third expiry sends a job to manual triage.</p></div></div>
+<section class="panel table-panel">
+  <table class="grid">
+    <thead><tr><th scope="col">Screening Job</th><th scope="col">Candidate</th><th scope="col">Requisition</th><th scope="col">State</th><th scope="col" class="right">Attempt</th><th scope="col">Triage reason</th><th scope="col">Queued</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+      {% for job in jobs | sort(attribute="state") %}
+      <tr>
+        <td><a href="{{ u('/prototype/screening/jobs/' ~ job.id) }}"><code>{{ job.id }}</code></a></td>
+        <td>{{ job.candidate_name }}</td>
+        <td>{{ job.requisition.title }}</td>
+        <td>{{ state_badge(job, short=true) }}</td>
+        <td class="right num">{{ job.attempt }}</td>
+        <td>{% if job.triage_reason %}<code>{{ job.triage_reason.value }}</code>{% endif %}</td>
+        <td class="num nowrap">{{ when(job.queued_at) }}</td>
+        <td class="right">{% if job.triage_reason %}
+          <form method="post" action="/prototype/stub" class="inline-form">
+            <input type="hidden" name="next" value="{{ u('/prototype/admin/queue') }}">
+            <button class="btn btn-secondary btn-sm" name="action" value="retry">Retry</button>
+            <button class="btn btn-quiet btn-sm" name="action" value="manual">Triage manually</button>
+          </form>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

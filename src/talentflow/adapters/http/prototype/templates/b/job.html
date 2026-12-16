@@ -1,0 +1,30 @@
+{% extends frame %}
+{% from "_macros.html" import record, evidence_card, disposition, pending, state_badge, pages_chip %}
+{% block title %}{{ job.candidate_name }}{% endblock %}
+{% block content %}
+<p><a href="{{ u('/prototype/screening/') }}">&larr; Screening</a></p>
+<div class="page-head">
+  <div><h1>{{ job.candidate_name }}</h1><p class="muted">{{ job.requisition.title }}</p></div>
+  <div class="head-badges">{{ state_badge(job) }} {{ pages_chip(job) }}</div>
+</div>
+{{ record(job) }}
+<div class="b-evidence-split">
+  <section class="panel cv-pages" aria-label="CV pages">
+    <div class="panel-head"><h2>CV pages</h2><span class="muted">model-safe text, after Redaction</span></div>
+    {% if job.pages %}
+    {% for page in job.pages %}
+    <article class="cv-page" id="page-{{ loop.index }}">
+      <h3 class="page-no">Page {{ loop.index }}</h3>
+      <p>{% for segment in job.marked_page(loop.index) %}{% if segment.criterion %}<mark title="{{ job.requisition.label(segment.criterion) }}">{{ segment.text }}</mark>{% else %}{{ segment.text }}{% endif %}{% endfor %}</p>
+    </article>
+    {% endfor %}
+    {% else %}<p class="muted">No pages read yet.</p>{% endif %}
+  </section>
+  <div class="b-evidence-side">
+    {% if job.evaluation %}
+    {{ evidence_card(job, page_links=true) }}
+    {{ disposition(job, u('/prototype/screening/jobs/' ~ job.id)) }}
+    {% else %}{{ pending(job) }}{% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,17 @@
+{% extends frame %}
+{% block title %}Requisitions{% endblock %}
+{% block crumbs %}<span>Admin</span><span>Requisitions</span>{% endblock %}
+{% block task %}Requisitions{% endblock %}
+{% block content %}
+{% include "_admin_head.html" %}
+<div class="page-head"><div><h1>Requisitions</h1><p class="muted">The criteria each Evaluation is scored against. Editing one starts a new policy version.</p></div><button class="btn btn-primary" type="button" disabled title="Not in the prototype">New Requisition</button></div>
+{% for r in requisitions %}
+<section class="panel list-card">
+  <div class="panel-head"><h2>{{ r.title }}</h2><span class="muted"><code>{{ r.id }}</code> · {{ r.pod.name if r.pod else "Tenant-wide" }} · policy <code>{{ r.policy_version }}</code></span></div>
+  <table class="grid">
+    <thead><tr><th scope="col">Criterion</th><th scope="col">Key</th><th scope="col" class="right">Points</th></tr></thead>
+    <tbody>{% for c in r.criteria %}<tr><td>{{ c.label }}</td><td><code>{{ c.key }}</code></td><td class="right num">{{ c.points }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endfor %}
+{% endblock %}

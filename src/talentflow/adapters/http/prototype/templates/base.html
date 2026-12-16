@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"{% if tenant %} data-tenant="{{ tenant }}"{% endif %} data-variant="{{ v }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{% block title %}{% endblock %} · TalentFlow prototype {{ v }}</title>
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/prototype/static/prototype.css">
+  <script src="/prototype/static/prototype.js" defer></script>
+</head>
+<body class="variant-{{ v | lower }}">
+{% block body %}{% endblock %}
+{% include "_switcher.html" %}
+</body>
+</html>

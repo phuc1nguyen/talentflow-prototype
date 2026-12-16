@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sign_out %}
+{% block body %}
+<header class="c-header chrome">
+  <a class="brand" href="{{ u('/prototype/') }}"><span class="brand-mark" aria-hidden="true">TF</span><strong>TalentFlow</strong></a>
+  <p class="c-task">{% block task %}{{ "Run " ~ account.tenant.name if account.is_admin else "Review today's Screening Jobs" }}{% endblock %}</p>
+  <div class="c-actions">
+    {% if not account.is_admin and section != "intake" %}<a class="btn btn-primary" href="{{ u('/prototype/intake') }}">Upload CV</a>{% endif %}
+    <details class="menu c-switcher">
+      <summary><span class="avatar" aria-hidden="true">{{ account.name[:1] }}</span><span class="c-who"><strong>{{ account.name }}</strong><small>{{ account.tenant.name }} · {% if account.is_admin %}Admin{% else %}{% if account.pod %}{{ account.pod.name }} · {% endif %}Clearance {{ account.clearance }}{% endif %}</small></span></summary>
+      <div class="menu-panel">
+        <p class="menu-title">Switch account</p>
+        <ul class="c-account-list">
+          {% for a in accounts %}
+          <li><a href="{{ u('/prototype/', **{'as': a.id}) }}"{% if a.id == account.id %} aria-current="true"{% endif %} data-tenant="{{ a.tenant.key }}"><span class="swatch" aria-hidden="true"></span>{{ a.name }} <small class="muted">{{ a.tenant.name }} {{ a.role.value }}{% if a.pod %}, {{ a.pod.name }}{% endif %}{% if a.clearance %}, C{{ a.clearance }}{% endif %}</small></a></li>
+          {% endfor %}
+        </ul>
+        {{ sign_out(v) }}
+      </div>
+    </details>
+  </div>
+</header>
+<main class="c-page">{% block content %}{% endblock %}</main>
+{% endblock %}
