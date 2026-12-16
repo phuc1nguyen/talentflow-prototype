@@ -2,7 +2,8 @@
 
 A module declares its pages in `adapters/http/<module>/__init__.py` and keeps its templates in
 `<module>/templates/`. `create_app()` mounts every router `discover()` finds, and the recruiter
-navigation lists every module that declares `RecruiterPages`, so no list names the modules.
+navigation lists every module that declares `RecruiterPages` with `in_nav` left on, so no list names
+the modules.
 `GuestPages` serves the Guest Review Link from a separate environment that never sees `nav`.
 """
 
@@ -54,9 +55,10 @@ def _environment(page_dir: Path) -> jinja2.Environment:
 class RecruiterPages:
   """A module's recruiter pages: router at `/<module>`, templates in `<module>/templates/`."""
 
-  def __init__(self, package: str, *, label: str) -> None:
+  def __init__(self, package: str, *, label: str, in_nav: bool = True) -> None:
     self.module = package.rsplit(".", 1)[-1]
     self.label = label
+    self.in_nav = in_nav
     self.router = APIRouter(prefix=f"/{self.module}", include_in_schema=False)
     self.templates = Jinja2Templates(
       env=_environment(Path(str(files(package))) / "templates"),
@@ -112,5 +114,5 @@ def nav() -> tuple[NavItem, ...]:
   return tuple(
     NavItem(pages.label, f"/{pages.module}/")
     for pages in discover()
-    if isinstance(pages, RecruiterPages)
+    if isinstance(pages, RecruiterPages) and pages.in_nav
   )

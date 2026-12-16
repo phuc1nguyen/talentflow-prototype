@@ -26,7 +26,7 @@ from talentflow.core.scorecards import (
 )
 from talentflow.core.tenancy import ReviewerActorScope
 
-pages = RecruiterPages(__name__, label="Scorecards")
+pages = RecruiterPages(__name__, label="Scorecards", in_nav=False)
 type PanelActor = Recruiter | ReviewerActorScope
 
 

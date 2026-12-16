@@ -17,7 +17,8 @@ module's owner reviews alone.
 
 Declare the module's pages object in `adapters/http/<module>/__init__.py`. Nothing else
 registers it: `create_app()` walks `adapters/http`, mounts the router at `/<module>` and adds the
-label to the navigation.
+label to the navigation. Pass `in_nav=False` to keep the routes mounted but out of the navigation,
+as Sharing and Scorecards are while only stage 04 is presented.
 
 ```python
 pages = RecruiterPages(__name__, label="Intake")
@@ -67,7 +68,8 @@ exactly one Shortlist, and passing nothing beyond it, is the sharing module's jo
 
 `tests/test_pages.py` derives its cases from the same walk: every navigation link must open a page
 in the recruiter layout, every environment must escape, and the Guest Review page must render
-without navigation. A new module's home is covered the moment its pages object exists.
+without navigation. A new module's home is covered the moment its pages object exists, unless it
+sets `in_nav=False`: its own tests then cover its home.
 
 ## Signed-in pages
 

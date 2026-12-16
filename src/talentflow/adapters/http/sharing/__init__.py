@@ -22,7 +22,7 @@ from talentflow.core.tenancy import (
   SourceShortlistId,
 )
 
-pages = RecruiterPages(__name__, label="Sharing")
+pages = RecruiterPages(__name__, label="Sharing", in_nav=False)
 NOTICES: dict[SharingAction, str] = {
   "publish": "Shortlist published.",
   "reissue": "New Guest Review Link issued.",

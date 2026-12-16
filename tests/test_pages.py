@@ -39,6 +39,14 @@ def test_the_walk_finds_the_modules_and_the_guest_review_page() -> None:
   assert "sharing" in guest
 
 
+def test_the_navigation_offers_only_the_stage_04_modules() -> None:
+  response = client.get(nav()[0].href)
+
+  assert [item.label for item in nav()] == ["Intake", "Screening"]
+  assert ">Sharing</a>" not in response.text
+  assert ">Scorecards</a>" not in response.text
+
+
 @pytest.mark.parametrize("item", nav(), ids=lambda item: item.label)
 def test_every_nav_link_opens_its_module_home_in_the_recruiter_layout(item: NavItem) -> None:
   response = client.get(item.href)
