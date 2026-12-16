@@ -28,7 +28,7 @@ For publishing, lock and recheck the exact revision with
 on the same connection. The immutable publication holds ordered neutral labels and numbered
 guest pages. The app login can insert only the packet matching the current projection. The grant
 row holds the exact opaque link ID and timestamps. The URL credential never enters storage.
-See [the Sharing migration](../../migrations/bp03_sharing.py).
+See [the Sharing migration](../../migrations/versions/0004_sharing.py).
 
 The course recruiter opens `/sharing/` to preview approved revisions and manage saved
 publications. Publish returns a copyable link once. Retrying the same action with its original
