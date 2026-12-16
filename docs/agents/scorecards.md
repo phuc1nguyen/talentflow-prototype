@@ -23,7 +23,7 @@ characters, and the debrief also offers “Hold for more evidence” and “Do n
 
 ## Local replay
 
-1. Start a synthetic database using the [local course demo](../../README.md#run-the-local-coursework-demo)
+1. Start a synthetic database using the [local demo](../../README.md#run-the-local-demo)
    instructions and migrate to head. Run `just seed-stage07` in that profile, then start `just demo`.
 2. Use separate Chrome profiles for `CB_REVIEWER_A`, `CB_REVIEWER_B` and `CB_DEBRIEF`. Sign in and
    open **Scorecards**. Submit A, verify B sees progress and the blank form, then submit B.
