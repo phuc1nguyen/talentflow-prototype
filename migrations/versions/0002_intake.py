@@ -7,9 +7,12 @@ down_revision = "0001"
 branch_labels = None
 depends_on = None
 
-# A Candidate is two tables (see docs/agents/tenancy.md): every Recruiter within Clearance reads
-# `intake_candidates`, locked or not; `intake_candidate_details` is hidden while another Client
-# Pod holds an Exclusivity Lock, and reaches the tier through `intake_candidates`.
+DIRECTORY_ROLE = "talentflow_directory_reader"
+
+# A Candidate is two tables (see docs/agents/tenancy.md). Both are hidden from the app while
+# another Client Pod holds an Exclusivity Lock: `intake_candidates` because its tier and CV hash
+# are not the other pod's to read, `intake_candidate_details` because it holds the CV. Search reads
+# `intake_candidate_directory`, which runs as its own role and shows locked Candidates by id only.
 VISIBLE_CANDIDATE = """
   tenant_id = app.tenant_id()
   AND EXISTS (
@@ -21,7 +24,39 @@ VISIBLE_CANDIDATE = """
 """
 
 
+def _create_directory_role() -> None:
+  # Roles are cluster-wide. A second database may already have the role.
+  op.execute(f"""
+    DO $$
+    BEGIN
+      CREATE ROLE {DIRECTORY_ROLE} NOLOGIN NOINHERIT;
+    EXCEPTION WHEN duplicate_object OR unique_violation THEN
+      NULL;
+    END
+    $$
+  """)
+  op.execute(f"""
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT FROM pg_catalog.pg_roles AS role
+        WHERE role.rolname = '{DIRECTORY_ROLE}' AND (
+          role.rolcanlogin OR role.rolsuper OR role.rolbypassrls OR role.rolcreaterole
+          OR role.rolcreatedb OR role.rolreplication OR EXISTS (
+            SELECT FROM pg_catalog.pg_auth_members AS membership
+            WHERE membership.member = role.oid
+          )
+        )
+      ) OR pg_catalog.pg_has_role('talentflow_app', '{DIRECTORY_ROLE}', 'MEMBER') THEN
+        RAISE EXCEPTION '{DIRECTORY_ROLE} must be an isolated, non-login directory role';
+      END IF;
+    END
+    $$
+  """)
+
+
 def upgrade() -> None:
+  _create_directory_role()
   op.execute("""
     CREATE TABLE intake_requisitions (
       tenant_id text NOT NULL REFERENCES tenants (id),
@@ -54,8 +89,12 @@ def upgrade() -> None:
     );
     ALTER TABLE intake_candidates ENABLE ROW LEVEL SECURITY;
     ALTER TABLE intake_candidates FORCE ROW LEVEL SECURITY;
-    CREATE POLICY within_clearance ON intake_candidates FOR SELECT TO talentflow_app
-      USING (tenant_id = app.tenant_id() AND app.within_clearance(confidentiality_tier));
+    CREATE POLICY unlocked_within_clearance ON intake_candidates FOR SELECT TO talentflow_app
+      USING (
+        tenant_id = app.tenant_id()
+        AND app.within_clearance(confidentiality_tier)
+        AND app.foreign_lock_taken_at(id) IS NULL
+      );
     CREATE POLICY add_unlocked_within_clearance ON intake_candidates FOR INSERT TO talentflow_app
       WITH CHECK (
         tenant_id = app.tenant_id()
@@ -100,17 +139,37 @@ def upgrade() -> None:
   """)
 
   # Search reads the directory: every Candidate within Clearance, with only what other pods may
-  # see. Skills and seniority join it once a CV parser supplies them.
-  op.execute("""
+  # see. The app cannot read another pod's locked Candidate, so the view calls a definer function
+  # owned by the directory role, which reads the id and tier of every Candidate within Clearance
+  # and returns only the id. Skills and seniority join it once a CV parser supplies them.
+  op.execute(f"""
+    GRANT USAGE ON SCHEMA app, public TO {DIRECTORY_ROLE};
+    GRANT EXECUTE ON FUNCTION app.foreign_lock_taken_at(text) TO {DIRECTORY_ROLE};
+    GRANT SELECT (tenant_id, id, confidentiality_tier) ON intake_candidates TO {DIRECTORY_ROLE};
+    CREATE POLICY directory_within_clearance ON intake_candidates FOR SELECT TO {DIRECTORY_ROLE}
+      USING (tenant_id = app.tenant_id() AND app.within_clearance(confidentiality_tier));
+
+    CREATE FUNCTION app.candidate_directory()
+      RETURNS TABLE (id text, locked_at timestamptz, locked boolean)
+      LANGUAGE sql STABLE SECURITY DEFINER
+      SET search_path = pg_catalog, pg_temp
+      BEGIN ATOMIC
+        SELECT candidate.id, foreign_lock.taken_at, foreign_lock.taken_at IS NOT NULL
+        FROM public.intake_candidates AS candidate
+        CROSS JOIN LATERAL (
+          SELECT app.foreign_lock_taken_at(candidate.id) AS taken_at
+        ) AS foreign_lock;
+      END;
+    REVOKE EXECUTE ON FUNCTION app.candidate_directory() FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION app.candidate_directory() TO talentflow_app;
+
+    GRANT {DIRECTORY_ROLE} TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
+    GRANT CREATE ON SCHEMA app TO {DIRECTORY_ROLE};
+    ALTER FUNCTION app.candidate_directory() OWNER TO {DIRECTORY_ROLE};
+    REVOKE CREATE ON SCHEMA app FROM {DIRECTORY_ROLE};
+
     CREATE VIEW intake_candidate_directory WITH (security_invoker = true) AS
-      SELECT
-        candidate.id,
-        foreign_lock.taken_at AS locked_at,
-        foreign_lock.taken_at IS NOT NULL AS locked
-      FROM intake_candidates AS candidate
-      CROSS JOIN LATERAL (
-        SELECT app.foreign_lock_taken_at(candidate.id) AS taken_at
-      ) AS foreign_lock;
+      SELECT id, locked_at, locked FROM app.candidate_directory();
     GRANT SELECT ON intake_candidate_directory TO talentflow_app
   """)
 
@@ -168,7 +227,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-  op.execute("DROP VIEW intake_candidate_directory")
-  op.execute("""
-    DROP TABLE intake_cv_uploads, intake_candidate_details, intake_candidates, intake_requisitions
+  # The role stays because other databases in the cluster may be using it.
+  op.execute(f"""
+    DROP VIEW intake_candidate_directory;
+    SET LOCAL ROLE {DIRECTORY_ROLE};
+    DROP FUNCTION app.candidate_directory();
+    RESET ROLE;
+    DROP TABLE intake_cv_uploads, intake_candidate_details, intake_candidates, intake_requisitions;
+    REVOKE EXECUTE ON FUNCTION app.foreign_lock_taken_at(text) FROM {DIRECTORY_ROLE};
+    REVOKE USAGE ON SCHEMA app, public FROM {DIRECTORY_ROLE}
   """)
