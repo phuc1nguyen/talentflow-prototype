@@ -101,7 +101,6 @@ On `main`: the hexagonal skeleton with its import contracts and CI, branch prote
 ## Read next
 
 - [AGENTS.md](AGENTS.md): how to work in this repo, for agents and the people directing them.
-- [docs/HANDOFF.md](docs/HANDOFF.md): where each stage stands, the next tickets, and the demo runbook.
 - [GLOSSARY.md](GLOSSARY.md): the domain terms.
 - [docs/adr/](docs/adr/): architecture decisions.
 - [docs/agents/](docs/agents/): a guide per module.
