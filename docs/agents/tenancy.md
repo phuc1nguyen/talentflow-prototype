@@ -76,8 +76,8 @@ policy built from them sees nothing without context.
 `test_every_relation_the_app_can_reach_forces_row_level_security` checks every table and view the
 app role can reach, at head, with no edit for a new table.
 For row scopes with an optional pod, `app.recruiter_can_access(tenant, pod, tier)` checks clearance
-and requires an integrated Tenant for null pods or the current pod for standalone Tenants. See
-[the Intake migration](../../migrations/versions/0002_intake.py).
+and requires an integrated Tenant for null pods or the current pod for standalone Tenants. Migration
+0001 defines it with the other shared functions.
 
 ## Locked Candidates
 
