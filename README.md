@@ -115,3 +115,4 @@ Run `just ci` from a terminal without the key: with it, one live test makes a re
 - [GLOSSARY.md](GLOSSARY.md): the domain terms.
 - [docs/adr/](docs/adr/): architecture decisions.
 - [docs/agents/](docs/agents/): a guide per module.
+- [docs/deploy.md](docs/deploy.md): deploy the app and the worker to a Dokku host.
