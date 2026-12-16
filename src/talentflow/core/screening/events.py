@@ -51,7 +51,7 @@ def job_screened(
   usage = screened.usage
   call: dict[str, PropertyValue] = {
     "latency_ms": screened.latency_ms,
-    "cost_usd": usage.cost_usd,
+    "token_cost_usd": usage.token_cost_usd,
     "prompt_tokens": usage.prompt_tokens,
     "completion_tokens": usage.completion_tokens,
     "provider": usage.provider,

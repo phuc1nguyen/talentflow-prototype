@@ -48,10 +48,10 @@ def test_a_real_model_evaluates_a_sample_cv() -> None:
   assert isinstance(result, Inferred)
   usage = result.usage
   print(
-    f"\nlatency_ms={result.latency_ms:.0f} cost_usd={usage.cost_usd}"
+    f"\nlatency_ms={result.latency_ms:.0f} token_cost_usd={usage.token_cost_usd}"
     f" prompt_tokens={usage.prompt_tokens} completion_tokens={usage.completion_tokens}"
     f" provider={usage.provider} result={result.result!r}"
   )
   assert usage.provider not in {ModelProvider.local, ModelProvider.none}
-  assert usage.cost_usd > 0
+  assert usage.token_cost_usd > 0
   assert isinstance(result.result, Evaluation)

@@ -170,7 +170,7 @@ class ModelProvider(StrEnum):
 class Usage:
   """What one call cost, and who served it."""
 
-  cost_usd: float
+  token_cost_usd: float
   prompt_tokens: int
   completion_tokens: int
   provider: ModelProvider

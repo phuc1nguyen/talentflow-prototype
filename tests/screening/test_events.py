@@ -126,7 +126,7 @@ def test_a_scored_evaluation_reports_its_band_counts_and_latency() -> None:
     "missing_criteria": 0,
     "page_count": 1,
     "latency_ms": latency,
-    "cost_usd": 0.0,
+    "token_cost_usd": 0.0,
     "prompt_tokens": 0,
     "completion_tokens": 0,
     "provider": ModelProvider.local,
@@ -160,7 +160,7 @@ def test_a_model_failure_reports_its_reason_latency_and_cost(
   assert event.properties == CLAIM_REFS | {
     "reason": reason,
     "latency_ms": latency,
-    "cost_usd": 0.00125,
+    "token_cost_usd": 0.00125,
     "prompt_tokens": 900,
     "completion_tokens": 300,
     "provider": ModelProvider.fireworks,

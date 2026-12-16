@@ -70,7 +70,7 @@ Unavailable with their own reason. None retries through the job's lease. The job
 triage as `model_unavailable`, and the specific reason is in the `screening.inference_unavailable`
 event.
 
-**Cost in telemetry.** Every result from an adapter carries `cost_usd`, `prompt_tokens`,
+**Cost in telemetry.** Every result from an adapter carries `token_cost_usd`, `prompt_tokens`,
 `completion_tokens` and the `provider` that served it. The scored, unusable and unavailable events
 include them. The mock reports a cost of 0 and provider `local`.
 

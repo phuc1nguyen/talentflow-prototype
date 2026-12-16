@@ -264,7 +264,7 @@ def test_once_the_spend_limit_is_reached_no_further_call_is_sent() -> None:
 
   first, second, third = (inference.evaluate(PAGES, POLICY) for _ in range(3))
 
-  assert first.usage.cost_usd == second.usage.cost_usd == 0.6
+  assert first.usage.token_cost_usd == second.usage.token_cost_usd == 0.6
   assert (third.outcome, third.usage) == (Unavailable(UnavailableReason.spend_limit), NO_REPLY)
   assert len(server.requests) == 2
 

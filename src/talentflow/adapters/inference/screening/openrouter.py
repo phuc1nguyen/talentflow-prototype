@@ -218,7 +218,7 @@ class OpenRouterInference:
       completion.usage.completion_tokens,
       _PROVIDERS.get(completion.provider, ModelProvider.other),
     )
-    self._spent_usd += usage.cost_usd
+    self._spent_usd += usage.token_cost_usd
     try:
       answer = _Answer.model_validate_json(completion.choices[0].message.content)
     except ValidationError:
