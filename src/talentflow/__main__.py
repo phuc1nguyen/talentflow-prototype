@@ -99,7 +99,7 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
   tokens = JwtTokenVerifier(recruiter_keys=recruiter_keys, guest_keys=guest_keys)
   app = create_app(tokens=tokens, recruiter_key=recruiter_key, lifespan=lifespan)
   intake = IntakeStore(database, hand_off_to_screening(events))
-  configure_intake(app, store=intake)
+  configure_intake(app, store=intake, real_model=settings.openrouter_api_key is not None)
   configure_screening(
     app,
     PostgresScreeningReview(database, events),

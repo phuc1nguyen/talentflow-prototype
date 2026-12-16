@@ -8,6 +8,7 @@
 <p>There are no Requisitions in your scope. Run <code>just seed-demo</code> to add the demo Requisitions.</p>
 {% else %}
 <p class="muted">Screen a synthetic sample CV. Each one goes through the same intake as an uploaded CV, and the worker screens it.</p>
+{% if real_model %}<p class="muted">A real model screens Confidentiality Tier 1 and 2 through OpenRouter, so its Band can differ from Expected, which is what the deterministic mock gives. Tier 3 is screened by the in-process mock and its CV is never sent out.</p>{% endif %}
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 <form method="post" action="/intake/samples" class="sample-form">
   <input type="hidden" name="operation_key" value="{{ operation_key }}">
@@ -26,7 +27,7 @@
     <label class="check"><input type="checkbox" name="pdpa_consent" value="recorded" required> The Candidate consented to screening. Consent is recorded when you press Screen.</label>
   </fieldset>
   <table class="sample-list">
-    <thead><tr><th scope="col">Sample</th><th scope="col">Demonstrates</th><th scope="col">Pages</th><th scope="col">Fits</th><th scope="col">Expected</th><th scope="col">Actions</th></tr></thead>
+    <thead><tr><th scope="col">Sample</th><th scope="col">Demonstrates</th><th scope="col">Pages</th><th scope="col">Fits</th><th scope="col">{{ "Expected with the mock" if real_model else "Expected" }}</th><th scope="col">Actions</th></tr></thead>
     <tbody>
       {% for sample in samples %}
       <tr>

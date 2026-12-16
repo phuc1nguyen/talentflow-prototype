@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from intake.test_stage04_http import FORM_HEADERS, ORIGIN, job_location
+from pydantic import SecretStr
 from pypdf import PdfReader
 from screening.test_worker import worker_command
 from sqlalchemy import text
@@ -195,3 +196,18 @@ def test_pressing_screen_twice_replays_the_first_job(
 
   changed = fields | {"confidentiality_tier": "2"}
   assert browser.post("/intake/samples", headers=FORM_HEADERS, data=changed).status_code == 409
+
+
+def test_with_a_real_model_the_page_says_expected_bands_are_the_mocks(
+  postgres: Postgres, token_keys: TokenKeys, tmp_path: Path, browser: TestClient
+) -> None:
+  assert "Expected with the mock" not in browser.get("/intake/").text
+  settings = app_settings(postgres, token_keys, tmp_path).model_copy(
+    update={"openrouter_api_key": SecretStr("sk-synthetic")}
+  )
+  with TestClient(build_app(settings, MemorySink()), base_url=ORIGIN) as client:
+    sign_in(client, recruiter_token(token_keys, "SI_RECRUITER"))
+    page = client.get("/intake/").text
+
+  assert '<th scope="col">Expected with the mock</th>' in page
+  assert "Tier 3 is screened by the in-process mock and its CV is never sent out." in page
