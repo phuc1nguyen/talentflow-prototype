@@ -8,7 +8,6 @@ import base64
 import binascii
 import hashlib
 import json
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -40,14 +39,11 @@ ALGORITHM = "EdDSA"
 ISSUER = "talentflow"
 RECRUITER_AUDIENCE = "talentflow"
 GUEST_AUDIENCE = "talentflow-guest"
-GUEST_SESSION_AUDIENCE = "talentflow-guest-session"
-GUEST_SESSION_TTL = timedelta(minutes=15)
 RECRUITER_LIFETIME = timedelta(hours=8)
 LEEWAY_SECONDS = 30
 RECRUITER_CLAIMS = ("iss", "aud", "iat", "exp", "sub", "tenant_id", "pod_ids", "clearance")
 GUEST_CLAIMS = ("iss", "aud", "iat", "exp", "jti", "tenant_id", "shortlist_id")
-type Audience = Literal["talentflow", "talentflow-guest", "talentflow-guest-session"]
-GUEST_SESSION_CLAIMS = ("iss", "aud", "iat", "exp", "purpose", "tenant_id", "shortlist_id", "sid")
+type Audience = Literal["talentflow", "talentflow-guest"]
 
 
 def base64url(data: bytes) -> str:
@@ -204,66 +200,6 @@ class GuestClaims(BaseModel):
   shortlist_id: str
 
 
-class GuestSessionClaims(BaseModel):
-  model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
-
-  iss: str
-  aud: str
-  iat: int
-  exp: int
-  purpose: Literal["guest_continuation"]
-  tenant_id: str
-  shortlist_id: str
-  sid: str
-
-
-@dataclass(frozen=True)
-class GuestContinuation:
-  scope: ShortlistScope
-  handle: str = field(repr=False)
-
-
-def sign_guest_session(
-  key: SigningKey, session: GuestContinuation, *, issued_at: datetime, expires_at: datetime
-) -> str:
-  return sign_claims(
-    key,
-    {
-      "iss": ISSUER,
-      "aud": GUEST_SESSION_AUDIENCE,
-      "purpose": "guest_continuation",
-      "iat": int(issued_at.timestamp()),
-      "exp": int(expires_at.timestamp()),
-      "tenant_id": session.scope.tenant.value,
-      "shortlist_id": session.scope.shortlist.value,
-      "sid": session.handle,
-    },
-  )
-
-
-def verify_guest_session(key: SigningKey, token: str) -> GuestContinuation | Rejection:
-  payload = _decode(
-    token,
-    {key.kid: key.private.public_key()},
-    GUEST_SESSION_AUDIENCE,
-    GUEST_SESSION_CLAIMS,
-    leeway=0,
-  )
-  if isinstance(payload, Rejection):
-    return payload
-  try:
-    claims = GuestSessionClaims.model_validate(payload)
-    if not 0 < claims.exp - claims.iat <= GUEST_SESSION_TTL.total_seconds() or not re.fullmatch(
-      r"[A-Za-z0-9_-]{43}", claims.sid
-    ):
-      return Rejection.bad_claims
-    return GuestContinuation(
-      ShortlistScope(TenantId(claims.tenant_id), ShortlistId(claims.shortlist_id)), claims.sid
-    )
-  except ValueError:
-    return Rejection.bad_claims
-
-
 class JwtTokenVerifier:
   def __init__(self, *, recruiter_keys: KeySet, guest_keys: KeySet) -> None:
     self.recruiter_keys: Mapping[str, Ed25519PublicKey] = {
@@ -315,8 +251,6 @@ def _decode(
   keys: Mapping[str, Ed25519PublicKey],
   audience: Audience,
   required: tuple[str, ...],
-  *,
-  leeway: int = LEEWAY_SECONDS,
 ) -> Mapping[str, object] | Rejection:
   try:
     kid = jwt.get_unverified_header(token).get("kid")
@@ -332,7 +266,7 @@ def _decode(
       algorithms=[ALGORITHM],
       audience=audience,
       issuer=ISSUER,
-      leeway=leeway,
+      leeway=LEEWAY_SECONDS,
       options={"require": list(required), "strict_aud": True},
     )
   except jwt.ExpiredSignatureError:
