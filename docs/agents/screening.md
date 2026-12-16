@@ -60,12 +60,11 @@ message on the review page. The previously saved Disposition remains available.
 
 Screening emits usage events through the `EventSink` port; the builders are in
 `core/screening/events.py`. Each event is emitted only after the outcome it reports commits, so a
-rolled-back upload, a replayed upload or a fenced-off worker attempt emits nothing. A repeated
-approval of the same revision returns the recorded approval and emits `revision_approved` again.
-Every event
-names the job's Tenant and Client Pod, except a refused approval, which names only the Tenant. The
-composition root appends each event as one JSON line to `TELEMETRY_PATH`, by default
-`.data/telemetry.jsonl`.
+rolled-back upload, a replayed upload, a replayed approval or a fenced-off worker attempt emits
+nothing. Every event names the job's Tenant and Client Pod, except a refused approval, which names
+only the Tenant. The composition root appends each event as one JSON line to `TELEMETRY_PATH`, by
+default `.data/telemetry.jsonl`, and wraps the sink in `GuardedSink`, which logs and drops any
+event the sink fails to take, so telemetry never fails the work it reports.
 
 | Event | Trigger | Refs | Properties |
 | :--- | :--- | :--- | :--- |
