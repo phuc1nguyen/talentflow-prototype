@@ -32,8 +32,8 @@ ID and its timestamps. The URL credential never enters storage.
 See [the Sharing migration](../../migrations/versions/0004_sharing.py).
 
 A signed-in Recruiter opens `/sharing/` to preview approved revisions and manage saved
-publications. The actions are publish, revoke, withdraw and replace. Publish returns a copyable
-Guest Review Link once. A second publish of the same source returns 409. Replacement publishes
+publications. The actions are publish, revoke, withdraw and replace. Publish returns the Guest Review Link once, in a read-only field with a
+Copy button (`static/copy.js`, the app's only script besides htmx). A second publish of the same source returns 409. Replacement publishes
 a newer approved revision, marks the old publication replaced and revokes its grant. Withdrawal
 removes the approved revision from the picker and revokes the grant. Revoke and withdraw are safe
 to repeat.

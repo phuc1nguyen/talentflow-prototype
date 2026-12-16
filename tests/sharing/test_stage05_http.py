@@ -200,9 +200,12 @@ def test_a_valid_link_shows_the_guest_redacted_pages_after_restart(
     assert SAFE_LINE in picker.text
     assert 'data-source-shortlist="ssl_7f2pk4x8"' in picker.text
 
-    invitation = _invitation(
-      _mutate(recruiter, "publish", _rendered_form(picker, "publish", REFERENCE))
+    published = _mutate(recruiter, "publish", _rendered_form(picker, "publish", REFERENCE))
+    assert '<button type="button" class="secondary" data-copy="invitation">Copy</button>' in (
+      published.text
     )
+    assert recruiter.get("/static/copy.js").status_code == 200
+    invitation = _invitation(published)
     recruiter_session = recruiter.cookies[RECRUITER_COOKIE]
   token = invitation.rsplit("/", 1)[-1]
   with database.transaction(REFERENCE_SCOPE) as connection:
