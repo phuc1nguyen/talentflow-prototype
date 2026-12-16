@@ -39,6 +39,9 @@ FIELDS = frozenset(
     "pdpa_consent_ts",
   }
 )
+# The Intake page's upload form names the Requisition in a field and records consent with a
+# checkbox, stamped with the server's time as a Sample CV is.
+PAGE_FIELDS = FIELDS - {"pdpa_consent_ts"} | {"requisition", "pdpa_consent"}
 
 
 @dataclass(frozen=True)
@@ -71,6 +74,7 @@ def _home(
     requisitions=intake.store.requisitions(recruiter.scope),
     tiers=range(1, int(recruiter.scope.clearance) + 1),
     operation_key=secrets.token_hex(16),
+    upload_key=secrets.token_hex(16),
     samples=SAMPLES.values(),
     real_model=intake.real_model,
     error=error,
@@ -174,23 +178,34 @@ def _field(form: FormData, name: str) -> str:
   return values[0] if len(values) == 1 and isinstance(values[0], str) else ""
 
 
-async def _upload_details(form: FormData) -> tuple[str, CvUpload]:
-  if set(form) - (FIELDS | {"cv"}) or len(form.getlist("middle_name")) > 1:
-    raise HTTPException(
-      status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid form fields.", headers=PRIVATE
-    )
-
+def _consent(form: FormData, *, stamped: bool) -> datetime:
+  if stamped:
+    if _field(form, "pdpa_consent") != "recorded":
+      raise HTTPException(
+        status.HTTP_422_UNPROCESSABLE_CONTENT, "Record the Candidate's consent.", headers=PRIVATE
+      )
+    return datetime.now(UTC)
   try:
     consent = datetime.fromisoformat(_field(form, "pdpa_consent_ts"))
     if consent.utcoffset() is None:
       raise ValueError
-    consent = consent.astimezone(UTC)
+    return consent.astimezone(UTC)
   except ValueError, OverflowError:
     raise HTTPException(
       status.HTTP_422_UNPROCESSABLE_CONTENT,
       "Enter the recorded consent time with its time zone.",
       headers=PRIVATE,
     ) from None
+
+
+async def _upload_details(form: FormData, *, stamped: bool = False) -> tuple[str, CvUpload]:
+  """`stamped` is the page form: a consent checkbox, recorded as the server's time."""
+  allowed = PAGE_FIELDS if stamped else FIELDS
+  if set(form) - (allowed | {"cv"}) or len(form.getlist("middle_name")) > 1:
+    raise HTTPException(
+      status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid form fields.", headers=PRIVATE
+    )
+  consent = _consent(form, stamped=stamped)
 
   try:
     operation_key = _field(form, "operation_key")
@@ -211,7 +226,12 @@ async def _upload_details(form: FormData) -> tuple[str, CvUpload]:
       )
     content = await cv.read(MAX_CV_BYTES + 1)
     return operation_key, CvUpload(
-      name=name, filename=cv.filename, content=content, tier=tier, consent_at=consent
+      name=name,
+      filename=cv.filename,
+      content=content,
+      tier=tier,
+      consent_at=consent,
+      consent_stamped=stamped,
     )
   except ValueError:
     raise HTTPException(
@@ -221,16 +241,7 @@ async def _upload_details(form: FormData) -> tuple[str, CvUpload]:
     ) from None
 
 
-@pages.router.post("/requisitions/{requisition}/uploads", status_code=202)
-async def upload(request: Request, requisition: str, recruiter: RecruiterAuth) -> Response:
-  intake = _intake(request)
-  if intake is None:
-    raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE)
-  try:
-    requisition_id = RequisitionId(requisition)
-  except ValueError:
-    raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE) from None
-
+async def _parse_upload(request: Request, *, stamped: bool) -> tuple[FormData, str, CvUpload]:
   media_type, _ = parse_options_header(request.headers.get("content-type"))
   if media_type != b"multipart/form-data":
     raise HTTPException(
@@ -241,7 +252,7 @@ async def upload(request: Request, requisition: str, recruiter: RecruiterAuth) -
     request.headers,
     _bounded_body(request),
     max_files=1,
-    max_fields=len(FIELDS),
+    max_fields=len(PAGE_FIELDS if stamped else FIELDS),
     max_part_size=1_024,
   )
   try:
@@ -253,11 +264,37 @@ async def upload(request: Request, requisition: str, recruiter: RecruiterAuth) -
   try:
     if not parser.ended:
       raise HTTPException(status.HTTP_400_BAD_REQUEST, "Malformed CV upload.", headers=PRIVATE)
-    operation_key, cv = await _upload_details(form)
+    operation_key, cv = await _upload_details(form, stamped=stamped)
   finally:
     await form.close()
+  return form, operation_key, cv
 
+
+@pages.router.post("/requisitions/{requisition}/uploads", status_code=202)
+async def upload(request: Request, requisition: str, recruiter: RecruiterAuth) -> Response:
+  intake = _intake(request)
+  if intake is None:
+    raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE)
+  try:
+    requisition_id = RequisitionId(requisition)
+  except ValueError:
+    raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE) from None
+  _, operation_key, cv = await _parse_upload(request, stamped=False)
   return await _admit(request, intake, recruiter, requisition_id, operation_key, cv)
+
+
+@pages.router.post("/uploads", status_code=202)
+async def upload_from_page(request: Request, recruiter: RecruiterAuth) -> Response:
+  """The Intake page's form: the Requisition is a field, and consent a checkbox."""
+  intake = _intake(request)
+  if intake is None:
+    raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE)
+  form, operation_key, cv = await _parse_upload(request, stamped=True)
+  try:
+    requisition = RequisitionId(_field(form, "requisition"))
+  except ValueError:
+    raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE) from None
+  return await _admit(request, intake, recruiter, requisition, operation_key, cv)
 
 
 async def _admit(
