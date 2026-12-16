@@ -99,7 +99,9 @@ class SharingStore:
       opening = BoundSharingStore(connection).open_publication(scope, reviewer.link)
     if opening is None:
       return OpenFailure.unavailable
-    self._events.emit(guest_link_opened(scope.tenant, opening.pod, reviewer.link, opening.outcome))
+    self._events.emit(
+      guest_link_opened(scope.tenant, opening.pod, reviewer.link, opening.outcome, opening.tier)
+    )
     match opening.outcome:
       case LinkOutcome.shown:
         return opening.candidates
@@ -137,7 +139,7 @@ def _apply_change(
       )
     if link := store.revoke_grant(tenant, prior.publication):
       reason = RevokeReason.withdrawn if action == "withdraw" else RevokeReason.revoked
-      emitted.append(guest_link_revoked(tenant, prior.pod, link, actor, reason))
+      emitted.append(guest_link_revoked(tenant, prior.pod, link, actor, reason, prior.tier))
     return None
 
   approved = releases.get_for_release(source, revision)
@@ -150,7 +152,8 @@ def _apply_change(
       return ChangeFailure.conflict
     store.mark_replaced(tenant, prior.publication)
     if link := store.revoke_grant(tenant, prior.publication):
-      emitted.append(guest_link_revoked(tenant, prior.pod, link, actor, RevokeReason.replaced))
+      replaced = RevokeReason.replaced
+      emitted.append(guest_link_revoked(tenant, prior.pod, link, actor, replaced, prior.tier))
   elif publications:
     return ChangeFailure.conflict
 
@@ -167,7 +170,7 @@ def _apply_change(
       publication,
       link,
       actor,
-      highest_tier=approved.confidentiality_tier,
+      tier=approved.confidentiality_tier,
       candidate_count=len(approved.candidates),
       trigger=PUBLISH_TRIGGERS[action],
     )

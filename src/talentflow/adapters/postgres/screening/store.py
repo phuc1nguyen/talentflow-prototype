@@ -117,6 +117,7 @@ class PostgresJobQueue:
           candidate=CandidateId(stalled.candidate_id),
           tenant=TenantId(stalled.tenant_id),
           pod=ClientPodId(stalled.pod_id) if stalled.pod_id is not None else None,
+          tier=ConfidentialityTier(stalled.confidentiality_tier),
         )
 
       record = connection.execute(
@@ -151,6 +152,7 @@ class PostgresJobQueue:
         token=token,
         attempt=attempt,
         pod=ClientPodId(record.pod_id) if record.pod_id is not None else None,
+        tier=ConfidentialityTier(record.confidentiality_tier),
       )
 
   def finish(self, claim: ClaimedJob, outcome: JobOutcome) -> bool:

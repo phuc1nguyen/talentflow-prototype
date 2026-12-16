@@ -49,7 +49,9 @@ and htmx swaps in `/telemetry/live` every 3 seconds. It reads the tail of `TELEM
 ([`adapters/telemetry/console.py`](../../src/talentflow/adapters/telemetry/console.py)), because
 the worker is a separate process whose events never reach the web app's memory. It keeps the
 Recruiter's Tenant, and of that Tenant only the events outside any Client Pod or in one of the
-Recruiter's. A line that does not parse is skipped, and the page escapes every value.
+Recruiter's, whose `confidentiality_tier` is at or below the Recruiter's Clearance, as row-level
+security does for the Screening pages. An event without a tier is hidden, which fails closed for a
+refused approval and for lines written before events carried one. A line that does not parse is skipped, and the page escapes every value.
 
 Above the events, the page computes the 04 CV Screening figures by #19's formulas over the same
 events in the file's tail: time to screen a CV and model latency (p50 and p95), reviewer step time, the overall manual triage

@@ -55,9 +55,9 @@ grant, emits nothing again.
 
 | Event | Trigger | Refs | Properties |
 | :--- | :--- | :--- | :--- |
-| `sharing.shortlist_published` | `publish_shortlist` or `replace_shortlist` | shortlist, guest_review_link, actor | `highest_tier` (the publication's Confidentiality Tier), `candidate_count` |
-| `sharing.guest_link_revoked` | `revoke_link`, `withdraw_shortlist` or `replace_shortlist` | guest_review_link, actor | `reason` (`RevokeReason`): `revoked`, `withdrawn` or `replaced` |
-| `sharing.guest_link_opened` | none | guest_review_link | `outcome` (`LinkOutcome`): `shown`, `revoked` or `expired` |
+| `sharing.shortlist_published` | `publish_shortlist` or `replace_shortlist` | shortlist, guest_review_link, actor | `confidentiality_tier` (the publication's, the highest of its Candidates), `candidate_count` |
+| `sharing.guest_link_revoked` | `revoke_link`, `withdraw_shortlist` or `replace_shortlist` | guest_review_link, actor | `reason` (`RevokeReason`): `revoked`, `withdrawn` or `replaced`; `confidentiality_tier` |
+| `sharing.guest_link_opened` | none | guest_review_link | `outcome` (`LinkOutcome`): `shown`, `revoked` or `expired`; `confidentiality_tier` |
 
 A guest request for a grant the token's scope does not hold emits nothing. A revoked link still
 renders the same 404 page as an unknown one; only the event tells them apart.

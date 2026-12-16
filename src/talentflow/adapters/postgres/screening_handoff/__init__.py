@@ -36,7 +36,7 @@ class BoundScreeningHandoff:
       requester=request.requester,
     )
     self._queued = job_queued(
-      scope.tenant, request.pod, job, request.candidate, request.requisition
+      scope.tenant, request.pod, job, request.candidate, request.requisition, request.tier
     )
     return job
 

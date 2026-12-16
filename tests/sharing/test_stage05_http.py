@@ -581,7 +581,8 @@ def test_publish_open_and_revoke_each_emit_once_with_the_link_outcome(
   assert published.properties["shortlist"] == reviewer.scope.shortlist.ref
   assert published.properties["guest_review_link"] == link
   assert published.properties["candidate_count"] == 1
-  assert isinstance(published.properties["highest_tier"], int)
+  tier = published.properties["confidentiality_tier"]
+  assert isinstance(tier, int)
   [revoked] = _named(events, "sharing.guest_link_revoked")
   assert revoked.properties["guest_review_link"] == link
   assert revoked.properties["reason"] is RevokeReason.revoked
@@ -594,6 +595,7 @@ def test_publish_open_and_revoke_each_emit_once_with_the_link_outcome(
   ]
   assert {event.properties["guest_review_link"] for event in opened} == {link}
   assert all(event.tenant_context == published.tenant_context for event in [*opened, revoked])
+  assert all(e.properties["confidentiality_tier"] == tier for e in [*opened, revoked])
 
 
 def test_withdrawal_and_replacement_name_why_the_link_was_revoked(
