@@ -15,11 +15,10 @@ from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption,
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from local_demo_db import install_demo_fixtures
 from pydantic import SecretStr
 from pypdf import PdfWriter
 from sqlalchemy import text
-from support import Postgres, TokenKeys
+from support import Postgres, TokenKeys, seed_requisitions
 
 from talentflow.__main__ import build_app
 from talentflow.config import Settings
@@ -69,7 +68,7 @@ class Demo:
 
 @pytest.fixture
 def demo(postgres: Postgres, token_keys: TokenKeys, tmp_path: Path) -> Iterator[Demo]:
-  install_demo_fixtures(postgres.owner_url)
+  seed_requisitions(postgres)
   for name, key in (("recruiter", token_keys.recruiter), ("guest", token_keys.guest)):
     path = tmp_path / f"{name}.pem"
     path.write_bytes(key.private.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))

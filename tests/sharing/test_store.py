@@ -7,9 +7,8 @@ from typing import cast
 import pytest
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
-from support import Postgres
+from support import ACTORS, OTHER_POD, Postgres
 
-from talentflow.adapters.identity.course import DEMO_ACTORS, OTHER_POD
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.sharing import BoundSharingStore, SharingStore
 from talentflow.adapters.postgres.shortlists import BoundApprovedShortlists, ProjectionWriter
@@ -43,7 +42,7 @@ GUEST = ShortlistScope(CARBON_SCOPE.tenant, PUBLICATION)
 SILICO_PUBLICATION = ShortlistId("shl_silico_reference")
 SILICO_OTHER_PACKET = ShortlistId("shl_silico_other_packet")
 SILICO_GRANT = GuestReviewLinkId("grl_silico_reference")
-SILICO_ACTOR = DEMO_ACTORS["SI_RECRUITER"].actor_id
+SILICO_ACTOR = ACTORS["SI_RECRUITER"].actor_id
 SILICO_SOURCE = SourceShortlistId("ssl_7f2pk4x8")
 SILICO_OTHER_SOURCE = SourceShortlistId("ssl_6b3zr7j2")
 
@@ -319,7 +318,7 @@ def test_silico_recruiter_can_load_the_published_revision_grant_and_operation(
 def test_other_silico_scopes_cannot_read_or_change_reference_sharing_state(
   alias: str, silico_published: None, database: Database
 ) -> None:
-  actor = DEMO_ACTORS[alias]
+  actor = ACTORS[alias]
   scope = actor.scope
   assert isinstance(scope, RecruiterScope)
   with database.transaction(scope) as connection:

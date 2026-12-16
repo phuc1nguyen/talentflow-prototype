@@ -3,11 +3,10 @@
 from datetime import UTC, datetime
 
 import pytest
-from local_demo_db import install_demo_fixtures
 from psycopg.errors import InsufficientPrivilege
 from sqlalchemy import text
 from sqlalchemy.exc import DatabaseError
-from support import CARBON_BANK, Postgres, recruiter
+from support import CARBON_BANK, Postgres, recruiter, seed_requisitions
 
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
@@ -57,7 +56,7 @@ INSERT_UPLOAD = text("""
 
 @pytest.fixture
 def intake(database: Database, postgres: Postgres) -> IntakeStore:
-  install_demo_fixtures(postgres.owner_url)
+  seed_requisitions(postgres)
   return IntakeStore(database, PostgresJobQueue(database))
 
 

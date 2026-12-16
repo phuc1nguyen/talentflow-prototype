@@ -1,8 +1,7 @@
 from datetime import UTC, datetime
 
-from local_demo_db import install_demo_fixtures
 from sqlalchemy import text
-from support import Postgres, recruiter
+from support import Postgres, recruiter, seed_requisitions
 
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
@@ -14,7 +13,7 @@ from talentflow.core.tenancy import ActorId, ClientPodId, ConfidentialityTier, J
 def test_admitted_job_keeps_its_policy_and_retry_checks_the_current_fingerprint(
   database: Database, postgres: Postgres
 ) -> None:
-  install_demo_fixtures(postgres.owner_url)
+  seed_requisitions(postgres)
   scope = recruiter(ClientPodId("pod_7p2m"))
   actor = ActorId("act_2c7hn5q8")
   requisition = RequisitionId("req_2c7hn5q8")

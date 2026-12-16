@@ -85,24 +85,30 @@ def module_of(file: Path) -> str:
   return ".".join(relative.with_suffix("").parts)
 
 
-def imported_modules(file: Path) -> set[str]:
-  """Every core or lib package a file imports, by name, resolving relative imports."""
+def imported_names(file: Path) -> set[str]:
+  """Every dotted name a file imports, and each name imported from a module, resolving relative
+  imports."""
   package = module_of(file).rsplit(".", 1)[0]
-  found: set[str] = set()
+  names: set[str] = set()
   for node in ast.walk(ast.parse(file.read_text())):
-    names: list[str] = []
     if isinstance(node, ast.Import):
-      names = [alias.name for alias in node.names]
+      names.update(alias.name for alias in node.names)
     elif isinstance(node, ast.ImportFrom):
       base = node.module or ""
       if node.level:
         anchor = package.rsplit(".", node.level - 1)[0] if node.level > 1 else package
         base = f"{anchor}.{base}".rstrip(".")
-      names = [base] + [f"{base}.{alias.name}" for alias in node.names]
-    for name in names:
-      parts = name.split(".")
-      if len(parts) >= 3 and parts[0] == "talentflow" and parts[1] in ("core", "lib"):
-        found.add(parts[2])
+      names.update([base, *(f"{base}.{alias.name}" for alias in node.names)])
+  return names
+
+
+def imported_modules(file: Path) -> set[str]:
+  """Every core or lib package a file imports, by name."""
+  found: set[str] = set()
+  for name in imported_names(file):
+    parts = name.split(".")
+    if len(parts) >= 3 and parts[0] == "talentflow" and parts[1] in ("core", "lib"):
+      found.add(parts[2])
   return found
 
 
@@ -224,4 +230,47 @@ def test_only_the_database_seam_opens_a_connection_or_sets_context() -> None:
   assert offending == [], (
     "Take a `Database` and call `transaction(scope)`: only adapters/postgres/__init__.py opens a"
     " connection or names a context setting"
+  )
+
+
+SCRIPTS = frozenset(path.stem for path in (ROOT / "scripts").glob("*.py"))
+COURSE_IDENTITY = "talentflow.adapters.identity.course"
+COURSE_IDENTITY_TESTS = frozenset(
+  {
+    "tests/identity/test_course_http.py",
+    "tests/identity/test_course_startup.py",
+    "tests/sharing/test_course_picker.py",
+  }
+)
+SCRIPT_SUBJECTS = {
+  "tests/identity/test_dev_token.py": {"dev_token"},
+  "tests/scorecards/test_seed_stage07.py": {"seed_stage07"},
+  "tests/test_bp09_bench_erp.py": {"bp09_bench_erp"},
+  "tests/test_bp09_vn_paysync.py": {"bp09_vn_paysync"},
+  "tests/test_check_owner_review.py": {"check_owner_review", "codeowners"},
+  "tests/test_check_pr.py": {"check_pr"},
+  "tests/test_conventions.py": {"codeowners"},
+}
+
+
+def test_the_walk_finds_the_scripts() -> None:
+  assert {"local_demo_db", "seed_stage07"} <= SCRIPTS
+
+
+def test_tests_take_synthetic_fixtures_from_support_not_scripts_or_the_course_identity() -> None:
+  offending: set[str] = set()
+  for file in (ROOT / "tests").rglob("*.py"):
+    path = file.relative_to(ROOT).as_posix()
+    if path in COURSE_IDENTITY_TESTS:
+      continue
+    for name in imported_names(file):
+      script = name.split(".")[0]
+      if script in SCRIPTS and script not in SCRIPT_SUBJECTS.get(path, set()):
+        offending.add(f"{path} imports the {script} script")
+      if name == COURSE_IDENTITY or name.startswith(f"{COURSE_IDENTITY}."):
+        offending.add(f"{path} imports {COURSE_IDENTITY}")
+
+  assert sorted(offending) == [], (
+    "Take synthetic Tenants, Client Pods, actors and seeded rows from tests/support.py. A test"
+    " imports a script only when that script is its subject, listed in SCRIPT_SUBJECTS"
   )

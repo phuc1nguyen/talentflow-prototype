@@ -23,10 +23,9 @@ from intake.test_stage04_http import demo as demo
 from psycopg.errors import CheckViolation, InsufficientPrivilege
 from sqlalchemy import Executable, delete, insert, text, update
 from sqlalchemy.exc import DatabaseError, IntegrityError
-from support import APP_LOGIN, Postgres
+from support import ACTORS, APP_LOGIN, Postgres
 
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
-from talentflow.adapters.identity.course import DEMO_ACTORS
 from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
@@ -152,18 +151,18 @@ def test_recruiter_sees_evidence_saves_and_approves_exact_revision(
     assert _save(outsider, f"{url}/disposition", disposition | {"csrf": other_nonce}) == 404
 
   # The bound writer also respects a narrower supplied scope on a broader transaction.
-  with database.transaction(DEMO_ACTORS[alias].scope) as conn:
+  with database.transaction(ACTORS[alias].scope) as conn:
     if alias == "CB_T3":
-      narrower = DEMO_ACTORS["CB_T2"].scope
+      narrower = ACTORS["CB_T2"].scope
       assert isinstance(narrower, RecruiterScope)
       denied_approval = BoundScreeningApprovals(conn).approve(
-        narrower, DEMO_ACTORS["CB_T2"].actor_id, JobId(url.split("/")[-1]), 1, approve["rationale"]
+        narrower, ACTORS["CB_T2"].actor_id, JobId(url.split("/")[-1]), 1, approve["rationale"]
       )
       assert denied_approval is ReviewFailure.unavailable
 
   assert "Approve revision 1" in browser.get(url).text
   assert _save(browser, f"{url}/approve", approve) == 303
-  actor = DEMO_ACTORS[alias]
+  actor = ACTORS[alias]
   scope = actor.scope
   assert isinstance(scope, RecruiterScope)
   store = PostgresScreeningReview(database)
@@ -206,7 +205,7 @@ def test_low_fit_has_no_automatic_decision_or_delivery(
 ) -> None:
   browser = demo.browser("SI_RECRUITER")
   _, url = _submit(browser, SI_SHARE, LOW, 1)
-  scope = DEMO_ACTORS["SI_RECRUITER"].scope
+  scope = ACTORS["SI_RECRUITER"].scope
   counts = text("""
     SELECT (SELECT count(*) FROM screening_dispositions),
       (SELECT count(*) FROM screening_approvals),
@@ -243,7 +242,7 @@ def test_approval_joins_the_caller_transaction_and_serializes_revision_edits(
   browser = demo.browser("SI_RECRUITER")
   _, url = _submit(browser, SI_SHARE, HIGH, 1)
   _poll(database, "silico-reference")
-  actor = DEMO_ACTORS["SI_RECRUITER"]
+  actor = ACTORS["SI_RECRUITER"]
   scope = actor.scope
   assert isinstance(scope, RecruiterScope)
   job = JobId(url.split("/")[-1])
@@ -320,7 +319,7 @@ REVIEW_COUNTS = text("""
 def _completed_review(
   demo: Demo, database: Database, alias: str, requisition: str, tier: int, worker: str
 ) -> tuple[RecruiterScope, dict[str, str]]:
-  actor = DEMO_ACTORS[alias]
+  actor = ACTORS[alias]
   scope = actor.scope
   assert isinstance(scope, RecruiterScope)
   _, url = _submit(demo.browser(alias), requisition, HIGH, tier)
@@ -380,7 +379,7 @@ def test_app_role_review_policies_scope_both_tables(
     assert tuple(conn.execute(REVIEW_COUNTS, review).one()) == (2, 1)
 
   denied_scopes: tuple[Scope, ...] = (
-    *(DEMO_ACTORS[outsider].scope for outsider in outsiders),
+    *(ACTORS[outsider].scope for outsider in outsiders),
     ShortlistScope(scope.tenant, ShortlistId("shl_scope_probe")),
     ReviewerActorScope(scope.tenant, ActorId("act_scope_probe")),
   )
@@ -472,7 +471,7 @@ def test_app_role_intake_allows_clearance_marker_only_on_tier_three(
 ) -> None:
   recruiter = demo.browser("CB_T3")
   _, url = _submit(recruiter, CB_SCREEN, HIGH, 3)
-  scope = DEMO_ACTORS["CB_T3"].scope
+  scope = ACTORS["CB_T3"].scope
   clone_upload = text("""
     INSERT INTO intake_cv_uploads (
       tenant_id, candidate_id, pod_id, confidentiality_tier, requisition_id, requester_id,
@@ -512,7 +511,7 @@ def test_app_role_intake_allows_clearance_marker_only_on_tier_three(
       ).scalar_one()
       == "exec_band_L9"
     )
-  with database.transaction(DEMO_ACTORS["CB_T2"].scope) as conn:
+  with database.transaction(ACTORS["CB_T2"].scope) as conn:
     assert conn.execute(text("SELECT clearance_marker FROM intake_cv_uploads")).scalars().all() == [
       None
     ]

@@ -1,9 +1,13 @@
-"""Shared test helpers: Postgres cluster and databases the fixtures yield, and migrating them."""
+"""Shared test helpers: Postgres cluster and databases the fixtures yield, migrating them, and the
+synthetic Tenants, Client Pods, actors and rows the tests seed."""
 
-from collections.abc import Generator
+import json
+from collections.abc import Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
+from types import MappingProxyType
 from urllib.parse import urlsplit, urlunsplit
 
 import pytest
@@ -15,7 +19,14 @@ from sqlalchemy.pool import NullPool
 
 from talentflow.adapters.identity.tokens import SigningKey
 from talentflow.adapters.postgres import sqlalchemy_url
-from talentflow.core.tenancy import ClientPodId, ConfidentialityTier, RecruiterScope, TenantId
+from talentflow.core.tenancy import (
+  ActorId,
+  ClientPodId,
+  ConfidentialityTier,
+  RecruiterScope,
+  ReviewerActorScope,
+  TenantId,
+)
 
 ROOT = Path(__file__).parents[1]
 TEMPLATE = "talentflow_template"
@@ -95,6 +106,151 @@ def recruiter(
   tenant: TenantId = SILICO,
 ) -> RecruiterScope:
   return RecruiterScope(tenant=tenant, pods=frozenset(pods), clearance=clearance)
+
+
+REFERENCE_POD = ClientPodId("pod_7p2m")
+OTHER_POD = ClientPodId("pod_8v6n")
+
+
+@dataclass(frozen=True)
+class Actor:
+  actor_id: ActorId
+  scope: RecruiterScope | ReviewerActorScope
+
+
+def _recruiter(
+  actor_id: str,
+  tenant: TenantId,
+  *pods: ClientPodId,
+  clearance: ConfidentialityTier = ConfidentialityTier.restricted,
+) -> Actor:
+  return Actor(ActorId(actor_id), recruiter(*pods, clearance=clearance, tenant=tenant))
+
+
+def _reviewer(actor_id: str) -> Actor:
+  return Actor(ActorId(actor_id), ReviewerActorScope(CARBON_BANK, ActorId(actor_id)))
+
+
+ACTORS: Mapping[str, Actor] = MappingProxyType(
+  {
+    "SI_RECRUITER": _recruiter("act_2c7hn5q8", SILICO, REFERENCE_POD),
+    "SI_RECRUITER_OTHER_POD": _recruiter("act_9k2mz7r6", SILICO, OTHER_POD),
+    "SI_NO_POD": _recruiter("act_6c4md2k7", SILICO),
+    "CB_T3": _recruiter("act_4d7yr5v2", CARBON_BANK, clearance=ConfidentialityTier.exec_band_l9),
+    "CB_T2": _recruiter("act_5y4js6t8", CARBON_BANK),
+    "CB_DEBRIEF": _recruiter("act_5r8kn2w7", CARBON_BANK),
+    "CB_REVIEWER_A": _reviewer("act_3r8xn2q6"),
+    "CB_REVIEWER_B": _reviewer("act_8j3kv5t1"),
+    "CB_UNASSIGNED": _reviewer("act_6p9mv4g2"),
+  }
+)
+
+_CRITERIA = [
+  {"key": "sql", "points": 25, "span": "SQL joins for case reconciliation"},
+  {"key": "queue", "points": 35, "span": "Hàng đợi bất đồng bộ / async job queue"},
+  {"key": "audit", "points": 25, "span": "Đối soát nhật ký / audit trail reconciliation"},
+  {"key": "continuity", "points": 15, "span": "Disaster-recovery rehearsal"},
+]
+_REQUISITIONS = [
+  (SILICO, "req_2c7hn5q8", REFERENCE_POD, "Silico case systems specialist"),
+  (SILICO, "req_9k2mz7r6", OTHER_POD, "Silico operations analyst"),
+  (SILICO, "req_3p7mx6d9", REFERENCE_POD, "Silico data quality specialist"),
+  (CARBON_BANK, "req_4d7yr5v2", None, "Carbon Bank reconciliation analyst"),
+]
+
+
+def seed_requisitions(postgres: Postgres) -> None:
+  """The two Silico Client Pods and the four Requisitions the screening and intake tests admit
+  Candidates to."""
+  with postgres.bypassing_rls() as superuser:
+    superuser.execute(
+      sqlalchemy.text("INSERT INTO client_pods (id, tenant_id, name) VALUES (:id, :tenant, :name)"),
+      [
+        {"id": REFERENCE_POD.value, "tenant": SILICO.value, "name": "Reference Pod"},
+        {"id": OTHER_POD.value, "tenant": SILICO.value, "name": "Other Pod"},
+      ],
+    )
+    superuser.execute(
+      sqlalchemy.text("""
+        INSERT INTO intake_requisitions (tenant_id, id, pod_id, title, policy_version, criteria)
+        VALUES (:tenant, :id, :pod, :title, 'bp02-criteria-v1', CAST(:criteria AS jsonb))
+      """),
+      [
+        {
+          "tenant": tenant.value,
+          "id": requisition,
+          "pod": pod and pod.value,
+          "title": title,
+          "criteria": json.dumps(_CRITERIA),
+        }
+        for tenant, requisition, pod, title in _REQUISITIONS
+      ],
+    )
+
+
+_RUBRIC = [
+  {
+    "key": "evidence",
+    "label": "Explains supporting evidence",
+    "anchors": {
+      "1": "No concrete example",
+      "3": "One concrete example",
+      "5": "Example and corroborating check",
+    },
+  },
+  {
+    "key": "risk",
+    "label": "Explains an operational risk",
+    "anchors": {
+      "1": "No risk named",
+      "3": "Risk and mitigation",
+      "5": "Risk, mitigation and follow-up check",
+    },
+  },
+]
+
+
+def seed_scorecard_panel(postgres: Postgres) -> None:
+  """The completed Carbon Bank interview, its Restricted panel and its two assigned reviewers."""
+  key = {
+    "tenant": CARBON_BANK.value,
+    "panel": "pan_3c6vz8k2",
+    "candidate": "cand_6j8pz5m4",
+    "rubric": "rub_7c4zk9q2",
+  }
+  with postgres.bypassing_rls() as superuser:
+    superuser.execute(
+      sqlalchemy.text("""
+        INSERT INTO scorecard_panels (
+          tenant_id, id, requisition_id, candidate_id, interview_id, completed_at,
+          candidate_label, dossier, rubric_id, rubric_revision, criteria, tier, debrief_actor_id,
+          required_count
+        ) VALUES (
+          :tenant, :panel, 'req_7w3vk2r9', :candidate, 'int_2k9qm4v7', :completed_at,
+          'Candidate A', :dossier, :rubric, 1, CAST(:criteria AS jsonb), 2, :debrief, 2
+        )
+      """),
+      {
+        **key,
+        "completed_at": datetime(2026, 12, 1, 10, 0, tzinfo=UTC),
+        "dossier": (
+          "The interview covered how Candidate A verifies a control and addresses operational risk."
+        ),
+        "criteria": json.dumps(_RUBRIC),
+        "debrief": ACTORS["CB_DEBRIEF"].actor_id.value,
+      },
+    )
+    superuser.execute(
+      sqlalchemy.text("""
+        INSERT INTO scorecard_assignments (
+          tenant_id, panel_id, candidate_id, rubric_id, rubric_revision, actor_id
+        ) VALUES (:tenant, :panel, :candidate, :rubric, 1, :actor)
+      """),
+      [
+        {**key, "actor": ACTORS[alias].actor_id.value}
+        for alias in ("CB_REVIEWER_A", "CB_REVIEWER_B")
+      ],
+    )
 
 
 @dataclass(frozen=True)
