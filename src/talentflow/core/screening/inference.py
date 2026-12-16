@@ -220,6 +220,8 @@ class Inferred:
 
   result: Evaluation | Unusable | Unavailable
   page_count: int
+  text_page_count: int
+  """Pages with a text layer: the rest, such as scanned pages, reached the model blank."""
   latency_ms: float
   usage: Usage
 

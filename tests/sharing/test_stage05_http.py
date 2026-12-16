@@ -39,6 +39,8 @@ from talentflow.adapters.postgres.shortlists.seed import (
 from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.config import Settings
 from talentflow.core.identity import Reviewer
+from talentflow.core.sharing.events import LinkOutcome, RevokeReason
+from talentflow.core.telemetry import Ref, TelemetryEvent, UiTrigger
 from talentflow.core.tenancy import (
   ActorId,
   GuestReviewLinkId,
@@ -78,8 +80,8 @@ class Demo:
   keys: TokenKeys
   stack: ExitStack
 
-  def app(self) -> FastAPI:
-    return build_app(self.settings, MemorySink())
+  def app(self, events: MemorySink | None = None) -> FastAPI:
+    return build_app(self.settings, events or MemorySink())
 
   def browser(
     self, app: FastAPI, *, alias: str | None = None, stack: ExitStack | None = None
@@ -547,3 +549,76 @@ def test_carbon_stage05_only_control_can_open_its_own_publication(
     forbidden=("cand_6j8pz5m4", "req_7w3vk2r9", "Approved Shortlists", *RAW_ONLY),
   )
   assert _mutate(guest, "publish", _form(source=CARBON)).status_code == 401
+
+
+def _named(events: MemorySink, name: str) -> list[TelemetryEvent]:
+  return [event for event in events.events if event.event_name == name]
+
+
+def test_publish_open_and_revoke_each_emit_once_with_the_link_outcome(
+  demo: Demo, token_keys: TokenKeys, postgres: Postgres
+) -> None:
+  events = MemorySink()
+  app = demo.app(events)
+  recruiter = demo.browser(app, alias="SI_RECRUITER")
+  invitation = _invitation(_mutate(recruiter, "publish", _form()))
+  reviewer = _reviewer(invitation, token_keys)
+  guest = demo.browser(app)
+  guest.get(invitation)
+  revoke = _form() | {"prior_publication": reviewer.scope.shortlist.value}
+  _mutate(recruiter, "revoke", revoke)
+  _mutate(recruiter, "revoke", revoke)
+  guest.get(invitation)
+  with postgres.bypassing_rls() as connection:
+    connection.execute(text("UPDATE sharing_grants SET revoked_at = NULL"))
+    connection.execute(text("UPDATE sharing_grants SET expires_at = CURRENT_TIMESTAMP"))
+  guest.get(invitation)
+
+  link = reviewer.link.ref
+  [published] = _named(events, "sharing.shortlist_published")
+  assert published.ui_trigger == UiTrigger("publish_shortlist")
+  assert published.tenant_context.tenant == Ref("ten_silico")
+  assert published.properties["shortlist"] == reviewer.scope.shortlist.ref
+  assert published.properties["guest_review_link"] == link
+  assert published.properties["candidate_count"] == 1
+  assert isinstance(published.properties["highest_tier"], int)
+  [revoked] = _named(events, "sharing.guest_link_revoked")
+  assert revoked.properties["guest_review_link"] == link
+  assert revoked.properties["reason"] is RevokeReason.revoked
+  assert revoked.ui_trigger == UiTrigger("revoke_link")
+  opened = _named(events, "sharing.guest_link_opened")
+  assert [event.properties["outcome"] for event in opened] == [
+    LinkOutcome.shown,
+    LinkOutcome.revoked,
+    LinkOutcome.expired,
+  ]
+  assert {event.properties["guest_review_link"] for event in opened} == {link}
+  assert all(event.tenant_context == published.tenant_context for event in [*opened, revoked])
+
+
+def test_withdrawal_and_replacement_name_why_the_link_was_revoked(
+  demo: Demo, database: Database, token_keys: TokenKeys
+) -> None:
+  events = MemorySink()
+  recruiter = demo.browser(demo.app(events), alias="SI_RECRUITER")
+  first = _reviewer(_invitation(_mutate(recruiter, "publish", _form())), token_keys)
+  approve_fixture_replacement(database)
+  replace = _form(revision=2) | {"prior_publication": first.scope.shortlist.value}
+  _invitation(_mutate(recruiter, "replace", replace))
+  withdrawn = _reviewer(
+    _invitation(_mutate(recruiter, "publish", _form(source=WITHDRAWAL))), token_keys
+  )
+  withdraw = _form(source=WITHDRAWAL) | {"prior_publication": withdrawn.scope.shortlist.value}
+  _mutate(recruiter, "withdraw", withdraw)
+
+  revoked = _named(events, "sharing.guest_link_revoked")
+  assert [(e.properties["guest_review_link"], e.properties["reason"]) for e in revoked] == [
+    (first.link.ref, RevokeReason.replaced),
+    (withdrawn.link.ref, RevokeReason.withdrawn),
+  ]
+  triggers = [e.ui_trigger for e in _named(events, "sharing.shortlist_published")]
+  assert triggers == [
+    UiTrigger("publish_shortlist"),
+    UiTrigger("replace_shortlist"),
+    UiTrigger("publish_shortlist"),
+  ]

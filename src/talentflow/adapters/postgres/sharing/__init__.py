@@ -7,6 +7,14 @@ from sqlalchemy import Connection
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.shortlists import BoundApprovedShortlists, ProjectionWriter
 from talentflow.core.identity import GUEST_REVIEW_LINK_LIFETIME_MAX, Reviewer
+from talentflow.core.sharing.events import (
+  PUBLISH_TRIGGERS,
+  LinkOutcome,
+  RevokeReason,
+  guest_link_opened,
+  guest_link_revoked,
+  shortlist_published,
+)
 from talentflow.core.sharing.workflow import (
   ChangeFailure,
   IssuedLink,
@@ -15,6 +23,7 @@ from talentflow.core.sharing.workflow import (
   PublicationStatus,
   SharingAction,
 )
+from talentflow.core.telemetry import EventSink, TelemetryEvent
 from talentflow.core.tenancy import (
   ActorId,
   GuestReviewLinkId,
@@ -29,8 +38,11 @@ from .bound import Publication, PublishedCandidate
 
 
 class SharingStore:
-  def __init__(self, database: Database) -> None:
+  """Each change and guest open emits its events only after its transaction commits."""
+
+  def __init__(self, database: Database, events: EventSink) -> None:
     self._database = database
+    self._events = events
 
   def list_publications(self, scope: RecruiterScope) -> tuple[PublicationState, ...]:
     with self._database.transaction(scope) as connection:
@@ -72,13 +84,29 @@ class SharingStore:
       store = BoundSharingStore(connection)
       # Concurrent changes to one source lineage take turns, so it keeps one current publication.
       store.serialize(f"sharing.source:{scope.tenant.value}:{source.value}")
-      return _apply_change(
-        connection, store, scope.tenant, actor, action, source, revision, prior_publication
+      emitted: list[TelemetryEvent] = []
+      result = _apply_change(
+        connection, store, scope.tenant, actor, action, source, revision, prior_publication, emitted
       )
+    for event in emitted:
+      self._events.emit(event)
+    return result
 
   def open(self, reviewer: Reviewer) -> tuple[PublishedCandidate, ...] | OpenFailure:
-    with self._database.transaction(reviewer.scope) as connection:
-      return BoundSharingStore(connection).open_publication(reviewer.scope, reviewer.link)
+    """A revoked link reads as unavailable, so the guest learns no more than for a forged one."""
+    scope = reviewer.scope
+    with self._database.transaction(scope) as connection:
+      opening = BoundSharingStore(connection).open_publication(scope, reviewer.link)
+    if opening is None:
+      return OpenFailure.unavailable
+    self._events.emit(guest_link_opened(scope.tenant, opening.pod, reviewer.link, opening.outcome))
+    match opening.outcome:
+      case LinkOutcome.shown:
+        return opening.candidates
+      case LinkOutcome.revoked:
+        return OpenFailure.unavailable
+      case LinkOutcome.expired:
+        return OpenFailure.expired
 
 
 def _apply_change(
@@ -90,7 +118,9 @@ def _apply_change(
   source: SourceShortlistId,
   revision: int,
   prior_publication: ShortlistId | None,
+  emitted: list[TelemetryEvent],
 ) -> IssuedLink | ChangeFailure | None:
+  """Appends to `emitted` the events the caller emits once this transaction commits."""
   publications = store.list_publications(tenant, source)
   prior: Publication | None = next(
     (entry for entry in publications if entry.publication == prior_publication), None
@@ -105,7 +135,9 @@ def _apply_change(
       ProjectionWriter(connection).withdraw(
         source, revision, withdrawn_at=max(store.now(), withdrawing.approved_at)
       )
-    store.revoke_grant(tenant, prior.publication)
+    if link := store.revoke_grant(tenant, prior.publication):
+      reason = RevokeReason.withdrawn if action == "withdraw" else RevokeReason.revoked
+      emitted.append(guest_link_revoked(tenant, prior.pod, link, actor, reason))
     return None
 
   approved = releases.get_for_release(source, revision)
@@ -117,7 +149,8 @@ def _apply_change(
     if any(entry.revision == revision for entry in publications):
       return ChangeFailure.conflict
     store.mark_replaced(tenant, prior.publication)
-    store.revoke_grant(tenant, prior.publication)
+    if link := store.revoke_grant(tenant, prior.publication):
+      emitted.append(guest_link_revoked(tenant, prior.pod, link, actor, RevokeReason.replaced))
   elif publications:
     return ChangeFailure.conflict
 
@@ -127,4 +160,16 @@ def _apply_change(
   link = GuestReviewLinkId(f"grl_{secrets.token_hex(16)}")
   expires_at = now + GUEST_REVIEW_LINK_LIFETIME_MAX
   store.add_grant(tenant, publication, link, issued_at=now, expires_at=expires_at)
+  emitted.append(
+    shortlist_published(
+      tenant,
+      approved.client_pod_id,
+      publication,
+      link,
+      actor,
+      highest_tier=approved.confidentiality_tier,
+      candidate_count=len(approved.candidates),
+      trigger=PUBLISH_TRIGGERS[action],
+    )
+  )
   return IssuedLink(publication, link, now, expires_at)

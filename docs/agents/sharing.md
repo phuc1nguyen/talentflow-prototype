@@ -46,6 +46,22 @@ and no session. [The access log filter](../../src/talentflow/adapters/http/acces
 guest paths as `/guest/sharing/[redacted]`, so the token never reaches the uvicorn access log.
 Every refusal renders the same page, with 410 for an expired link and 404 otherwise.
 
+## Events
+
+Sharing emits usage events through the `EventSink` port; the builders are in
+`core/sharing/events.py`. `SharingStore` emits each one only after its transaction commits, so a
+refused or rolled-back change emits nothing, and a repeated revoke or withdraw, which changes no
+grant, emits nothing again.
+
+| Event | Trigger | Refs | Properties |
+| :--- | :--- | :--- | :--- |
+| `sharing.shortlist_published` | `publish_shortlist` or `replace_shortlist` | shortlist, guest_review_link, actor | `highest_tier` (the publication's Confidentiality Tier), `candidate_count` |
+| `sharing.guest_link_revoked` | `revoke_link`, `withdraw_shortlist` or `replace_shortlist` | guest_review_link, actor | `reason` (`RevokeReason`): `revoked`, `withdrawn` or `replaced` |
+| `sharing.guest_link_opened` | none | guest_review_link | `outcome` (`LinkOutcome`): `shown`, `revoked` or `expired` |
+
+A guest request for a grant the token's scope does not hold emits nothing. A revoked link still
+renders the same 404 page as an unknown one; only the event tells them apart.
+
 ## Replay locally
 
 Run the app against a local database as [the README](../../README.md#run-it-locally)

@@ -19,6 +19,7 @@ from talentflow.adapters.postgres.shortlists.seed import (
   seed_carbon_control,
   seed_stage05,
 )
+from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.identity import Reviewer
 from talentflow.core.sharing.projection import ApprovedShortlist
 from talentflow.core.sharing.workflow import OpenFailure
@@ -130,7 +131,7 @@ def test_a_fresh_store_opens_only_the_saved_redacted_publication_for_its_grant(
   reopened = Database(postgres.app_url)
   expires_at = published + timedelta(days=1)
   try:
-    store = SharingStore(reopened)
+    store = SharingStore(reopened, MemorySink())
     shared = store.open(Reviewer(GRANT, GUEST, expires_at))
     assert isinstance(shared, tuple)
     [candidate] = shared
@@ -179,7 +180,7 @@ def test_revocation_and_expiry_close_the_publication_on_the_next_open(
     BoundSharingStore(connection).add_grant(
       GUEST.tenant, PUBLICATION, GRANT, issued_at=issued, expires_at=issued + timedelta(hours=1)
     )
-  store = SharingStore(database)
+  store = SharingStore(database, MemorySink())
   reviewer = Reviewer(GRANT, GUEST, issued + timedelta(hours=1))
   assert isinstance(store.open(reviewer), tuple)
   with database.transaction(GUEST) as connection:

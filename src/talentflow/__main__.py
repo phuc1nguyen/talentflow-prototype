@@ -111,7 +111,7 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
   configure_sharing(
     app,
     shortlists=PostgresApprovedShortlists(database),
-    store=SharingStore(database),
+    store=SharingStore(database, events),
     guest_key=guest_key,
   )
   return app
