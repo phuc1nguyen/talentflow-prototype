@@ -48,7 +48,7 @@ Every refusal renders the same page, with 410 for an expired link and 404 otherw
 
 ## Replay locally
 
-Run the app against a local database as [the README](../../README.md#run-the-app-against-a-local-database)
+Run the app against a local database as [the README](../../README.md#run-it-locally)
 describes. Sign in with a recruiter token, approve a Shortlist in **Screening**, then publish it in
 **Sharing** and open the copied link in a separate browser profile. Revoke it and reload the guest
 page to see the refusal. Restart the app with the same database and signing keys to check

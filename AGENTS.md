@@ -25,7 +25,7 @@ just ci     # the gate CI runs; run it before every push
 codespell for American spelling), `check` (strict pyright) and `test` (pytest). `just fmt` fixes
 formatting, `just` lists every recipe, and `just dev` serves the app on port 8090 against the
 local database `just db`, `just migrate` and `just seed-demo` set up
-([the README](README.md#run-the-app-against-a-local-database)).
+([the README](README.md#run-it-locally)).
 
 ## Layout
 
@@ -74,9 +74,9 @@ source of truth. Two checks enforce it:
 - The `owner-review` check waits for every code owner of a changed path except the author. A change
   inside your own module needs no other review; a change to shared files or another owner's module
   waits for that owner. Phuc is the only owner, so his own PRs need no other review. While the
-  foundation is built, the repository variable `OWNER_REVIEW=off` makes the check pass with a
-  notice; deleting the variable enforces review again.
-  [README.md](README.md#who-reviews-what) has the details.
+  foundation is built, the repository variable `OWNER_REVIEW=off` (Settings, Secrets and
+  variables, Actions, Variables) makes the check pass with a notice; deleting the variable enforces
+  review again. An open PR is checked again only at its next push or review.
 
 ## Workflow: one ticket, one branch, one PR
 
