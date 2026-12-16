@@ -44,11 +44,11 @@ def test_the_walk_finds_the_modules_and_the_guest_review_page() -> None:
   assert "sharing" in guest
 
 
-def test_the_navigation_offers_only_the_stage_04_modules() -> None:
+def test_the_navigation_offers_the_stage_04_and_05_modules_but_not_scorecards() -> None:
   response = client.get(nav()[0].href)
 
-  assert [item.label for item in nav()] == ["Intake", "Screening"]
-  assert ">Sharing</a>" not in response.text
+  assert [item.label for item in nav()] == ["Intake", "Screening", "Sharing"]
+  assert ">Sharing</a>" in response.text
   assert ">Scorecards</a>" not in response.text
 
 
