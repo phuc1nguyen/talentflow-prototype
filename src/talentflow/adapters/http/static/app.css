@@ -529,10 +529,15 @@ body > main {
   gap: var(--tf-space-2);
 }
 
-.invitation-url {
-  display: block;
+.invitation-row {
+  display: flex;
+  gap: var(--tf-space-2);
   margin-block-start: var(--tf-space-2);
-  width: 100%;
+}
+
+.invitation-url {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Sign-in: the demo account picker, signed out and in the default theme. Each Tenant's section

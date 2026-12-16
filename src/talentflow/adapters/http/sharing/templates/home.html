@@ -17,7 +17,10 @@
 {% if invitation %}
 <section class="shortlist-card">
   <label for="invitation">Guest Review Link</label>
-  <input class="invitation-url" id="invitation" name="invitation" type="text" value="{{ invitation }}" readonly>
+  <div class="invitation-row">
+    <input class="invitation-url" id="invitation" name="invitation" type="text" value="{{ invitation }}" readonly>
+    <button type="button" class="secondary" data-copy="invitation">Copy</button>
+  </div>
   <p>Copy this link now. A Reviewer can open it for 72 hours unless you revoke it.</p>
 </section>
 {% endif %}
