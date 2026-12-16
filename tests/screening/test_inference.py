@@ -132,7 +132,7 @@ def test_screening_routes_every_failure_to_manual_triage(
   assert screen(FakeInference(result), PAGES, POLICY) is outcome
 
 
-def test_screening_completes_a_verified_low_fit_result_for_human_review() -> None:
+def test_screening_completes_a_verified_insufficient_fit_result_for_human_review() -> None:
   inference = FakeInference(scored(Evidence("audit", 1, "Audit"), score=0.1))
 
   outcome = screen(inference, ("Audit log owner", *PAGES[1:]), POLICY)

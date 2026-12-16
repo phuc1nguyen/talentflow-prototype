@@ -53,12 +53,12 @@ def test_literal_matches_the_first_occurrence_in_normalized_page_order() -> None
     model=MODEL,
   )
   later = evaluate((pages[0], "", "", pages[3]), POLICY)
-  low = evaluate((SQL_SPAN, "synthetic other experience"), POLICY)
+  insufficient = evaluate((SQL_SPAN, "synthetic other experience"), POLICY)
 
   assert evaluate(pages, POLICY) == expected
   assert evaluate(tuple(normalize("NFC", page) for page in pages), POLICY) == expected
   assert isinstance(later, Evaluation) and later.matched[1].page == 4
-  assert isinstance(low, Evaluation) and low.band is Band.insufficient
+  assert isinstance(insufficient, Evaluation) and insufficient.band is Band.insufficient
 
 
 @pytest.mark.parametrize(

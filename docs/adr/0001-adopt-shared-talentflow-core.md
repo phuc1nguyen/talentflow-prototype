@@ -50,7 +50,7 @@ data, never a fork. Each point of the course decision applies as follows.
 | CVs are read in full, then redacted, then scored | Redaction takes every page. Fixture CVs run 4 to 9 pages, with senior history past the old 4,096-character cut | Redaction on `main` (#28); fixtures in #9 |
 | Ingest refuses a CV without `pdpa_consent_ts` | Intake refuses the CV | #10 |
 | Tenant-scoped extraction cache | Candidates are de-duplicated per Tenant by the CV's sha256 | #10 |
-| No autonomous rejection | A Band (`shortlist`, `review`, `triage`) only routes an Evaluation to human review. Only a recruiter records a Disposition; no code path rejects a candidate on a score | `Band` on `main` (#5); applies when screening records Dispositions (stage 04) |
+| No autonomous rejection | A Band (`strong`, `partial`, `low`, `insufficient`) only routes an Evaluation to human review. Only a recruiter records a Disposition; no code path rejects a candidate on a score | `Band` on `main` (#5); applies when screening records Dispositions (stage 04) |
 
 Not adopted in this baseline: the expand-and-contract migration (there is no legacy schema), the kill
 switches, the per-Tenant AI allowance, the top-12 frontier routing, the score

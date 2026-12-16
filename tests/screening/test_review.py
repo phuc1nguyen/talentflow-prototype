@@ -198,7 +198,7 @@ def test_recruiter_sees_evidence_saves_and_approves_exact_revision(
     assert conn.execute(text("SELECT count(*) FROM screening_approvals")).scalar_one() == 0
 
 
-def test_low_fit_has_no_automatic_decision_or_delivery(
+def test_insufficient_fit_has_no_automatic_decision_or_delivery(
   demo: Demo, database: Database, postgres: Postgres
 ) -> None:
   browser = demo.browser("SI_RECRUITER")
