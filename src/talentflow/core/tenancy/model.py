@@ -98,7 +98,6 @@ class ShortlistScope:
 
   tenant: TenantId
   shortlist: ShortlistId
-  redeeming_grant: GuestReviewLinkId | None = None
 
 
 @dataclass(frozen=True)

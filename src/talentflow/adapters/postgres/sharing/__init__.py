@@ -1,23 +1,18 @@
-"""Persist the recruiter publication workflow and the guest's one-time exchange."""
+"""Persist the recruiter publication workflow and check each guest request against its grant."""
 
-import hashlib
-import json
 import secrets
-from dataclasses import replace
-from datetime import timedelta
 
 from sqlalchemy import Connection
 
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.shortlists import BoundApprovedShortlists, ProjectionWriter
-from talentflow.core.identity import Reviewer
+from talentflow.core.identity import GUEST_REVIEW_LINK_LIFETIME_MAX, Reviewer
 from talentflow.core.sharing.workflow import (
   ChangeFailure,
-  IssueResult,
+  IssuedLink,
+  OpenFailure,
   PublicationState,
   PublicationStatus,
-  RedeemedSession,
-  RedeemFailure,
   SharingAction,
 )
 from talentflow.core.tenancy import (
@@ -25,22 +20,12 @@ from talentflow.core.tenancy import (
   GuestReviewLinkId,
   RecruiterScope,
   ShortlistId,
-  ShortlistScope,
   SourceShortlistId,
   TenantId,
 )
 
 from .bound import BoundSharingStore as BoundSharingStore
-from .bound import GrantState as GrantState
-from .bound import PacketCandidate as PacketCandidate
-from .bound import Publication, RecordedOperation
-
-GRANT_LIFETIME = timedelta(hours=24)
-SESSION_LIFETIME = timedelta(minutes=15)
-
-
-class _OperationAlreadyRecorded(Exception):
-  """Roll back a conflicting change whose original operation is outside the current scope."""
+from .bound import Publication, PublishedCandidate
 
 
 class SharingStore:
@@ -57,24 +42,19 @@ class SharingStore:
       states: list[PublicationState] = []
       now = store.now()
       for saved in store.list_publications(scope.tenant):
-        grant = store.latest_grant(scope.tenant, saved.publication, unrevoked=True)
-        details = store.get_grant(scope.tenant, saved.publication, grant) if grant else None
+        grant = store.get_grant(scope.tenant, saved.publication)
         status: PublicationStatus
         if saved.replaced:
           status = "replaced"
         elif (saved.source, saved.revision) not in eligible:
           status = "withdrawn"
-        elif details is None or details.revoked_at is not None:
+        elif grant is None or grant.revoked_at is not None:
           status = "revoked"
-        elif details.expires_at <= now:
+        elif grant.expires_at <= now:
           status = "expired"
-        elif details.redeemed_at is not None:
-          status = "redeemed"
         else:
           status = "ready"
-        states.append(
-          PublicationState(saved.publication, saved.source, saved.revision, status, grant)
-        )
+        states.append(PublicationState(saved.publication, saved.source, saved.revision, status))
       return tuple(states)
 
   def change(
@@ -84,81 +64,21 @@ class SharingStore:
     action: SharingAction,
     source: SourceShortlistId,
     revision: int,
-    operation_key: str,
     *,
     prior_publication: ShortlistId | None = None,
-    grant: GuestReviewLinkId | None = None,
-  ) -> IssueResult | ChangeFailure:
-    key_hash = _hash(operation_key)
-    fingerprint = _hash(
-      json.dumps(
-        (
-          action,
-          source.value,
-          revision,
-          prior_publication.value if prior_publication else None,
-          grant.value if grant else None,
-        )
-      )
-    )
-    tenant = scope.tenant
-    try:
-      with self._database.transaction(scope) as connection:
-        store = BoundSharingStore(connection)
-        # Operation keys and source lineages coordinate independent forms and concurrent requests.
-        store.serialize(f"sharing.operation:{tenant.value}:{actor.value}:{key_hash}")
-        recorded = store.get_operation(tenant, actor, key_hash)
-        if recorded is not None:
-          if recorded.fingerprint != fingerprint:
-            return ChangeFailure.conflict
-          return _operation_result(store, tenant, recorded, show_invite=False)
-
-        store.serialize(f"sharing.source:{tenant.value}:{source.value}")
-        result = _apply_change(
-          connection, store, tenant, actor, action, source, revision, prior_publication, grant
-        )
-        if isinstance(result, ChangeFailure):
-          return result
-        publication, issued_grant = result
-        recorded = RecordedOperation(fingerprint, publication, issued_grant)
-        if not store.record_operation(tenant, actor, key_hash, recorded):
-          raise _OperationAlreadyRecorded
-        return _operation_result(
-          store, tenant, recorded, show_invite=action in {"publish", "reissue", "replace"}
-        )
-    except _OperationAlreadyRecorded:
-      return ChangeFailure.unavailable
-
-  def redeem(self, reviewer: Reviewer, handle: str) -> RedeemedSession | RedeemFailure:
-    scope = replace(reviewer.scope, redeeming_grant=reviewer.link)
+  ) -> IssuedLink | ChangeFailure | None:
+    """Publish and replace return the new link; revoke and withdraw return None once done."""
     with self._database.transaction(scope) as connection:
       store = BoundSharingStore(connection)
-      now = store.now()
-      # A continuation cookie needs at least one full second of remaining lifetime.
-      minimum_expiry = now + timedelta(seconds=1)
-      grant_expires_at = store.consume_grant(scope, reviewer.link, usable_until=minimum_expiry)
-      if grant_expires_at is None:
-        grant = store.get_grant(scope.tenant, scope.shortlist, reviewer.link)
-        if (
-          grant is not None
-          and grant.revoked_at is None
-          and grant.redeemed_at is None
-          and grant.expires_at < minimum_expiry
-        ):
-          return RedeemFailure.expired
-        return RedeemFailure.unavailable
-      expires_at = min(now + SESSION_LIFETIME, grant_expires_at)
-      store.add_session(scope, reviewer.link, _hash(handle), expires_at)
-      return RedeemedSession(now, expires_at)
+      # Concurrent changes to one source lineage take turns, so it keeps one current publication.
+      store.serialize(f"sharing.source:{scope.tenant.value}:{source.value}")
+      return _apply_change(
+        connection, store, scope.tenant, actor, action, source, revision, prior_publication
+      )
 
-  def read_session(self, scope: ShortlistScope, handle: str) -> tuple[PacketCandidate, ...] | None:
-    with self._database.transaction(replace(scope, redeeming_grant=None)) as connection:
-      return BoundSharingStore(connection).get_session_packet(scope, _hash(handle))
-
-  def read_packet(self, scope: ShortlistScope) -> tuple[PacketCandidate, ...] | None:
-    """Read a publication snapshot for persistence checks. Guest requests use read_session."""
-    with self._database.transaction(scope) as connection:
-      return BoundSharingStore(connection).get_packet(scope)
+  def open(self, reviewer: Reviewer) -> tuple[PublishedCandidate, ...] | OpenFailure:
+    with self._database.transaction(reviewer.scope) as connection:
+      return BoundSharingStore(connection).open_publication(reviewer.scope, reviewer.link)
 
 
 def _apply_change(
@@ -170,75 +90,41 @@ def _apply_change(
   source: SourceShortlistId,
   revision: int,
   prior_publication: ShortlistId | None,
-  grant: GuestReviewLinkId | None,
-) -> tuple[ShortlistId, GuestReviewLinkId] | ChangeFailure:
+) -> IssuedLink | ChangeFailure | None:
   publications = store.list_publications(tenant, source)
   prior: Publication | None = next(
     (entry for entry in publications if entry.publication == prior_publication), None
   )
+  releases = BoundApprovedShortlists(connection)
+  if action in ("revoke", "withdraw"):
+    if prior is None or prior.revision != revision:
+      return ChangeFailure.unavailable
+    # A published revision that is no longer available was already withdrawn.
+    withdrawing = releases.get_for_release(source, revision) if action == "withdraw" else None
+    if withdrawing is not None:
+      ProjectionWriter(connection).withdraw(
+        source, revision, withdrawn_at=max(store.now(), withdrawing.approved_at)
+      )
+    store.revoke_grant(tenant, prior.publication)
+    return None
+
+  approved = releases.get_for_release(source, revision)
+  if approved is None:
+    return ChangeFailure.unavailable
   if action == "replace":
     if prior is None or prior.replaced or revision <= prior.revision:
       return ChangeFailure.unavailable
-  elif action != "publish" and (prior is None or prior.revision != revision):
-    return ChangeFailure.unavailable
-
-  if action == "revoke":
-    if prior is None or grant is None or store.get_grant(tenant, prior.publication, grant) is None:
-      return ChangeFailure.unavailable
-    store.revoke_grants(tenant, prior.publication, grant)
-    return prior.publication, grant
-
-  approved = BoundApprovedShortlists(connection).get_for_release(source, revision)
-  if approved is None:
-    return ChangeFailure.unavailable
-
-  now = store.now()
-  if action == "withdraw":
-    if prior is None:
-      return ChangeFailure.unavailable
-    latest_grant = store.latest_grant(tenant, prior.publication)
-    if latest_grant is None:
-      return ChangeFailure.unavailable
-    if not ProjectionWriter(connection).withdraw(
-      source, revision, withdrawn_at=max(now, approved.approved_at)
-    ):
-      return ChangeFailure.unavailable
-    store.revoke_grants(tenant, prior.publication)
-    return prior.publication, latest_grant
-
-  if action == "reissue":
-    if prior is None or prior.replaced:
-      return ChangeFailure.unavailable
-    store.revoke_grants(tenant, prior.publication)
-    publication = prior.publication
-  else:
     if any(entry.revision == revision for entry in publications):
       return ChangeFailure.conflict
-    if action == "replace":
-      if prior is None or prior.replaced:
-        return ChangeFailure.unavailable
-      store.mark_replaced(tenant, prior.publication)
-      store.revoke_grants(tenant, prior.publication)
-    elif any(not entry.replaced for entry in publications):
-      return ChangeFailure.conflict
-    publication = ShortlistId(f"shl_{secrets.token_hex(16)}")
-    store.add_publication(approved, publication, actor=actor, published_at=now)
+    store.mark_replaced(tenant, prior.publication)
+    store.revoke_grant(tenant, prior.publication)
+  elif publications:
+    return ChangeFailure.conflict
 
-  issued_grant = GuestReviewLinkId(f"grl_{secrets.token_hex(16)}")
-  store.add_grant(tenant, publication, issued_grant, issued_at=now, expires_at=now + GRANT_LIFETIME)
-  return publication, issued_grant
-
-
-def _operation_result(
-  store: BoundSharingStore, tenant: TenantId, recorded: RecordedOperation, *, show_invite: bool
-) -> IssueResult:
-  state = store.get_grant(tenant, recorded.publication, recorded.grant)
-  if state is None:
-    raise RuntimeError("A stored sharing operation has no grant")
-  return IssueResult(
-    recorded.publication, recorded.grant, state.issued_at, state.expires_at, show_invite
-  )
-
-
-def _hash(value: str) -> str:
-  return hashlib.sha256(value.encode()).hexdigest()
+  now = store.now()
+  publication = ShortlistId(f"shl_{secrets.token_hex(16)}")
+  store.add_publication(approved, publication, actor=actor, published_at=now)
+  link = GuestReviewLinkId(f"grl_{secrets.token_hex(16)}")
+  expires_at = now + GUEST_REVIEW_LINK_LIFETIME_MAX
+  store.add_grant(tenant, publication, link, issued_at=now, expires_at=expires_at)
+  return IssuedLink(publication, link, now, expires_at)

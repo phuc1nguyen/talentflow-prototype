@@ -1,4 +1,4 @@
-"""The results of publishing approved packets and opening one-time Guest Review Links."""
+"""The results of publishing approved Shortlists and opening their Guest Review Links."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -7,8 +7,8 @@ from typing import Literal
 
 from talentflow.core.tenancy import GuestReviewLinkId, ShortlistId, SourceShortlistId
 
-type SharingAction = Literal["publish", "reissue", "replace", "withdraw", "revoke"]
-type PublicationStatus = Literal["ready", "redeemed", "expired", "revoked", "withdrawn", "replaced"]
+type SharingAction = Literal["publish", "replace", "withdraw", "revoke"]
+type PublicationStatus = Literal["ready", "expired", "revoked", "withdrawn", "replaced"]
 
 
 @dataclass(frozen=True)
@@ -17,16 +17,14 @@ class PublicationState:
   source: SourceShortlistId
   revision: int
   status: PublicationStatus
-  grant: GuestReviewLinkId | None
 
 
 @dataclass(frozen=True)
-class IssueResult:
+class IssuedLink:
   publication: ShortlistId
   grant: GuestReviewLinkId
   issued_at: datetime
   expires_at: datetime
-  show_invite: bool
 
 
 class ChangeFailure(StrEnum):
@@ -34,12 +32,6 @@ class ChangeFailure(StrEnum):
   conflict = "conflict"
 
 
-@dataclass(frozen=True)
-class RedeemedSession:
-  issued_at: datetime
-  expires_at: datetime
-
-
-class RedeemFailure(StrEnum):
+class OpenFailure(StrEnum):
   unavailable = "unavailable"
   expired = "expired"

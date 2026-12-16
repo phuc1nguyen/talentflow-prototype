@@ -1,13 +1,13 @@
-"""Persistence for immutable publication snapshots and grant state."""
+"""Persistence for immutable publication snapshots and their grants."""
 
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TypedDict, cast
 
 from sqlalchemy import Connection, and_, func, select
-from sqlalchemy.dialects.postgresql import insert
 
 from talentflow.core.sharing.projection import ApprovedShortlist, GuestPage
+from talentflow.core.sharing.workflow import OpenFailure
 from talentflow.core.tenancy import (
   ActorId,
   GuestReviewLinkId,
@@ -17,7 +17,7 @@ from talentflow.core.tenancy import (
   TenantId,
 )
 
-from .tables import grants, operations, publications, sessions
+from .tables import grants, publications
 
 
 class _PageRow(TypedDict):
@@ -31,16 +31,16 @@ class _CandidateRow(TypedDict):
 
 
 @dataclass(frozen=True)
-class PacketCandidate:
+class PublishedCandidate:
   label: str
   pages: tuple[GuestPage, ...]
 
 
 @dataclass(frozen=True)
 class GrantState:
+  link: GuestReviewLinkId
   issued_at: datetime
   expires_at: datetime
-  redeemed_at: datetime | None
   revoked_at: datetime | None
 
 
@@ -50,13 +50,6 @@ class Publication:
   source: SourceShortlistId
   revision: int
   replaced: bool
-
-
-@dataclass(frozen=True)
-class RecordedOperation:
-  fingerprint: str
-  publication: ShortlistId
-  grant: GuestReviewLinkId
 
 
 class BoundSharingStore:
@@ -104,7 +97,7 @@ class BoundSharingStore:
     published_at: datetime,
   ) -> None:
     """Copy the exact guest pages from a release-ready revision locked by the caller."""
-    packet: list[_CandidateRow] = [
+    candidates: list[_CandidateRow] = [
       {
         "label": candidate.label,
         "pages": [{"page_number": page.page_number, "text": page.text} for page in candidate.pages],
@@ -121,7 +114,7 @@ class BoundSharingStore:
         confidentiality_tier=int(revision.confidentiality_tier),
         published_by_actor_id=actor.value,
         published_at=published_at,
-        packet=packet,
+        candidates=candidates,
       )
     )
 
@@ -155,155 +148,58 @@ class BoundSharingStore:
       )
     )
 
-  def get_grant(
-    self, tenant: TenantId, publication: ShortlistId, grant: GuestReviewLinkId
-  ) -> GrantState | None:
+  def get_grant(self, tenant: TenantId, publication: ShortlistId) -> GrantState | None:
     row = self._connection.execute(
-      select(
-        grants.c.issued_at, grants.c.expires_at, grants.c.redeemed_at, grants.c.revoked_at
-      ).where(
-        grants.c.tenant_id == tenant.value,
-        grants.c.publication_id == publication.value,
-        grants.c.id == grant.value,
+      select(grants.c.id, grants.c.issued_at, grants.c.expires_at, grants.c.revoked_at).where(
+        grants.c.tenant_id == tenant.value, grants.c.publication_id == publication.value
       )
     ).one_or_none()
     if row is None:
       return None
-    return GrantState(row.issued_at, row.expires_at, row.redeemed_at, row.revoked_at)
+    return GrantState(GuestReviewLinkId(row.id), row.issued_at, row.expires_at, row.revoked_at)
 
-  def latest_grant(
-    self, tenant: TenantId, publication: ShortlistId, *, unrevoked: bool = False
-  ) -> GuestReviewLinkId | None:
-    query = select(grants.c.id).where(
-      grants.c.tenant_id == tenant.value, grants.c.publication_id == publication.value
-    )
-    if unrevoked:
-      query = query.where(grants.c.revoked_at.is_(None))
-    value = self._connection.scalar(query.order_by(grants.c.issued_at.desc(), grants.c.id).limit(1))
-    return GuestReviewLinkId(str(value)) if value is not None else None
-
-  def revoke_grants(
-    self, tenant: TenantId, publication: ShortlistId, grant: GuestReviewLinkId | None = None
-  ) -> None:
-    query = grants.update().where(
-      grants.c.tenant_id == tenant.value,
-      grants.c.publication_id == publication.value,
-      grants.c.revoked_at.is_(None),
-    )
-    if grant is not None:
-      query = query.where(grants.c.id == grant.value)
-    # A redemption that commits while this update waits may have a later transaction time.
+  def revoke_grant(self, tenant: TenantId, publication: ShortlistId) -> None:
     self._connection.execute(
-      query.values(
-        revoked_at=func.greatest(func.current_timestamp(), grants.c.issued_at, grants.c.redeemed_at)
-      )
-    )
-
-  def get_operation(
-    self, tenant: TenantId, actor: ActorId, key_hash: str
-  ) -> RecordedOperation | None:
-    row = self._connection.execute(
-      select(operations.c.fingerprint, operations.c.publication_id, operations.c.grant_id).where(
-        operations.c.tenant_id == tenant.value,
-        operations.c.actor_id == actor.value,
-        operations.c.operation_key_hash == key_hash,
-      )
-    ).one_or_none()
-    if row is None:
-      return None
-    return RecordedOperation(
-      row.fingerprint, ShortlistId(row.publication_id), GuestReviewLinkId(row.grant_id)
-    )
-
-  def record_operation(
-    self, tenant: TenantId, actor: ActorId, key_hash: str, result: RecordedOperation
-  ) -> bool:
-    written = self._connection.execute(
-      insert(operations)
-      .values(
-        tenant_id=tenant.value,
-        actor_id=actor.value,
-        operation_key_hash=key_hash,
-        publication_id=result.publication.value,
-        grant_id=result.grant.value,
-        fingerprint=result.fingerprint,
-      )
-      .on_conflict_do_nothing(index_elements=list(operations.primary_key.columns))
-      .returning(operations.c.operation_key_hash)
-    ).scalar_one_or_none()
-    return written is not None
-
-  def consume_grant(
-    self, scope: ShortlistScope, grant: GuestReviewLinkId, *, usable_until: datetime
-  ) -> datetime | None:
-    now = func.current_timestamp()
-    return self._connection.execute(
       grants.update()
       .where(
-        grants.c.tenant_id == scope.tenant.value,
-        grants.c.publication_id == scope.shortlist.value,
-        grants.c.id == grant.value,
-        grants.c.redeemed_at.is_(None),
+        grants.c.tenant_id == tenant.value,
+        grants.c.publication_id == publication.value,
         grants.c.revoked_at.is_(None),
-        grants.c.issued_at <= now,
-        grants.c.expires_at >= usable_until,
       )
-      .values(redeemed_at=now)
-      .returning(grants.c.expires_at)
-    ).scalar_one_or_none()
-
-  def add_session(
-    self, scope: ShortlistScope, grant: GuestReviewLinkId, handle_hash: str, expires_at: datetime
-  ) -> None:
-    self._connection.execute(
-      sessions.insert().values(
-        tenant_id=scope.tenant.value,
-        publication_id=scope.shortlist.value,
-        grant_id=grant.value,
-        handle_hash=handle_hash,
-        expires_at=expires_at,
-      )
+      .values(revoked_at=func.greatest(func.current_timestamp(), grants.c.issued_at))
     )
 
-  def get_session_packet(
-    self, scope: ShortlistScope, handle_hash: str
-  ) -> tuple[PacketCandidate, ...] | None:
-    # One statement checks the durable session and grant under RLS and reads the packet.
+  def open_publication(
+    self, scope: ShortlistScope, link: GuestReviewLinkId
+  ) -> tuple[PublishedCandidate, ...] | OpenFailure:
+    """Check the exact grant against the transaction clock in the statement that reads the pages."""
     row = self._connection.execute(
-      select(publications.c.packet)
+      select(
+        publications.c.candidates,
+        grants.c.revoked_at,
+        (grants.c.expires_at > func.current_timestamp()).label("live"),
+      )
       .join(
-        sessions,
+        grants,
         and_(
-          sessions.c.tenant_id == publications.c.tenant_id,
-          sessions.c.publication_id == publications.c.id,
+          grants.c.tenant_id == publications.c.tenant_id,
+          grants.c.publication_id == publications.c.id,
         ),
       )
       .where(
         publications.c.tenant_id == scope.tenant.value,
         publications.c.id == scope.shortlist.value,
-        sessions.c.handle_hash == handle_hash,
+        grants.c.id == link.value,
       )
     ).one_or_none()
-    return _decode_packet(row.packet) if row is not None else None
-
-  def get_packet(self, scope: ShortlistScope) -> tuple[PacketCandidate, ...] | None:
-    """Read a snapshot after the caller has established a current grant and session."""
-    row = self._connection.execute(
-      select(publications.c.packet).where(
-        publications.c.tenant_id == scope.tenant.value,
-        publications.c.id == scope.shortlist.value,
+    if row is None or row.revoked_at is not None:
+      return OpenFailure.unavailable
+    if not row.live:
+      return OpenFailure.expired
+    return tuple(
+      PublishedCandidate(
+        candidate["label"],
+        tuple(GuestPage(page["page_number"], page["text"]) for page in candidate["pages"]),
       )
-    ).one_or_none()
-    if row is None:
-      return None
-    return _decode_packet(row.packet)
-
-
-def _decode_packet(packet: object) -> tuple[PacketCandidate, ...]:
-  return tuple(
-    PacketCandidate(
-      candidate["label"],
-      tuple(GuestPage(page["page_number"], page["text"]) for page in candidate["pages"]),
+      for candidate in cast(list[_CandidateRow], row.candidates)
     )
-    for candidate in cast(list[_CandidateRow], packet)
-  )

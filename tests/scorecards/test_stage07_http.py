@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
-from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -33,12 +32,12 @@ from support import (
 from talentflow.__main__ import build_app
 from talentflow.adapters.http.auth import RECRUITER_COOKIE
 from talentflow.adapters.http.scorecards import panel_reviewer
-from talentflow.adapters.http.sharing.guest_review import SESSION_COOKIE, VIEW
-from talentflow.adapters.identity.tokens import GuestContinuation, verify_guest_session
+from talentflow.adapters.identity.tokens import JwtTokenVerifier
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.shortlists.seed import CARBON_SCOPE, seed_stage05
 from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.config import Settings
+from talentflow.core.identity import Reviewer
 from talentflow.core.tenancy import RecruiterScope, ReviewerActorScope
 
 PORT = 18407
@@ -116,16 +115,8 @@ def _submit(browser: TestClient, answers: dict[str, str]) -> Response:
 
 def _publish_and_open_control(
   issuer: TestClient, guest: TestClient, *, source: str, marker: str
-) -> None:
-  published = _post(
-    issuer,
-    "/sharing/publish",
-    {
-      "operation_key": uuid4().hex,
-      "source": source,
-      "revision": "1",
-    },
-  )
+) -> str:
+  published = _post(issuer, "/sharing/publish", {"source": source, "revision": "1"})
   invitation = INVITATION.search(published.text)
   if published.status_code != 200 or invitation is None:
     pytest.fail("Expected publication of the Stage 05 control", pytrace=False)
@@ -133,20 +124,22 @@ def _publish_and_open_control(
   if f"{url.scheme}://{url.netloc}" != ORIGIN or not url.path.startswith("/guest/sharing/"):
     pytest.fail("Expected a loopback Stage 05 invitation", pytrace=False)
   try:
-    assert guest.get(url.path).status_code == 200
-    exchanged = guest.post(
-      url.path,
-      headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"},
-      follow_redirects=False,
-    )
+    shared = guest.get(url.path)
   except Exception:
     pytest.fail("Stage 05 invitation request failed", pytrace=False)
-  assert exchanged.status_code == 303
-  if exchanged.headers.get("Location") != VIEW:
-    pytest.fail("Expected a token-free Stage 05 continuation", pytrace=False)
-  packet = guest.get(VIEW)
-  assert packet.status_code == 200
-  assert marker in packet.text
+  assert shared.status_code == 200
+  assert marker in shared.text
+  return url.path
+
+
+def _stage05_reviewer(token_keys: TokenKeys, invitation: str) -> Reviewer:
+  verifier = JwtTokenVerifier(
+    recruiter_keys=token_keys.recruiter.key_set(), guest_keys=token_keys.guest.key_set()
+  )
+  reviewer = verifier.reviewer(invitation.rsplit("/", 1)[-1])
+  if not isinstance(reviewer, Reviewer):
+    pytest.fail("Expected a valid Stage 05 Guest Review Link", pytrace=False)
+  return reviewer
 
 
 def test_blind_scorecards_reveal_and_debrief_survive_listener_restart(demo: Demo) -> None:
@@ -251,22 +244,17 @@ def test_working_same_tenant_stage05_guest_and_unassigned_actors_cannot_access_p
   seed_stage05(database)
   issuer = demo.browser(app, stack, "CB_T2")
   guest = demo.browser(app, stack)
-  _publish_and_open_control(
+  invitation = _publish_and_open_control(
     issuer, guest, source="ssl_5d8mr3h7", marker="Carbon panel access control"
   )
   silico_issuer = demo.browser(app, stack, "SI_RECRUITER")
   silico_guest = demo.browser(app, stack)
-  _publish_and_open_control(
+  silico_invitation = _publish_and_open_control(
     silico_issuer, silico_guest, source="ssl_7f2pk4x8", marker="audit trail reconciliation"
   )
-  stage05 = verify_guest_session(token_keys.guest, guest.cookies.get(SESSION_COOKIE) or "")
-  if not isinstance(stage05, GuestContinuation):
-    pytest.fail("Expected a valid guest continuation", pytrace=False)
+  stage05 = _stage05_reviewer(token_keys, invitation)
   assert stage05.scope.tenant == CARBON_BANK
-  silico = verify_guest_session(token_keys.guest, silico_guest.cookies.get(SESSION_COOKIE) or "")
-  if not isinstance(silico, GuestContinuation):
-    pytest.fail("Expected a valid Silico guest continuation", pytrace=False)
-  assert silico.scope.tenant == SILICO
+  assert _stage05_reviewer(token_keys, silico_invitation).scope.tenant == SILICO
   with database.transaction(CARBON_SCOPE) as connection:
     assert tuple(
       connection.execute(
@@ -306,9 +294,9 @@ def test_working_same_tenant_stage05_guest_and_unassigned_actors_cannot_access_p
   assert _post(guest, SUBMIT, A_ANSWERS).status_code == 401
   assert _post(guest, DEBRIEF, DEBRIEF_FIELDS).status_code == 401
   assert _post(silico_guest, SUBMIT, A_ANSWERS).status_code == 401
-  packet = guest.get(VIEW)
-  assert packet.status_code == 200
-  assert "Carbon panel access control" in packet.text
+  shared = guest.get(invitation)
+  assert shared.status_code == 200
+  assert "Carbon panel access control" in shared.text
 
   with database.transaction(stage05.scope) as connection:
     assert connection.execute(text("SELECT current_user")).scalar_one() == APP_LOGIN

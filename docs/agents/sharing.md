@@ -26,35 +26,29 @@ requires the Recruiter to select and publish an eligible revision in Sharing.
 For publishing, lock and recheck the exact revision with
 `BoundApprovedShortlists(connection).get_for_release` before handing it to `BoundSharingStore`
 on the same connection. The immutable publication holds ordered neutral labels and numbered
-guest pages. The app login can insert only the packet matching the current projection. The grant
-row holds the exact opaque link ID and timestamps. The URL credential never enters storage.
+guest pages in its `candidates` column. The app login can insert only the publication matching
+the current projection. Each publication has exactly one grant, whose row holds the opaque link
+ID and its timestamps. The URL credential never enters storage.
 See [the Sharing migration](../../migrations/versions/0004_sharing.py).
 
 A signed-in Recruiter opens `/sharing/` to preview approved revisions and manage saved
-publications. Publish returns a copyable link once. Retrying the same action with its original
-operation key returns the saved result. A reused key with changed inputs returns 409. Reissue
-creates a fresh grant for the same packet. Replacement publishes a newer approved revision
-and retires the old packet. Withdrawal removes the approved revision from the picker. Reissue,
-replacement, revocation and withdrawal invalidate the affected links and guest sessions.
+publications. The actions are publish, revoke, withdraw and replace. Publish returns a copyable
+Guest Review Link once. A second publish of the same source returns 409. Replacement publishes
+a newer approved revision, marks the old publication replaced and revokes its grant. Withdrawal
+removes the approved revision from the picker and revokes the grant. Revoke and withdraw are safe
+to repeat.
 
-The confirmation GET is read-only and shows no packet data. On the guest's explicit POST,
-the scoped transaction consumes the verified grant and stores the hash of a fresh session
-handle atomically. The redirect goes to `/guest/sharing/view` and sets a signed HTTP-only
-cookie. The continuation read checks the exact session and active grant against the database
-clock in the same scoped query that reads the immutable packet.
-An invitation with less than one second left stays unspent so the exchange cannot set
-a continuation cookie that expires immediately.
-
-The sharing issuer sets invitation expiry 24 hours after the scoped transaction's Postgres
-`CURRENT_TIMESTAMP`. Signing uses those database timestamps. The general invitation maximum
-is 72 hours. A guest session expires at the earlier of 15 minutes after the redemption
-transaction's clock or the grant's expiry. Revocation uses the transaction clock with a floor
-at the grant's existing issuance or redemption time when requests overlap.
+The Guest Review Link is the 72-hour guest token, signed with the grant's database issuance time.
+Every guest request to `/guest/sharing/{token}` verifies the token, then reads the publication in
+one scoped statement that joins the exact grant and checks it is not revoked and has not expired
+on the database clock. A revoked grant is refused on the next request. The guest gets no cookie
+and no session. Every refusal renders the same page, with 410 for an expired link and 404
+otherwise.
 
 ## Replay locally
 
 Run the app against a local database as [the README](../../README.md#run-the-app-against-a-local-database)
 describes. Sign in with a recruiter token, approve a Shortlist in **Screening**, then publish it in
-**Sharing** and open the copied link in a separate browser profile. Confirm the exchange and refresh
-the resulting clean view. Restart the app with the same database and signing keys to check
+**Sharing** and open the copied link in a separate browser profile. Revoke it and reload the guest
+page to see the refusal. Restart the app with the same database and signing keys to check
 persistence.

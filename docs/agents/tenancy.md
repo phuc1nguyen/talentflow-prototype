@@ -16,7 +16,7 @@ who is asking, as a `Scope`.
 | Type | What it holds | Built from |
 |---|---|---|
 | `RecruiterScope` | `tenant`, `pods` (a frozenset, empty at Carbon Bank), `clearance` | a verified recruiter token, or a job row |
-| `ShortlistScope` | `tenant`, published `shortlist`, optional `redeeming_grant` | a verified guest token or continuation, with the exact verified link ID added only for redemption |
+| `ShortlistScope` | `tenant`, published `shortlist` | a verified guest token |
 | `ReviewerActorScope` | `tenant`, `actor` | a verified local Reviewer session |
 
 A Scope is a plain frozen value. A job row stores the enqueuing Recruiter's Scope, and the worker
@@ -39,8 +39,8 @@ Recruiter's Clearance is the highest tier they may see.
 
 A store takes a `Database` and opens one `database.transaction(scope)` per port method. Put every
 statement that must be atomic inside one method. The transaction sets `app.tenant_id`,
-`app.pod_ids`, `app.clearance`, `app.shortlist_id`, `app.actor_id`, `app.debrief_actor_id` and
-`app.redeeming_grant_id` with `set_config(..., true)` before the first statement. A setting the
+`app.pod_ids`, `app.clearance`, `app.shortlist_id`, `app.actor_id` and `app.debrief_actor_id`
+with `set_config(..., true)` before the first statement. A setting the
 Scope does not grant is `''`. Never open a connection yourself,
 and never name a setting: `tests/test_conventions.py` fails on both outside
 `adapters/postgres/__init__.py`. Scorecards supplies the verified Recruiter actor as

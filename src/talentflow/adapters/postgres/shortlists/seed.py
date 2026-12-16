@@ -67,7 +67,7 @@ _FIXTURES = {
   "SI_BASE_R2": _Fixture(
     _REF, "ssl_7f2pk4x8", "cand_9v3bn8h6", revision=2, page_four_suffix="Revision two rehearsal"
   ),
-  "SI_OTHER_PACKET": _Fixture(
+  "SI_OTHER_PUBLICATION": _Fixture(
     _REF, "ssl_6b3zr7j2", "cand_8n9xr7b2", page_four_suffix="Separate publication control"
   ),
   "SI_OTHER_POD": _Fixture(_OTHER, "ssl_3v6nb2w9", "cand_4c8gv2d6"),
@@ -123,7 +123,7 @@ def seed_stage05(database: Database) -> None:
   _write_fixtures(
     database,
     REFERENCE_SCOPE,
-    ("SI_BASE_R1", "SI_OTHER_PACKET", "SI_WITHDRAWN", "SI_SEEDED_WITHDRAWN"),
+    ("SI_BASE_R1", "SI_OTHER_PUBLICATION", "SI_WITHDRAWN", "SI_SEEDED_WITHDRAWN"),
   )
   _write_fixtures(database, OTHER_POD_SCOPE, ("SI_OTHER_POD",))
   seed_carbon_control(database)

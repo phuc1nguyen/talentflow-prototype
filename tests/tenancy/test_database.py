@@ -57,12 +57,12 @@ def test_an_actor_scope_clears_other_fields_and_does_not_persist(database: Datab
            app.debrief_actor_id()
   """)
   reviewer = ReviewerActorScope(CARBON_BANK, ActorId("act_reviewer"))
-  shortlist = ShortlistScope(CARBON_BANK, ShortlistId("shl_packet"))
+  shortlist = ShortlistScope(CARBON_BANK, ShortlistId("shl_publication"))
   debrief_actor = ActorId("act_debrief")
   with database.transaction(reviewer, debrief_actor=debrief_actor) as connection:
     assert tuple(connection.execute(context).one()) == ("act_reviewer", None, None, [], None)
   with database.transaction(shortlist, debrief_actor=debrief_actor) as connection:
-    assert tuple(connection.execute(context).one()) == (None, "shl_packet", None, [], None)
+    assert tuple(connection.execute(context).one()) == (None, "shl_publication", None, [], None)
   with database.transaction(recruiter(tenant=CARBON_BANK)) as connection:
     assert tuple(connection.execute(context).one()) == (None, None, 3, [], None)
 

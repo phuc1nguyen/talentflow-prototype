@@ -42,11 +42,11 @@ def verifier(request: Request) -> TokenVerifier:
   return tokens
 
 
-def require_same_origin(request: Request, *, allow_opaque: bool = False) -> None:
+def require_same_origin(request: Request) -> None:
   """Refuse a state-changing browser request that another origin started.
 
   SameSite=Strict keeps cookies off cross-site requests; this also refuses a sibling origin on the
-  same site. `allow_opaque` accepts the `null` Origin that a `no-referrer` page sends.
+  same site.
   """
   if request.method in SAFE_METHODS:
     return
@@ -54,8 +54,6 @@ def require_same_origin(request: Request, *, allow_opaque: bool = False) -> None
   sites = request.headers.getlist("sec-fetch-site")
   own = f"{request.url.scheme}://{request.url.netloc}"
   if origins == [own] and sites in ([], ["same-origin"]):
-    return
-  if allow_opaque and origins == ["null"] and sites == ["same-origin"]:
     return
   raise HTTPException(status.HTTP_403_FORBIDDEN)
 
