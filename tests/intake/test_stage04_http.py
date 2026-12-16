@@ -225,6 +225,30 @@ def test_browser_receipt_links_to_job_status(demo: Demo) -> None:
   assert job.headers["cache-control"] == "no-store"
 
 
+def test_the_intake_page_uploads_a_cv_with_a_consent_checkbox(
+  demo: Demo, postgres: Postgres
+) -> None:
+  recruiter = demo.browser("SI_RECRUITER")
+  page = recruiter.get("/intake/")
+  assert 'action="/intake/uploads" enctype="multipart/form-data"' in page.text
+  fields = upload_fields() | {"requisition": SI_SHARE, "pdpa_consent": "recorded"}
+  del fields["pdpa_consent_ts"]
+  files = {"cv": (FILENAME, _pdf(), "application/pdf")}
+  accept = FORM_HEADERS | {"Accept": "text/html"}
+
+  unconsented = {name: value for name, value in fields.items() if name != "pdpa_consent"}
+  refused = recruiter.post("/intake/uploads", headers=accept, data=unconsented, files=files)
+  assert refused.status_code == 422
+  accepted = recruiter.post("/intake/uploads", headers=accept, data=fields, files=files)
+  assert accepted.status_code == 202
+  assert "Check job status" in accepted.text
+  replayed = recruiter.post("/intake/uploads", headers=accept, data=fields, files=files)
+  assert replayed.headers["location"] == accepted.headers["location"]
+  with postgres.bypassing_rls() as connection:
+    stamped = connection.execute(text("SELECT count(*) FROM intake_cv_uploads")).scalar_one()
+  assert stamped == 1
+
+
 def test_recruiter_routes_need_a_token_and_a_same_origin_form(
   demo: Demo, postgres: Postgres
 ) -> None:

@@ -8,9 +8,12 @@ status: active
 # Intake
 
 Intake owns the Requisition, the CV bytes and filename, and the consented upload. A signed-in
-Recruiter, whose token's `sub` becomes the uploading actor, sends a CV one of two ways. The
-Intake page lists the Sample CVs and posts one to `/intake/samples`. Scripts and tests post one
-PDF in a multipart request to `/intake/requisitions/{id}/uploads`, which the page no longer shows. A cookie-authenticated upload must come from the app's own origin. Consent is an explicit timestamp with an offset.
+Recruiter, whose token's `sub` becomes the uploading actor, sends a CV one of three ways. The
+Intake page lists the Sample CVs and posts one to `/intake/samples`. Its upload form posts a PDF,
+the name parts, the Requisition, the tier and a consent checkbox to `/intake/uploads`; like a
+sample, consent is the server's time when Upload is first pressed. Scripts and tests post one PDF
+in a multipart request to `/intake/requisitions/{id}/uploads`, where consent is an explicit
+timestamp with an offset. A cookie-authenticated upload must come from the app's own origin.
 Structured names are normalized and have accent-free variants for redaction. Intake keeps
 the original file bytes upstream and only queues after validating the request.
 
