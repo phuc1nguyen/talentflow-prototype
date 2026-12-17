@@ -8,7 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from talentflow.adapters.http.auth import SignedInRecruiter
 from talentflow.adapters.http.pages import RecruiterPages
-from talentflow.adapters.telemetry.console import figures, scoped_events
+from talentflow.adapters.telemetry.console import figures, scoped_events, scorecard_figures
 
 pages = RecruiterPages(__name__, label="Events")
 SHOWN = 100
@@ -23,7 +23,11 @@ def _render(request: Request, recruiter: SignedInRecruiter, template: str) -> HT
   if recruiter is None or not isinstance(path, Path):
     return pages.render(request, template, rows=None)
   rows = scoped_events(path, recruiter.scope)
-  return pages.render(request, template, rows=rows[:SHOWN], total=len(rows), figures=figures(rows))
+  sections = (
+    ("04 CV Screening figures", figures(rows)),
+    ("07 Blind Scorecards figures", scorecard_figures(rows)),
+  )
+  return pages.render(request, template, rows=rows[:SHOWN], total=len(rows), sections=sections)
 
 
 @pages.router.get("/")
