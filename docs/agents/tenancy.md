@@ -100,6 +100,25 @@ Every Candidate, CV upload, Evaluation, Disposition and approval policy needs a 
 Client Pod, so an `AdminScope` reads none of those rows; `tests/test_admin_scope.py` proves it
 with seeded rows. An Admin sees operations, not people.
 
+## The AI scoring switch
+
+Each Tenant has one AI scoring switch, `tenants.ai_scoring_enabled`, on by default. The
+`AiScoringSwitch` port (`core/tenancy/switch.py`) reads it under any Scope, since every Scope
+reads its own Tenant's row, and lets the Tenant's Admin set it.
+`adapters/postgres/tenancy/switch.py` implements it, and `ai_scoring_enabled(connection, tenant)`
+reads it on a caller's scoped connection, so the screening worker reads it in the same transaction
+as the CV ([screening](screening.md)). A row the scope cannot read counts as off.
+
+The Admin flips it on `/admin/tenancy/`. Setting it to the value it already has changes nothing and
+emits nothing. A change emits, after commit:
+
+| Event | Trigger | Context | Properties |
+| :--- | :--- | :--- | :--- |
+| `tenancy.ai_scoring_switched` | `switch_ai_scoring` | the Tenant, no Client Pod | `actor`, `enabled` |
+
+While it is off, Intake and Screening show the Tenant's Recruiters a notice
+(`layouts/_ai_scoring_notice.html`, fed by `ai_scoring_off` in `adapters/http/tenancy/`).
+
 ## Locked Candidates
 
 Row-level security filters rows, not columns, so a Candidate is two tables, and both are hidden

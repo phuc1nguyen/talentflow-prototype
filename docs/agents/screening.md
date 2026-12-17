@@ -23,6 +23,13 @@ the lease token, attempt and expiry again before it records completion and one a
 or a manual-triage reason. An abandoned lease triggers a retry. After the third expired attempt
 the job moves to manual triage.
 
+The input transaction also reads the Tenant's AI scoring switch (`ScreeningInput.ai_scoring_enabled`,
+[tenancy](tenancy.md#the-ai-scoring-switch)). While it is off, `run_once` finishes the job as
+manual triage with `ai_disabled` before the processor runs, so the CV reaches neither Redaction nor
+a model and no score is made up: the same path a model outage takes. The switch is read for every
+job, so jobs already queued when it goes off are triaged too, within one poll, and a job already
+running finishes. Jobs of the other Tenant are untouched.
+
 The local worker extracts every page of a text-layer PDF in order. It applies the existing model redaction
 profile before any model receives text. Models sit behind the `Inference` port in
 `core/screening/inference.py`. An adapter returns a `Reply`: an outcome, which is `Scored` (the
@@ -119,7 +126,7 @@ event the sink fails to take, so telemetry never fails the work it reports.
 | `screening.evaluation_scored` | none | job, candidate, requisition | `band`, `score`, `matched_criteria`, `missing_criteria`, `page_count`, `text_page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
 | `screening.evaluation_unusable` | none | job, candidate, requisition | `reason` (`UnusableReason`), `page_count`, `text_page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
 | `screening.inference_unavailable` | none | job, candidate, requisition | `reason` (`UnavailableReason`), `page_count`, `text_page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
-| `screening.job_triaged` | none | job, candidate, requisition when the input was read | `reason` (`TriageReason`): `input_unavailable`, `unreadable_pdf`, `model_input_refused`, `invalid_model_input` or `attempts_exhausted` |
+| `screening.job_triaged` | none | job, candidate, requisition when the input was read | `reason` (`TriageReason`): `ai_disabled`, `input_unavailable`, `unreadable_pdf`, `model_input_refused`, `invalid_model_input` or `attempts_exhausted` |
 | `screening.disposition_saved` | `save_disposition` | job, actor | `decision` |
 | `screening.revision_approved` | `approve_revision` | job, source_shortlist, actor | none |
 | `screening.approval_refused` | `approve_revision` | job, actor | `reason` (`ReviewFailure`) |
