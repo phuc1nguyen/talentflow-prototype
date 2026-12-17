@@ -106,6 +106,8 @@ class _Run:
   backed: bool
   """Whether the last filled area or image drawn under its middle, before it, was opaque and not
   white."""
+  drawn: bool
+  """False inside an XObject other than a form or an image, which viewers do not draw."""
   characters: int
   """Shown codes other than spaces."""
 
@@ -125,6 +127,7 @@ HIDDEN: dict[str, Callable[[_Run, _PageFacts], bool]] = {
   ),
   "tiny": lambda run, _: run.size < SMALLEST_VISIBLE_SIZE,
   "off_page": lambda run, _: not _inside(run.clip, run.x0, run.y),
+  "undrawn": lambda run, _: not run.drawn,
   # Black text this transparent blends to near-white over a white page.
   "transparent": lambda run, _: run.alpha <= 1 - NEAR_WHITE,
   # A scan's OCR layer is invisible by design; the image under it is what a reader sees.
@@ -294,6 +297,7 @@ class _Graphics:
   components: int | None = 1
   alpha: float = 1
   mode: int = 0
+  drawn: bool = True
   font: _Font = field(default_factory=_Font)
   size: float = 0
   char_spacing: float = 0
@@ -345,25 +349,28 @@ class _Walk:
     xobject = _entry(self.resources, "/XObject", name)
     if not isinstance(xobject, StreamObject):
       return
-    match xobject.get("/Subtype"):
+    match _resolved(xobject.get("/Subtype")):
       case "/Image":
         self._image()
       case "/Form":
-        self._form(xobject)
-      case _:
+        self._form(xobject, drawn=True)
+      case None:  # pypdf extracts nothing from an XObject without a subtype
         pass
+      case _:
+        self._form(xobject, drawn=False)
 
   def _image(self) -> None:
     box = self._box(0, 0, 1, 1)
     self.images.append(box)
     self.painted.append((box, True))
 
-  def _form(self, form: StreamObject) -> None:
+  def _form(self, form: StreamObject, *, drawn: bool) -> None:
     if id(form) in self.forms or len(self.forms) >= FORM_DEPTH_MAX:
       raise ValueError("form XObjects nest in a cycle or too deep")
     outer = self.resources, self.state, self.saved, self.subpaths
     matrix = _numbers(_array(form.get("/Matrix")), 6)
-    self.state = replace(self.state, ctm=_multiply(_matrix(matrix or IDENTITY), self.state.ctm))
+    ctm = _multiply(_matrix(matrix or IDENTITY), self.state.ctm)
+    self.state = replace(self.state, ctm=ctm, drawn=self.state.drawn and drawn)
     if (bbox := _numbers(_array(form.get("/BBox")), 4)) is not None:
       self.state.clip = _intersect(self.state.clip, self._box(*bbox))
     resources = _resolved(form.get("/Resources"))
@@ -408,6 +415,7 @@ class _Walk:
         state.alpha,
         state.clip,
         self._backed((x0 + x1) / 2, y + size / 3),
+        state.drawn,
         characters,
       )
     )
