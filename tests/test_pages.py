@@ -21,7 +21,6 @@ from talentflow.adapters.http.pages import (
   nav,
 )
 from talentflow.core.identity import Recruiter, Rejection, Reviewer
-from talentflow.core.tenancy import RecruiterScope
 
 client = TestClient(create_app())
 GUEST_REVIEW = "/guest/sharing/a-guest-review-link-token"
@@ -45,12 +44,11 @@ def test_the_walk_finds_the_modules_and_the_guest_review_page() -> None:
   assert "sharing" in guest
 
 
-def test_the_navigation_offers_the_stage_04_and_05_modules_but_not_scorecards() -> None:
+def test_the_navigation_offers_the_stage_04_and_05_modules() -> None:
   response = client.get(nav()[0].href)
 
   assert [item.label for item in nav()] == ["Intake", "Screening", "Sharing", "Events"]
   assert ">Sharing</a>" in response.text
-  assert ">Scorecards</a>" not in response.text
 
 
 @pytest.mark.parametrize("item", nav(), ids=lambda item: item.label)
@@ -160,7 +158,6 @@ class OneRecruiter:
 
   def __init__(self, alias: str) -> None:
     actor = ACTORS[alias]
-    assert isinstance(actor.scope, RecruiterScope)
     self.signed_in = Recruiter(actor.actor_id, actor.scope)
 
   def recruiter(self, token: str) -> Recruiter | Rejection:

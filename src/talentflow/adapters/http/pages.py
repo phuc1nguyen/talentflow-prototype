@@ -124,7 +124,7 @@ class RecruiterPages:
     self.templates = Jinja2Templates(env=_environment(Path(str(files(package))) / "templates"))
 
   def render(self, request: Request, template: str, **context: Any) -> HTMLResponse:
-    """A handler may override what `frame()` gives the layout, as scorecards does `signed_in`."""
+    """A handler may override what `frame()` gives the layout, such as `signed_in`."""
     context = frame(request) | {"section": NavItem(self.label, f"/{self.module}/")} | context
     return self.templates.TemplateResponse(request, template, context, headers=AUTH_HEADERS)
 

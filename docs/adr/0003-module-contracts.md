@@ -117,10 +117,10 @@ as #7 settled.
 
 `core/scorecards` may read a Shortlist only through Sharing's `ApprovedShortlists` port, so a
 Reviewer only ever sees guest-redacted pages. The import contract that guards Sharing guards
-Scorecards too. Today 07 reads no Shortlist: its Panels are seeded by tests from
-`tests/support.py` and show a synthetic dossier. 07 is under development, hidden from the
-navigation, and will be reworked to match #25: a BARS Rubric per Requisition, a blind Panel, Reveal,
-a locked Debrief, and a scorecard grant on the same 72-hour guest token for client Reviewers.
+Scorecards too. Today `core/scorecards` is empty: the first build rested on assumed answers and
+was removed (#26). It will be rebuilt to match #25: a BARS Rubric per Requisition, a blind Panel,
+Reveal, a locked Debrief, and a scorecard grant on the same 72-hour guest token for client
+Reviewers.
 
 ## Consequences
 

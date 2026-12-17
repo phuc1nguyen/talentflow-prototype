@@ -37,7 +37,6 @@ class RefKind(StrEnum):
   source_shortlist = "ssl"
   panel = "pan"
   rubric = "rub"
-  interview = "int"
   scorecard = "scd"
 
 

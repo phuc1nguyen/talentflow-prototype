@@ -21,7 +21,7 @@ Review Links.
 
 Both use Ed25519 and issuer `talentflow`. The recruiter and guest key families are separate.
 A `Recruiter` is the actor id from `sub` and the `RecruiterScope`. Every audit column that records
-who acted (Dispositions, Shortlist approvals, sharing publications, scorecard debriefs) takes
+who acted (Dispositions, Shortlist approvals, sharing publications) takes
 `recruiter.actor`. A recruiter token without a valid `act_` id in `sub` is refused as `bad_claims`.
 
 A guest token lives at most 72 hours from its signed `iat` to `exp`. The sharing issuer calls
@@ -113,11 +113,3 @@ check, and picking, refusing and signing out on `/sign-in`. `tests/identity/test
 picks each Recruiter account on the app `build_app` serves against Postgres and checks the cookie's
 verified scope. `tests/support.py` mints a token for each synthetic actor in `ACTORS`, most of which
 are not demo accounts, and its `sign_in` puts the token in the client's cookie.
-
-## Panel Reviewers
-
-Scorecards has a second kind of actor, the assigned panel Reviewer, a `ReviewerActorScope`. No
-credential names one until the scorecard grant on the guest token (#25) lands. Until then the
-scorecards adapter's `panel_reviewer` dependency names nobody, so reviewer routes answer 401, and
-the scorecards HTTP tests override it to act as a synthetic Reviewer. See
-[the scorecards guide](scorecards.md).
