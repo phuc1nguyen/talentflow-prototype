@@ -1,4 +1,5 @@
-"""Scoped workbench, advisory Evaluation and explicit recruiter review."""
+"""Scoped workbench, advisory Evaluation and explicit recruiter review, and the Tenant's queue with
+Retry for its Admin."""
 
 from dataclasses import dataclass
 from typing import Annotated
@@ -8,14 +9,14 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
 
-from talentflow.adapters.http.auth import RecruiterAuth, SignedInRecruiter
-from talentflow.adapters.http.pages import AUTH_HEADERS, RecruiterPages
+from talentflow.adapters.http.auth import AdminAuth, RecruiterAuth, SignedInRecruiter
+from talentflow.adapters.http.pages import AUTH_HEADERS, AdminPages, RecruiterPages
 from talentflow.adapters.http.screening.evidence import evidence_view
 from talentflow.adapters.http.tenancy import ai_scoring_off
 from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
 from talentflow.core.identity import Recruiter
 from talentflow.core.screening.model import Band
-from talentflow.core.screening.queue import JobState
+from talentflow.core.screening.queue import JobState, TenantQueue, TriageReason
 from talentflow.core.screening.review import (
   MAX_RATIONALE_LENGTH,
   MIN_REASONED_RATIONALE_LENGTH,
@@ -30,6 +31,7 @@ from talentflow.core.screening.review import (
 from talentflow.core.tenancy import JobId
 
 pages = RecruiterPages(__name__, label="Screening")
+admin_pages = AdminPages(__name__, label="Queue")
 _RELEASE_REFUSED = (
   "This CV could not be prepared for Guest Review. Review the original CV in the authorized "
   "workspace and upload a corrected CV for approval. Your disposition was saved."
@@ -42,6 +44,7 @@ class _Screening:
   approvals: ScreeningApprovals
   queue: PostgresJobQueue
   subjects: JobSubjects
+  tenant_queue: TenantQueue
 
 
 def configure_screening(
@@ -51,8 +54,9 @@ def configure_screening(
   approvals: ScreeningApprovals,
   queue: PostgresJobQueue,
   subjects: JobSubjects,
+  tenant_queue: TenantQueue,
 ) -> None:
-  app.state.screening = _Screening(store, approvals, queue, subjects)
+  app.state.screening = _Screening(store, approvals, queue, subjects, tenant_queue)
 
 
 def _store(request: Request) -> _Screening | None:
@@ -271,3 +275,33 @@ async def approve(
       _render_detail, request, job_id, recruiter, approval_error=_RELEASE_REFUSED
     )
   return _finish(request, job_id, outcome if isinstance(outcome, ReviewFailure) else None)
+
+
+@admin_pages.router.get("/", name="screening_admin_queue")
+def admin_queue(request: Request, admin: AdminAuth) -> HTMLResponse:
+  store = _store(request)
+  return admin_pages.render(
+    request,
+    "home.html",
+    jobs=store.tenant_queue.jobs(admin.scope) if store is not None else None,
+    ai_scoring_off=ai_scoring_off(request, admin.scope),
+    ai_disabled=TriageReason.ai_disabled,
+  )
+
+
+@admin_pages.router.post("/jobs/{job_id}/retry")
+async def retry(request: Request, job_id: JobPath, admin: AdminAuth) -> RedirectResponse:
+  retried = await run_in_threadpool(
+    _required_store(request).tenant_queue.retry, admin.scope, admin.actor, job_id
+  )
+  if retried is None:
+    raise HTTPException(
+      status.HTTP_409_CONFLICT,
+      detail="Only a job in manual triage for a retryable reason can be retried.",
+      headers=AUTH_HEADERS,
+    )
+  return RedirectResponse(
+    request.app.url_path_for("screening_admin_queue"),
+    status_code=status.HTTP_303_SEE_OTHER,
+    headers=AUTH_HEADERS,
+  )

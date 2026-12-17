@@ -119,12 +119,13 @@ def utc_iso(moment: datetime) -> str:
   return moment.astimezone(UTC).isoformat()
 
 
-def _environment(page_dir: Path) -> jinja2.Environment:
-  """Layouts load first, so a module's template cannot shadow `recruiter.html`. Every page shows a
-  time with the `when` macro in `layouts/_time.html`, built on the `ict` and `utc_iso` filters."""
+def _environment(*page_dirs: Path) -> jinja2.Environment:
+  """Layouts load first, so a module's template cannot shadow `recruiter.html`; then each of
+  `page_dirs` in order. Every page shows a time with the `when` macro in `layouts/_time.html`,
+  built on the `ict` and `utc_iso` filters."""
   environment = jinja2.Environment(
     loader=jinja2.ChoiceLoader(
-      [jinja2.FileSystemLoader(LAYOUTS), jinja2.FileSystemLoader(page_dir)]
+      [jinja2.FileSystemLoader(LAYOUTS), jinja2.FileSystemLoader(list(page_dirs))]
     ),
     autoescape=True,
     undefined=jinja2.StrictUndefined,
@@ -151,15 +152,15 @@ class RecruiterPages:
 
 class AdminPages:
   """A module's pages for its Tenant's Admin: router at `/admin/<module>`, templates in
-  `<module>/templates/admin/`, each extending `admin.html`. Every route declares `AdminAuth`."""
+  `<module>/templates/admin/`, each extending `admin.html`, which may include the module's own
+  partials from `<module>/templates/`. Every route declares `AdminAuth`."""
 
   def __init__(self, package: str, *, label: str) -> None:
     self.module = package.rsplit(".", 1)[-1]
     self.label = label
     self.router = APIRouter(prefix=f"/admin/{self.module}", include_in_schema=False)
-    self.templates = Jinja2Templates(
-      env=_environment(Path(str(files(package))) / "templates" / "admin")
-    )
+    templates = Path(str(files(package))) / "templates"
+    self.templates = Jinja2Templates(env=_environment(templates / "admin", templates))
 
   def render(self, request: Request, template: str, **context: Any) -> HTMLResponse:
     section = NavItem(self.label, f"/admin/{self.module}/")

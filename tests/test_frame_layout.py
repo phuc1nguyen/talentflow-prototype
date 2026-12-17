@@ -3,7 +3,8 @@
 The app runs on uvicorn against a migrated test database seeded with enough CV jobs that the
 Screening list scrolls, and two screened jobs per Tenant: one with the mock's Evaluation and one
 whose Evidence quotes run for hundreds of characters.
-Each case opens a page as a Silico or a Carbon Bank Recruiter and scrolls it to the bottom.
+Each case opens a page as a Silico or a Carbon Bank Recruiter, or that Tenant's Admin for an Admin
+page, and scrolls it to the bottom.
 """
 
 import threading
@@ -39,7 +40,9 @@ from support import (
 
 from talentflow.__main__ import build_app
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
-from talentflow.adapters.http.auth import RECRUITER_COOKIE
+from talentflow.adapters.http.auth import ADMIN_COOKIE, RECRUITER_COOKIE
+from talentflow.adapters.identity.demo_accounts import ADMINS
+from talentflow.adapters.identity.tokens import ADMIN_LIFETIME, sign_admin
 from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.screening import PostgresJobQueue
@@ -109,6 +112,7 @@ AUDIT = """async () => {
 class Site:
   url: str
   tokens: dict[str, str]
+  admin_tokens: dict[str, str]
   screened: dict[str, str]
   long_quotes: dict[str, str]
 
@@ -163,6 +167,10 @@ def site(
   app = build_app(app_settings(postgres, token_keys, tmp_path_factory.mktemp("keys")), MemorySink())
   database = Database(postgres.app_url)
   tokens = {alias: recruiter_token(token_keys, alias) for alias in TENANTS}
+  admin_tokens = {
+    alias: sign_admin(token_keys.admin, account.admin, lifetime=ADMIN_LIFETIME)
+    for alias, account in zip(TENANTS, ADMINS, strict=True)
+  }
   screened: dict[str, str] = {}
   long_quotes: dict[str, str] = {}
   with TestClient(app, base_url=ORIGIN) as browser:
@@ -183,7 +191,7 @@ def site(
     assert thread.is_alive(), "uvicorn stopped before it started"
     threading.Event().wait(0.05)
   port = server.servers[0].sockets[0].getsockname()[1]
-  yield Site(f"http://127.0.0.1:{port}", tokens, screened, long_quotes)
+  yield Site(f"http://127.0.0.1:{port}", tokens, admin_tokens, screened, long_quotes)
   server.should_exit = True
   thread.join(timeout=10)
 
@@ -198,7 +206,12 @@ def chromium() -> Iterator[Browser]:
 
 def measure(chromium: Browser, site: Site, alias: str, path: str, size: tuple[int, int]) -> Any:
   context = chromium.new_context(viewport={"width": size[0], "height": size[1]})
-  context.add_cookies([{"name": RECRUITER_COOKIE, "value": site.tokens[alias], "url": site.url}])
+  cookie = (
+    (ADMIN_COOKIE, site.admin_tokens[alias])
+    if path.startswith("/admin/")
+    else (RECRUITER_COOKIE, site.tokens[alias])
+  )
+  context.add_cookies([{"name": cookie[0], "value": cookie[1], "url": site.url}])
   page = context.new_page()
   response = page.goto(site.url + path)
   assert response is not None and response.status == 200, path
@@ -217,7 +230,16 @@ def unmoved(before: list[float], after: list[float]) -> bool:
 @pytest.mark.parametrize("alias", TENANTS)
 @pytest.mark.parametrize(
   "page",
-  ["screening list", "filtered list", "screening job", "long quotes", "intake", "scorecards"],
+  [
+    "screening list",
+    "filtered list",
+    "screening job",
+    "long quotes",
+    "intake",
+    "scorecards",
+    "admin tenant",
+    "admin queue",
+  ],
 )
 def test_the_frame_keeps_its_layout_rules(
   chromium: Browser, site: Site, alias: str, page: str, size: tuple[int, int]
@@ -229,11 +251,13 @@ def test_the_frame_keeps_its_layout_rules(
     "long quotes": site.long_quotes[alias],
     "intake": "/intake/",
     "scorecards": "/scorecards/",
+    "admin tenant": "/admin/tenancy/",
+    "admin queue": "/admin/screening/",
   }[page]
   measured = measure(chromium, site, alias, path, size)
   height = measured["viewport"][1]
 
-  if page in ("screening list", "filtered list", "long quotes"):
+  if page in ("screening list", "filtered list", "long quotes", "admin queue"):
     assert measured["scrolled"] > 0, f"the seeded {page} page must be long enough to scroll"
   assert measured["overflow_x"] <= 0, "the page scrolls sideways"
   rail_top, rail_bottom = measured["rail"]

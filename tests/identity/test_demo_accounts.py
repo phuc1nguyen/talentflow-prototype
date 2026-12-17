@@ -8,6 +8,7 @@ from support import Postgres, TokenKeys, app_settings, seed_requisitions
 
 from talentflow.__main__ import build_app
 from talentflow.adapters.http.auth import ADMIN_COOKIE, RECRUITER_COOKIE
+from talentflow.adapters.http.pages import admin_nav
 from talentflow.adapters.identity.demo_accounts import (
   ADMINS,
   RECRUITERS,
@@ -53,6 +54,6 @@ def test_picking_an_admin_account_lands_in_the_admin_pages_of_its_tenant(
     token = browser.cookies[ADMIN_COOKIE]
 
   assert token_keys.verifier().admin(token) == account.admin
-  assert (picked.status_code, picked.url.path) == (200, "/admin/tenancy/")
+  assert (picked.status_code, picked.url.path) == (200, admin_nav()[0].href)
   assert account.name in picked.text
   assert RECRUITER_COOKIE not in picked.headers.get("set-cookie", "")
