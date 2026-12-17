@@ -69,6 +69,8 @@ COLUMN_MIN_SHARE = 0.2
 EDGE_LINES_MAX = 8
 """Lines above or below the columns, such as a full-width header, that a gutter may skip."""
 FORM_DEPTH_MAX = 16
+FORM_INVOCATIONS_MAX = 1000
+"""Form XObjects a page may draw in all, nested ones included, before it is unreadable."""
 
 type Matrix = tuple[float, float, float, float, float, float]
 type Rgb = tuple[float, float, float]

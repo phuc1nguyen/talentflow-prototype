@@ -5,8 +5,10 @@ cases from `05_tech_sandbox/sandbox/ai_kit/golden_eval_dataset.csv`.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from string import ascii_lowercase
 
 import pytest
 from make_reader_cvs import (
@@ -42,7 +44,7 @@ from support import READER_CVS, SAMPLE_CVS, reader_cv_name
 
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
 from talentflow.adapters.inference.screening.mock import DeterministicInference
-from talentflow.adapters.pdf import PdfRefusal, read_text_pages
+from talentflow.adapters.pdf import FORM_INVOCATIONS_MAX, PdfRefusal, read_text_pages
 from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.screening.inference import (
   Criterion,
@@ -277,16 +279,29 @@ def _show(text: str = HIDDEN_LINE, setup: bytes = b"", *, x: float = 50, y: floa
 SHOWN_VISIBLE = _show(VISIBLE.text, y=700)
 
 
+type Subtype = Callable[[PdfWriter], PdfObject]
+PAGE_BBOX = (0, 0, 595, 842)
+
+
+def _form_subtype(_: PdfWriter) -> PdfObject:
+  return NameObject("/Form")
+
+
 def _form(
-  writer: PdfWriter, content: bytes, resources: dict[str, PdfObject], matrix: str = "1 0 0 1 0 0"
+  writer: PdfWriter,
+  content: bytes,
+  resources: dict[str, PdfObject],
+  matrix: str = "1 0 0 1 0 0",
+  subtype: Subtype = _form_subtype,
+  bbox: tuple[float, float, float, float] = PAGE_BBOX,
 ) -> IndirectObject:
   form = DecodedStreamObject()
   form.update(
     _names(
       {
         "/Type": NameObject("/XObject"),
-        "/Subtype": NameObject("/Form"),
-        "/BBox": ArrayObject(NumberObject(n) for n in (0, 0, 595, 842)),
+        "/Subtype": subtype(writer),
+        "/BBox": ArrayObject(FloatObject(n) for n in bbox),
         "/Matrix": ArrayObject(FloatObject(n) for n in matrix.split()),
         "/Resources": _names(resources),
       }
@@ -296,12 +311,19 @@ def _form(
   return _object(writer, form)
 
 
-def _with_form(content: bytes, matrix: str = "1 0 0 1 0 0") -> bytes:
+def _with_form(
+  content: bytes,
+  matrix: str = "1 0 0 1 0 0",
+  subtype: Subtype = _form_subtype,
+  bbox: tuple[float, float, float, float] = PAGE_BBOX,
+  page: bytes = SHOWN_VISIBLE + b"q /Fm1 Do Q\n",
+) -> bytes:
   def resources(writer: PdfWriter) -> dict[str, PdfObject]:
     font = _names({"/F1": _object(writer, helvetica())})
-    return {"/XObject": _names({"/Fm1": _form(writer, content, {"/Font": font}, matrix)})}
+    form = _form(writer, content, {"/Font": font}, matrix, subtype, bbox)
+    return {"/XObject": _names({"/Fm1": form})}
 
-  return _raw(SHOWN_VISIBLE + b"q /Fm1 Do Q\n", resources)
+  return _raw(page, resources)
 
 
 def _reads_as_before(content: bytes) -> None:
@@ -398,14 +420,19 @@ def test_a_white_box_painted_over_a_dark_box_leaves_white_text_on_it_hidden() ->
   assert read_text_pages(pdf(page)) is PdfRefusal.hidden_text
 
 
-def _type0(writer: PdfWriter) -> dict[str, PdfObject]:
-  """An Identity-H font whose /W names each printable width, through indirect objects."""
+def _type0(first: int = 0x20) -> Resources:
+  """An Identity-H font whose code `first` draws a space and whose /W names each printable width,
+  through indirect objects."""
+  return lambda writer: _type0_font(writer, first)
+
+
+def _type0_font(writer: PdfWriter, first: int) -> dict[str, PdfObject]:
   widths = ArrayObject(
     [
-      NumberObject(32),
+      NumberObject(first),
       _object(writer, ArrayObject([NumberObject(278)])),
-      NumberObject(33),
-      NumberObject(126),
+      NumberObject(first + 1),
+      NumberObject(first + 94),
       _object(writer, NumberObject(500)),
     ]
   )
@@ -428,8 +455,8 @@ def _type0(writer: PdfWriter) -> dict[str, PdfObject]:
   to_unicode.set_data(
     b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /T def "
     b"1 begincodespacerange <0000> <FFFF> endcodespacerange "
-    b"1 beginbfrange <0020> <007E> <0020> endbfrange endcmap "
-    b"CMapName currentdict /CMap defineresource pop end end"
+    b"1 beginbfrange <%04X> <%04X> <0020> endbfrange endcmap "
+    b"CMapName currentdict /CMap defineresource pop end end" % (first, first + 94)
   )
   font = _names(
     {
@@ -448,7 +475,7 @@ def test_type0_text_is_placed_by_its_cid_widths() -> None:
   ops = [b"BT /F2 10 Tf 50 780 Td"]
   for word in EXPERIENCE[2].split():
     ops.append(b"<%s> Tj" % "".join(f"{ord(c):04X}" for c in word + " ").encode())
-  content = _raw(b"\n".join([*ops, b"ET"]), _type0)
+  content = _raw(b"\n".join([*ops, b"ET"]), _type0())
 
   _reads_as_before(content)
 
@@ -601,3 +628,208 @@ def test_text_in_a_negative_font_size_is_read() -> None:
   content = _raw(SHOWN_VISIBLE + b"BT /F1 -10 Tf 300 600 Td (%s) Tj ET" % HIDDEN_LINE.encode())
 
   _reads_as_before(content)
+
+
+@dataclass(frozen=True)
+class Cipher:
+  """A font whose shown bytes differ from the text it draws, so only its encoding reads them."""
+
+  resources: Resources
+  encode: Callable[[str], bytes]
+  reads: Callable[[str], str]
+
+
+def _octal(data: bytes) -> bytes:
+  return b"".join(b"\\%03o" % byte for byte in data)
+
+
+def _lowercase(writer: PdfWriter) -> dict[str, PdfObject]:
+  """Helvetica whose codes A to Z draw a to z."""
+  font = helvetica()
+  font[NameObject("/Encoding")] = _names(
+    {
+      "/Type": NameObject("/Encoding"),
+      "/BaseEncoding": NameObject("/WinAnsiEncoding"),
+      "/Differences": ArrayObject(
+        [NumberObject(ord("A")), *(NameObject(f"/{letter}") for letter in ascii_lowercase)]
+      ),
+    }
+  )
+  return {"/Font": _names({"/F2": _object(writer, font)})}
+
+
+CIPHERS = (
+  pytest.param(
+    Cipher(_lowercase, lambda text: _octal(text.upper().encode("ascii")), str.lower),
+    id="differences",
+  ),
+  pytest.param(
+    Cipher(
+      _type0(0x03),
+      lambda text: _octal(b"".join((ord(char) - 0x1D).to_bytes(2) for char in text)),
+      lambda text: text,
+    ),
+    id="to-unicode",
+  ),
+)
+
+
+def _cipher_show(
+  cipher: Cipher, text: str, setup: bytes = b"", *, x: float = 50, y: float = 600
+) -> bytes:
+  return b"BT /F2 10 Tf %s %g %g Td (%s) Tj ET\n" % (setup, x, y, cipher.encode(text))
+
+
+@pytest.mark.parametrize("cipher", CIPHERS)
+def test_a_page_with_hidden_text_left_out_reads_through_its_fonts_encoding(cipher: Cipher) -> None:
+  content = _raw(
+    _cipher_show(cipher, VISIBLE.text, y=700) + _cipher_show(cipher, "xyz", b"1 g"),
+    cipher.resources,
+  )
+
+  (page,) = pages_of(content)
+
+  assert page.strip() == cipher.reads(VISIBLE.text)
+
+
+@pytest.mark.parametrize("cipher", CIPHERS)
+def test_a_two_column_page_reads_through_its_fonts_encoding(cipher: Cipher) -> None:
+  rows = [
+    _cipher_show(cipher, text, x=x, y=740 - 14 * n)
+    for n, row in enumerate(TWO_COLUMN_ROWS)
+    for x, text in zip((50, 200), row, strict=True)
+    if text
+  ]
+  content = _raw(b"".join(rows), cipher.resources)
+  left = [cipher.reads(left) for left, _ in TWO_COLUMN_ROWS if left]
+  right = [cipher.reads(right) for _, right in TWO_COLUMN_ROWS if right]
+
+  (page,) = pages_of(content)
+
+  assert page.splitlines() == left + right
+
+
+RENDERED = Path(__file__).with_name("fixtures") / "rendered"
+SIDEBAR = [
+  "Skills",
+  "Python SQL Kafka Redis",
+  "Terraform",
+  "Languages",
+  "Vietnamese (native)",
+  "English (C1)",
+  "Contact",
+  " Ho Chi Minh City",
+  "References available on request",
+]
+MAIN = [
+  "Experience",
+  "Backend engineer, Synthetic Payments Co. 2023 - present",
+  "Built and ran the async job queue for payment reconciliation across three",
+  "markets.",
+  "Designed the audit trail for every ledger correction.",
+  "Data engineer, Example Ledger Ltd. 2020 - 2023",
+  "Led SQL tuning on the monthly reporting tables, cutting the close from 9 to",
+  "4 hours.",
+  "Wrote the runbook for queue b\u2026",
+  "Education",
+  "BSc Computing, 2020",
+]
+
+
+def test_a_chrome_cv_reads_its_sidebar_then_its_main_column_in_its_own_characters() -> None:
+  content = (RENDERED / "fixture-s04-rendered-chrome-cv.pdf").read_bytes()
+
+  lines = pages_of(content)[0].splitlines()
+
+  assert sorted(lines) == sorted(extracted(content)[0].splitlines())
+  sidebar, main = lines.index(SIDEBAR[0]), lines.index(MAIN[0])
+  assert lines[sidebar : sidebar + len(SIDEBAR)] == SIDEBAR
+  assert lines[main : main + len(MAIN)] == MAIN
+  assert sidebar < main
+
+
+def test_a_libreoffice_cv_reads_in_its_own_characters_without_its_shrunken_superscript() -> None:
+  content = (RENDERED / "fixture-s04-rendered-libreoffice-cv.pdf").read_bytes()
+  (extract,) = extracted(content)
+
+  (page,) = pages_of(content)
+
+  # Writer draws the 5 pt footnote mark at about 2.9 pt, under the smallest visible size.
+  assert "+84 90 000 00001" in extract
+  assert page == extract.replace("+84 90 000 00001", "+84 90 000 0000")
+
+
+def test_text_in_an_xobject_a_viewer_does_not_draw_refuses_the_cv() -> None:
+  content = _with_form(_show(), subtype=lambda _: NameObject("/PS"))
+
+  assert read_text_pages(content) is PdfRefusal.hidden_text
+
+
+def test_a_form_xobject_named_by_an_indirect_subtype_is_walked() -> None:
+  def indirect(writer: PdfWriter) -> PdfObject:
+    return _object(writer, NameObject("/Form"))
+
+  visible = _with_form(_show(), "1 0 0 1 0 -100", indirect)
+
+  assert read_text_pages(_with_form(_show(setup=b"1 g"), subtype=indirect)) is (
+    PdfRefusal.hidden_text
+  )
+  _reads_as_before(visible)
+  assert HIDDEN_LINE in pages_of(visible)[0]
+
+
+def _scan(writer: PdfWriter) -> dict[str, PdfObject]:
+  return {"/XObject": _names({"/Im1": _object(writer, scan_image())})}
+
+
+WHITE_LINE = _show(setup=b"1 g", x=150, y=400)
+
+
+@pytest.mark.parametrize(
+  "under",
+  (
+    pytest.param(b"0 0 10 10 re W n 0 g 0 0 595 842 re f", id="dark-fill-clipped-away"),
+    pytest.param(b"0 0 10 10 re W n 595 0 0 842 0 0 cm /Im1 Do", id="image-clipped-away"),
+    pytest.param(b"0 g 0 0 595 842 re 20 20 555 802 re f*", id="in-an-even-odd-frames-hole"),
+    pytest.param(b"0 g 0 0 m 2 0 l 595 842 l 593 842 l h f", id="beside-a-thin-diagonal-stripe"),
+    pytest.param(b"/Sh0 sh", id="unclipped-shading"),
+  ),
+)
+def test_white_text_beside_a_dark_area_refuses_the_cv(under: bytes) -> None:
+  content = _raw(b"q " + under + b" Q\n" + SHOWN_VISIBLE + WHITE_LINE, _scan)
+
+  assert read_text_pages(content) is PdfRefusal.hidden_text
+
+
+@pytest.mark.parametrize(
+  "under",
+  (
+    pytest.param(b"0 g 0 0 595 842 re 20 20 555 802 re f", id="in-a-nonzero-frame"),
+    pytest.param(b"0 g 100 380 m 500 380 l 500 420 l 100 420 l h f", id="on-a-drawn-band"),
+    pytest.param(b"595 0 0 842 0 0 cm /Im1 Do", id="on-an-image"),
+  ),
+)
+def test_white_text_on_a_dark_area_is_read(under: bytes) -> None:
+  content = _raw(b"q " + under + b" Q\n" + SHOWN_VISIBLE + WHITE_LINE, _scan)
+
+  _reads_as_before(content)
+  assert HIDDEN_LINE in pages_of(content)[0]
+
+
+def test_hidden_text_outside_a_form_xobjects_bbox_refuses_the_cv() -> None:
+  assert read_text_pages(_with_form(_show(), bbox=(0, 0, 100, 100))) is PdfRefusal.hidden_text
+
+
+def test_a_form_xobjects_graphics_state_ends_with_it() -> None:
+  content = _with_form(b"1 g 2 0 0 2 0 0 cm", "1 0 0 1 700 0", page=b"/Fm1 Do\n" + _show())
+
+  _reads_as_before(content)
+  assert HIDDEN_LINE in pages_of(content)[0]
+
+
+def test_a_page_drawing_form_xobjects_past_the_cap_is_unreadable() -> None:
+  def drawing(times: int) -> bytes:
+    return _with_form(b"0 g", page=SHOWN_VISIBLE + b"/Fm1 Do\n" * times)
+
+  _reads_as_before(drawing(FORM_INVOCATIONS_MAX))
+  assert read_text_pages(drawing(FORM_INVOCATIONS_MAX + 1)) is PdfRefusal.unreadable
