@@ -237,6 +237,7 @@ COURSE_IDENTITY = "talentflow.adapters.identity.course"
 SCRIPT_SUBJECTS = {
   "tests/identity/test_dev_token.py": {"dev_token"},
   "tests/screening/test_golden_cvs.py": {"golden_set", "make_golden_cvs"},
+  "tests/screening/test_golden_eval.py": {"golden_eval", "golden_set"},
   "tests/screening/test_pdf_reader.py": {"make_reader_cvs"},
   "tests/test_bp09_bench_erp.py": {"bp09_bench_erp"},
   "tests/test_bp09_vn_paysync.py": {"bp09_vn_paysync"},

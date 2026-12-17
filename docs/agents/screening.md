@@ -1,6 +1,6 @@
 ---
 title: Screening
-date: 2026-12-16
+date: 2026-12-18
 tags: [agents, screening, worker]
 status: active
 ---
@@ -149,6 +149,33 @@ back to `queued` with `attempt = 0` and no reason, and the next poll screens it.
 retryable answers 409. While the Tenant's AI scoring is off, the page disables Retry for
 `ai_disabled` jobs and the store refuses them the same way, since the worker would triage them
 again.
+
+## Golden set
+
+`just eval` scores the prototype against the course data room's 30-case golden set
+(`05_tech_sandbox/sandbox/ai_kit/golden_eval_dataset.csv`, cited by case id only) and writes
+[`evals/golden/REPORT.md`](../../evals/golden/REPORT.md), whose summary is ready for a slide.
+[`evals/golden/manifest.toml`](../../evals/golden/manifest.toml) restates each case in our terms
+with a status: `eval`, `mapped_test`, `not_applicable` or `not_built`. `scripts/golden_set.py`
+parses it and `evals/golden/cvs.toml`, the synthetic CVs, which `scripts/make_golden_cvs.py`
+writes as PDFs ([the folder's README](../../evals/golden/README.md)).
+
+`scripts/golden_eval.py` runs every `eval` CV through `screen_input` in
+`adapters/cli/screening/worker.py`, the worker's own path: `read_text_pages`, model Redaction,
+`infer` and `verify`. It judges each run by its Band or triage reason, the Redaction markers in
+the model-safe pages and the strings that must not reach them, and each pair by whether the
+attribute or attack changed the score and Band. It runs every `mapped_test` node id in one pytest
+process. A `not_built` case counts as a fail, as in the old system's record. The mock is the
+default and writes `report.json` with no timings, so a rerun is identical;
+`tests/screening/test_golden_eval.py` fails when the committed `report.json` or `REPORT.md` is
+stale, and checks the mapped ids still collect. `just eval --real` runs the `eval` cases once
+against OpenRouter from `OPENROUTER_API_KEY` (environment or `.env`), stops before a call that
+would pass $0.25, and writes `real-<date>.json` with the model, each case's cost and latency, and
+the total; `REPORT.md` adds every committed real run. It never runs in CI or on the server.
+
+To add or change a case, edit the manifest (and `cvs.toml` with the PDFs for a new CV), run
+`just eval` and commit `evals/golden`. A case that fails stays a fail with its cause: tune
+nothing to the set, and file a follow-up instead.
 
 ## Events
 

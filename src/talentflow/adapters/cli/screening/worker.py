@@ -43,8 +43,9 @@ _REFUSED = {
 }
 
 
-def _process(route: InferenceRoute, data: ScreeningInput) -> Screened:
-  """A small, text-layer-only PDF adapter for the queue runner."""
+def screen_input(route: InferenceRoute, data: ScreeningInput) -> Screened:
+  """Read the PDF's text layer, apply model Redaction, then infer and verify: the worker's whole
+  path from CV to outcome, which `just eval` also runs."""
   pages = read_text_pages(data.pdf)
   if isinstance(pages, PdfRefusal):
     return _REFUSED[pages]
@@ -78,7 +79,7 @@ def run_worker(
   events: EventSink,
 ) -> int:
   """`route` picks the model for each Candidate's Confidentiality Tier."""
-  process = partial(_process, route)
+  process = partial(screen_input, route)
   try:
     while True:
       worked = False
