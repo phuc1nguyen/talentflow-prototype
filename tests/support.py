@@ -36,6 +36,14 @@ from talentflow.core.tenancy import (
 
 ROOT = Path(__file__).parents[1]
 SAMPLE_CVS = ROOT / "src" / "talentflow" / "adapters" / "http" / "intake" / "sample_cvs"
+READER_CVS = ROOT / "tests" / "screening" / "fixtures" / "reader"
+"""The synthetic CVs `scripts/make_reader_cvs.py` writes for the PDF reader's cases."""
+
+
+def reader_cv_name(label: str) -> str:
+  return f"fixture-s04-reader-{label}-cv.pdf"
+
+
 TEMPLATE = "talentflow_template"
 OWNER = "talentflow_owner"
 APP_LOGIN = "talentflow_tester"

@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
 
-from talentflow.adapters.pdf import read_text_pages
+from talentflow.adapters.pdf import PdfRefusal, read_text_pages
 from talentflow.core.screening.inference import Inference
 from talentflow.core.screening.queue import JobQueue, Screened, TriageReason
 from talentflow.core.screening.worker import ScreeningInput, ScreeningInputs, infer, run_once
@@ -37,12 +37,17 @@ def poll_scope(text: str) -> RecruiterScope:
 
 type InferenceRoute = Callable[[ConfidentialityTier], Inference]
 
+_REFUSED = {
+  PdfRefusal.unreadable: TriageReason.unreadable_pdf,
+  PdfRefusal.hidden_text: TriageReason.hidden_text,
+}
+
 
 def _process(route: InferenceRoute, data: ScreeningInput) -> Screened:
   """A small, text-layer-only PDF adapter for the queue runner."""
   pages = read_text_pages(data.pdf)
-  if pages is None:
-    return TriageReason.unreadable_pdf
+  if isinstance(pages, PdfRefusal):
+    return _REFUSED[pages]
 
   safe = redact(pages, name=data.name, profile=Profile.model)
   if isinstance(safe, Refused):

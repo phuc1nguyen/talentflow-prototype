@@ -30,8 +30,30 @@ a model and no score is made up: the same path a model outage takes. The switch 
 job, so jobs already queued when it goes off are triaged too, within one poll, and a job already
 running finishes. Jobs of the other Tenant are untouched.
 
-The local worker extracts every page of a text-layer PDF in order. It applies the existing model redaction
-profile before any model receives text. Models sit behind the `Inference` port in
+The local worker reads every page of a text-layer PDF through `read_text_pages` in
+`adapters/pdf.py`, the reader the 05 approval also uses. The reader leaves out text a reader of the
+printed page could not see: white or near-white text with no dark area or image painted last behind
+it, text under 3 pt, text whose middle is outside the page's visible box or a clip path, transparent
+text, invisible text (render mode 3 or 7) with no image under it, so a scan's OCR layer still reads,
+and text in an XObject viewers do not draw, one that is neither a form nor an image. A filled path
+is behind text only where it covers the text under its fill rule and the clip in force, and a
+shading only inside a clip narrower than the page; an unclipped shading backs nothing. It walks form
+XObjects too, and a page that draws more than 1,000 of them is `unreadable_pdf`, as is a CV whose
+operations walked and areas tested under its text pass 200,000 in all (`WORK_MAX`). A CV with 20 or
+more hidden characters, or any hidden text inside a form XObject, triages as `hidden_text` before
+Redaction or any model call, and the 05 approval refuses to release it. A page whose text has a
+column gutter, with each column at least a fifth of the text's width, reads its left column top to
+bottom, then its right; right-aligned dates and tab-stopped labels stay in pypdf's order. A PDF that
+pypdf cannot read for any reason is `unreadable_pdf`. The reader still reads as visible text
+squashed flat by `Tz` or the text matrix, black text a white area paints over later, stroke-only
+text, Separation, DeviceN or Pattern fills, white images and text outside a non-rectangular clip but
+inside its bounding box, and may split a wide Europass-style label column from its values. On a
+column page, visible text inside a form XObject reads with the first part, so a headline a form
+draws can land after the left column. A superscript under 3 pt counts as hidden: LibreOffice draws a
+5 pt superscript at about 2.9 pt, and 20 such characters refuse the CV. A clipped shading backs its
+whole clip whatever it paints, an off-page or white one included, and curves count as their control
+polygon, so text in the gap between a curve and its control points can count as backed. The worker applies the
+existing model redaction profile before any model receives text. Models sit behind the `Inference` port in
 `core/screening/inference.py`. An adapter returns a `Reply`: an outcome, which is `Scored` (the
 Evidence it cites and the model name, never a score), `Unusable` or `Unavailable`, and the call's
 `Usage` (`token_cost_usd`, `prompt_tokens`, `completion_tokens` and the `ModelProvider` that served it).
@@ -120,7 +142,7 @@ and Dispositions from an Admin ([tenancy](tenancy.md#the-admin-scope)).
 
 `RETRYABLE` in `core/screening/queue.py` is the one list of reasons an Admin may retry:
 `ai_disabled`, `model_unavailable` and `attempts_exhausted`. Any other reason (an unreadable PDF,
-a Redaction refusal) would fail the same way again. The store and the page read `RETRYABLE`, and
+hidden text, a Redaction refusal) would fail the same way again. The store and the page read `RETRYABLE`, and
 migration 0006's `admin_retry` policy holds the same list, so the database refuses any other
 retry on its own; `tests/screening/test_tenant_queue.py` checks the two agree. Retry sets the job
 back to `queued` with `attempt = 0` and no reason, and the next poll screens it. A job that is not
@@ -144,7 +166,7 @@ event the sink fails to take, so telemetry never fails the work it reports.
 | `screening.evaluation_scored` | none | job, candidate, requisition | `band`, `score`, `matched_criteria`, `missing_criteria`, `page_count`, `text_page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
 | `screening.evaluation_unusable` | none | job, candidate, requisition | `reason` (`UnusableReason`), `page_count`, `text_page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
 | `screening.inference_unavailable` | none | job, candidate, requisition | `reason` (`UnavailableReason`), `page_count`, `text_page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
-| `screening.job_triaged` | none | job, candidate, requisition when the input was read | `reason` (`TriageReason`): `ai_disabled`, `input_unavailable`, `unreadable_pdf`, `model_input_refused`, `invalid_model_input` or `attempts_exhausted` |
+| `screening.job_triaged` | none | job, candidate, requisition when the input was read | `reason` (`TriageReason`): `ai_disabled`, `input_unavailable`, `unreadable_pdf`, `hidden_text`, `model_input_refused`, `invalid_model_input` or `attempts_exhausted` |
 | `screening.job_retried` | `retry_job` | job, actor | `reason` (the `TriageReason` it left) |
 | `screening.disposition_saved` | `save_disposition` | job, actor | `decision` |
 | `screening.revision_approved` | `approve_revision` | job, source_shortlist, actor | none |

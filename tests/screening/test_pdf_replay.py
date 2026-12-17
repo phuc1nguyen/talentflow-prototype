@@ -23,7 +23,16 @@ from intake.test_stage04_http import demo as demo
 from pypdf import PdfReader
 from screening.test_worker import CLAIM, REQUISITION, ProbeInputs, ProbeQueue, worker_command
 from sqlalchemy import text
-from support import CARBON_BANK, OTHER_POD, REFERENCE_POD, SAMPLE_CVS, Postgres, recruiter
+from support import (
+  CARBON_BANK,
+  OTHER_POD,
+  READER_CVS,
+  REFERENCE_POD,
+  SAMPLE_CVS,
+  Postgres,
+  reader_cv_name,
+  recruiter,
+)
 
 from talentflow.adapters.cli.screening import worker
 from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInference
@@ -287,8 +296,9 @@ def test_silico_pdf_upload_and_installed_worker(
   [
     (b"%PDF-1.4\ntruncated", "unreadable_pdf"),
     (fixture_bytes("model-refused"), "model_input_refused"),
+    ((READER_CVS / reader_cv_name("hidden-injection")).read_bytes(), "hidden_text"),
   ],
-  ids=("unreadable", "model-refused"),
+  ids=("unreadable", "model-refused", "hidden-text"),
 )
 def test_worker_triage_and_missing_consent_have_no_evaluation(
   pdf: bytes, reason: str, demo: Demo, database: Database, postgres: Postgres
