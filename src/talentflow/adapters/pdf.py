@@ -5,20 +5,22 @@ model, and the 05 approval, which builds the pages a guest reviewer sees.
 
 A shown string is hidden when a reader of the printed page could not see it, by any rule in
 `HIDDEN`: near-white with no opaque, non-white area or image painted last under it; under 3 pt;
-outside the visible box or a clip path; transparent through its graphics state; invisible
-(render mode 3 or 7) with no image under it; or inside an XObject that is neither a form nor an
-image, which pypdf extracts and viewers do not draw. The invisible rule is narrower than "unless
-the page holds an image" on purpose: a scan's page image lies under its whole OCR layer, while a
-logo in a corner says nothing about text elsewhere. Hidden strings never reach a caller. A CV with
-`HIDDEN_TEXT_THRESHOLD` or more hidden characters is refused as `PdfRefusal.hidden_text`, so a
-person reads it and a model never does (the EVAL-25 case in the data room's
+with its middle outside the visible box or a clip path; transparent through its graphics state;
+invisible (render mode 3 or 7) with no image under it; or inside an XObject that is neither a form
+nor an image, which pypdf extracts and viewers do not draw. The invisible rule is narrower than
+"unless the page holds an image" on purpose: a scan's page image lies under its whole OCR layer,
+while a logo in a corner says nothing about text elsewhere. Hidden strings never reach a caller.
+A CV with `HIDDEN_TEXT_THRESHOLD` or more hidden characters is refused as `PdfRefusal.hidden_text`,
+so a person reads it and a model never does (the EVAL-25 case in the data room's
 `05_tech_sandbox/sandbox/ai_kit/golden_eval_dataset.csv`). A hidden string inside a form XObject
 refuses the CV at any length, because pypdf extracts a form whole and cannot leave it out.
 
-An area lies under a string when it covers the string's middle within the clip in force where it
-was painted: a filled path under its fill rule, its curves taken as their control points; an image
-over the box it is placed in; a shading over an explicit clip narrower than the visible box. An
-unclipped shading backs nothing, because it may paint the whole page or none of it.
+A string's middle is the middle of its glyphs with trailing spaces left out, so the spaces Word pads
+a line with do not carry it off the page. An area lies under a string when it covers the string's
+middle within the clip in force where it was painted: a filled path under its fill rule, its curves
+taken as their control points; an image over the box it is placed in; a shading over an explicit
+clip narrower than the visible box. An unclipped shading backs nothing, because it may paint the
+whole page or none of it.
 
 A page whose text has a gutter, a vertical band no text crosses over most of the text's height,
 with each column at least `COLUMN_MIN_SHARE` of the text's width, reads the lines above the band,
@@ -27,7 +29,8 @@ Right-aligned dates and tab-stopped labels are narrower, so their pages read as 
 them, as does any other page.
 
 Each page's content stream, and every form XObject it draws, is walked once to place every shown
-string (`_Run`); a page that draws more than `FORM_INVOCATIONS_MAX` form XObjects is unreadable.
+string (`_Run`); a page that draws more than `FORM_INVOCATIONS_MAX` form XObjects is unreadable,
+as is a CV whose operations walked and areas tested under its strings pass `WORK_MAX` in all.
 The page text is then pypdf's own extraction of the content stream with the strings a reading
 leaves out removed, so spacing, line breaks and font decoding stay pypdf's. Visible text inside a
 form XObject always reads and takes no part in finding columns: on a column page it reads with the
@@ -37,7 +40,10 @@ Known limits: text squashed flat by `Tz` or the text matrix, black text a white 
 later, stroke-only text, a Separation, DeviceN or Pattern fill, white images, and text outside a
 non-rectangular clip path but inside its bounding box all read as visible. A wide label column, as
 in a Europass CV, may still read as a column of its own. A superscript under 3 pt is hidden, and
-LibreOffice draws a 5 pt superscript at about 2.9 pt, so 20 such characters refuse the CV.
+LibreOffice draws a 5 pt superscript at about 2.9 pt, so 20 such characters refuse the CV. A
+clipped shading backs its whole clip whatever it paints, an off-page or white one included. Curves
+count as their control polygon, so text in the gap between a curve and its control points can count
+as backed.
 """
 
 import logging
