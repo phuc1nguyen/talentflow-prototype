@@ -48,6 +48,7 @@ You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems/) and Doc
 ```sh
 just sync   # install the locked dependencies and Playwright's Chromium
 just ci     # optional: format check, lint, import contracts, strict type-check, tests
+just eval   # optional: score the 30-case golden set with the mock and rewrite evals/golden/REPORT.md
 ```
 
 The tests drive the pages in headless Chromium. On Linux, Chromium needs system libraries, and `uv run playwright install-deps chromium` installs them with sudo.
