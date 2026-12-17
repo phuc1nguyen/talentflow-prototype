@@ -76,21 +76,37 @@ Migration 0005 enforces blindness in Postgres, not only in Python:
 | `scorecard_assignments` | those of Panels in reach | their own | only in the transaction that created the Panel |
 | `scorecard_submissions` | those of Panels in reach | their own | the Reviewer's own, unexpired on the database clock, Panel not revealed |
 | `scorecard_ratings` | only once the Panel is revealed | their own | with their submission, keys from the Rubric |
-| `scorecard_debriefs` | those of Panels in reach | none | Recruiter, only once revealed |
+| `scorecard_debriefs` | those of Panels in reach | none | Recruiter, only once revealed, with the Panel's owner as actor |
 
 A Reviewer cannot read the other assignments, yet their transaction must know their Panel and
 whether it is revealed. `app.scorecard_assignment_panel()` and `app.scorecard_revealed_at` are
 definer functions owned by `talentflow_panel_reader`, which reads only ids and times
 ([tenancy](tenancy.md#roles-and-migrations)). The owner check for close and Debrief is in the
-adapter, against the verified actor, because no actor setting reaches Postgres.
+adapter, against the verified actor, because no actor setting reaches Postgres. The database only
+requires a Debrief's `actor_id` to be its Panel's `owner_actor_id`.
 
 ## Data
 
 Rubrics are seeded, one per demo Requisition, in `scripts/seed_demo.sql`. Tests take
 `seed_rubrics` and `RUBRIC_CRITERIA` from `tests/support.py`. There is no Rubric editor.
 
+## Known limits
+
+- A revealed Panel's ratings are not owner-only. `Panels.view` and row-level security give them
+  to any Recruiter in reach, so an owner-only rule belongs in the adapter, and enforcing it in
+  Postgres needs an actor setting in the transaction.
+- Close is owner-checked in the adapter only. The `close_panel` policy admits any Recruiter in
+  reach.
+- A complete Scorecard, one Rating per criterion, is checked in core by `ratings_for`. The
+  database checks each key against the Rubric, not that every criterion is rated.
+- `app.scorecard_revealed_at(tenant, panel)` answers for any Panel id in the Tenant, not only
+  Panels in reach. Panel ids are random 128-bit values.
+- Reveal and close times are the transaction start (`current_timestamp`), not the commit.
+
 ## Not built yet
 
 The guest token's scorecard permission, the guest and Recruiter pages, and the `scorecards.*`
 events. A revoke action for scorecard grants is out of this slice, and revoking a 05
-Publication leaves scorecard grants in place.
+Publication leaves scorecard grants in place. Adding it later needs a `revoked_at` column on
+`scorecard_assignments`, the definer functions changed to skip revoked assignments, a third
+`RevealCause`, and a `new_assignment` policy relaxed to allow a reissue after creation.
