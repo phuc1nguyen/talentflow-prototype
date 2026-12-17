@@ -42,9 +42,8 @@ from talentflow.adapters.cli.screening.worker import run_worker, worker_options
 from talentflow.adapters.http.auth import RECRUITER_COOKIE
 from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.postgres import Database
-from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import PostgresJobQueue
-from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand_off_to_screening
+from talentflow.adapters.postgres.screening_handoff import HandedOffInputs
 from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.screening.inference import (
   LOCAL,
@@ -127,7 +126,7 @@ class LongQuotes:
 
 
 def _screen_one(database: Database, scope: str, inference: Inference) -> None:
-  inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink())))
+  inputs = HandedOffInputs(database)
   options = worker_options(["--scope", scope, "--once"])
   outcome = run_worker(
     PostgresJobQueue(database), inputs, lambda _tier: inference, options, MemorySink()

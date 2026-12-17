@@ -178,7 +178,7 @@ def _run_screening_worker(settings: Settings, argv: list[str]) -> int:
   try:
     with _telemetry(settings.telemetry_path) as sink:
       events = GuardedSink(sink)
-      inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(events)))
+      inputs = HandedOffInputs(database)
       queue = PostgresJobQueue(database)
       return run_worker(queue, inputs, screening_route(settings), options, events)
   finally:

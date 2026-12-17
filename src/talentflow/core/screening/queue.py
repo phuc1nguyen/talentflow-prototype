@@ -31,6 +31,7 @@ class JobState(StrEnum):
 
 
 class TriageReason(StrEnum):
+  ai_disabled = "ai_disabled"
   input_unavailable = "input_unavailable"
   unreadable_pdf = "unreadable_pdf"
   model_input_refused = "model_input_refused"

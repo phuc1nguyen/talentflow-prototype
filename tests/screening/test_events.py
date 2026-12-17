@@ -90,7 +90,9 @@ def worker_events(
 ) -> MemorySink:
   events = MemorySink()
   options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
-  inputs = ProbeInputs(ScreeningInput(pdf, name, policy, REQUISITION, ConfidentialityTier.standard))
+  inputs = ProbeInputs(
+    ScreeningInput(pdf, name, policy, REQUISITION, ConfidentialityTier.standard, True)
+  )
   assert (
     run_worker(queue or ProbeQueue(job=CLAIM), inputs, lambda _tier: inference, options, events)
     == 0
@@ -234,9 +236,9 @@ def test_an_outcome_the_queue_fenced_off_reports_nothing() -> None:
 
 
 def test_exhausted_attempts_report_the_job_triaged(
-  queued: tuple[PostgresJobQueue, IntakeStore, JobId], postgres: Postgres
+  queued: tuple[PostgresJobQueue, IntakeStore, JobId], postgres: Postgres, database: Database
 ) -> None:
-  queue, intake, job = queued
+  queue, _, job = queued
   for _ in range(3):
     lease(queue)
     expire_lease(postgres, job)
@@ -246,7 +248,7 @@ def test_exhausted_attempts_report_the_job_triaged(
     ).scalar_one()
   events = MemorySink()
 
-  assert run_once(queue, HandedOffInputs(intake), mock_processor, SCOPE, events)
+  assert run_once(queue, HandedOffInputs(database), mock_processor, SCOPE, events)
 
   event = only(events, "screening.job_triaged")
   assert (event.ui_trigger, event.tenant_context) == (None, SILICO_POD)
@@ -289,7 +291,7 @@ def screened(
     content=HIGH_CV.read_bytes(),
   )
   job = JobId(accepted.json()["job_id"])
-  inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink())))
+  inputs = HandedOffInputs(database)
   options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
   queue = PostgresJobQueue(database)
   assert (

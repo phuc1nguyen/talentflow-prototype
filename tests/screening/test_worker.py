@@ -137,7 +137,9 @@ def screen_pdf(
   caplog.set_level(logging.WARNING, logger="pypdf")
   queue = ProbeQueue(job=CLAIM)
   inputs = ProbeInputs(
-    ScreeningInput(pdf, NAME.for_redaction(), POLICY, REQUISITION, ConfidentialityTier.standard)
+    ScreeningInput(
+      pdf, NAME.for_redaction(), POLICY, REQUISITION, ConfidentialityTier.standard, True
+    )
   )
   options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
   inference = inference or DeterministicInference()

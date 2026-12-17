@@ -126,7 +126,7 @@ def claim(queue: PostgresJobQueue) -> ClaimedJob:
 def test_a_scoped_worker_loads_the_committed_input_off_request_and_finishes_once(
   queued: tuple[PostgresJobQueue, IntakeStore, JobId], database: Database
 ) -> None:
-  queue, intake, job_id = queued
+  queue, _, job_id = queued
   status = queue.status(SCOPE, job_id)
   assert status is not None
   assert (status.status, status.attempt) == (JobState.queued, 0)
@@ -139,13 +139,13 @@ def test_a_scoped_worker_loads_the_committed_input_off_request_and_finishes_once
     recruiter(POD, clearance=ConfidentialityTier.standard),
   ):
     assert queue.status(denied, job_id) is None
-    assert not run_once(queue, HandedOffInputs(intake), mock_processor, denied, MemorySink())
+    assert not run_once(queue, HandedOffInputs(database), mock_processor, denied, MemorySink())
 
-  assert run_once(queue, HandedOffInputs(intake), mock_processor, SCOPE, MemorySink())
+  assert run_once(queue, HandedOffInputs(database), mock_processor, SCOPE, MemorySink())
   status = queue.status(SCOPE, job_id)
   assert status is not None
   assert (status.status, status.attempt) == (JobState.completed, 1)
-  assert not run_once(queue, HandedOffInputs(intake), mock_processor, SCOPE, MemorySink())
+  assert not run_once(queue, HandedOffInputs(database), mock_processor, SCOPE, MemorySink())
   assert evaluation_counts(database, job_id) == [1, 0, 0, 0]
 
 
@@ -221,9 +221,9 @@ def test_expired_lease_is_fenced_and_retry_can_finish(
   postgres: Postgres,
   database: Database,
 ) -> None:
-  queue, intake, job_id = queued
+  queue, _, job_id = queued
   first = claim(queue)
-  data = HandedOffInputs(intake).load(first.scope, first.id)
+  data = HandedOffInputs(database).load(first.scope, first.id)
   assert data is not None
   result = job_outcome(mock_processor(data))
 
@@ -270,8 +270,8 @@ def test_final_abandoned_attempt_moves_to_triage_without_evaluation(
 def test_processing_refusal_goes_to_actionable_triage_without_evaluation(
   reason: TriageReason, queued: tuple[PostgresJobQueue, IntakeStore, JobId], database: Database
 ) -> None:
-  queue, intake, job_id = queued
-  assert run_once(queue, HandedOffInputs(intake), lambda _input: reason, SCOPE, MemorySink())
+  queue, _, job_id = queued
+  assert run_once(queue, HandedOffInputs(database), lambda _input: reason, SCOPE, MemorySink())
   status = queue.status(SCOPE, job_id)
   assert status is not None
   assert (status.status, status.triage_reason) == (JobState.triage, reason)
@@ -308,7 +308,7 @@ def test_lease_preserves_requester_context_instead_of_adopting_the_poll_scope(
 
 
 def test_integrated_poll_requires_the_same_tenant_and_confidentiality_tier(
-  queued: tuple[PostgresJobQueue, IntakeStore, JobId],
+  queued: tuple[PostgresJobQueue, IntakeStore, JobId], database: Database
 ) -> None:
   queue, intake, earlier_silico = queued
   tier3 = recruiter(tenant=CARBON_BANK)
@@ -325,8 +325,8 @@ def test_integrated_poll_requires_the_same_tenant_and_confidentiality_tier(
   assert queue.status(tier2, job_id) is None
   assert queue.status(SCOPE, job_id) is None
   assert queue.status(tier3, earlier_silico) is None
-  assert not run_once(queue, HandedOffInputs(intake), mock_processor, tier2, MemorySink())
-  assert run_once(queue, HandedOffInputs(intake), mock_processor, tier3, MemorySink())
+  assert not run_once(queue, HandedOffInputs(database), mock_processor, tier2, MemorySink())
+  assert run_once(queue, HandedOffInputs(database), mock_processor, tier3, MemorySink())
   status = queue.status(tier3, job_id)
   assert status is not None
   assert status.status == JobState.completed
@@ -408,11 +408,11 @@ def test_evaluation_insert_requires_a_completed_job(
   database: Database,
   initial: JobState,
 ) -> None:
-  queue, intake, job_id = queued
+  queue, _, job_id = queued
   if initial is JobState.triage:
     assert run_once(
       queue,
-      HandedOffInputs(intake),
+      HandedOffInputs(database),
       lambda _input: TriageReason.unreadable_pdf,
       SCOPE,
       MemorySink(),
@@ -452,7 +452,7 @@ def test_same_tenant_shortlist_and_reviewer_scopes_see_no_stage04_relations(
     req=RequisitionId("req_4d7yr5v2"),
     actor=ActorId("act_4d7yr5v2"),
   )
-  assert run_once(queue, HandedOffInputs(intake), mock_processor, allowed, MemorySink())
+  assert run_once(queue, HandedOffInputs(database), mock_processor, allowed, MemorySink())
   status = queue.status(allowed, job_id)
   assert status is not None and status.status is JobState.completed
   counts = text("""
