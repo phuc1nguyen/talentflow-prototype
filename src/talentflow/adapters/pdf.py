@@ -324,6 +324,7 @@ class _Walk:
   images: list[Box] = field(default_factory=list[Box])
   forms: list[int] = field(default_factory=list[int])
   """The form XObjects being walked, outermost first."""
+  invocations: int = 0
   runs: list[_Run] = field(default_factory=list[_Run])
 
   def _box(self, x0: float, y0: float, x1: float, y1: float) -> Box:
@@ -365,6 +366,9 @@ class _Walk:
     self.painted.append((box, True))
 
   def _form(self, form: StreamObject, *, drawn: bool) -> None:
+    self.invocations += 1
+    if self.invocations > FORM_INVOCATIONS_MAX:
+      raise ValueError("the page draws too many form XObjects")
     if id(form) in self.forms or len(self.forms) >= FORM_DEPTH_MAX:
       raise ValueError("form XObjects nest in a cycle or too deep")
     outer = self.resources, self.state, self.saved, self.subpaths
