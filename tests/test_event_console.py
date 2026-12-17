@@ -10,12 +10,13 @@ from fastapi.testclient import TestClient
 from support import ACTORS, REFERENCE_POD
 
 from talentflow.adapters.http.app import create_app
-from talentflow.adapters.http.auth import signed_in_recruiter
+from talentflow.adapters.http.auth import admin, signed_in_recruiter
 from talentflow.adapters.http.telemetry import configure_telemetry
 from talentflow.adapters.telemetry.console import figures, scoped_events, scorecard_figures
 from talentflow.adapters.telemetry.json_lines import JsonLinesSink
-from talentflow.core.identity import Recruiter
+from talentflow.core.identity import Admin, Recruiter
 from talentflow.core.telemetry import Ref, TelemetryEvent, TenantContext
+from talentflow.core.tenancy import ActorId, AdminScope, TenantId
 
 START = datetime(2026, 12, 16, 9, 0, tzinfo=UTC)
 SILICO_POD = TenantContext(Ref("ten_silico"), REFERENCE_POD.ref)
@@ -195,3 +196,46 @@ def test_an_empty_or_missing_file_shows_no_data(tmp_path: Path) -> None:
 
   assert rows == []
   assert {figure.value for figure in (*figures(rows), *scorecard_figures(rows))} == {"No data"}
+
+
+def _admin_browser(path: Path, tenant: str) -> TestClient:
+  app = create_app()
+  configure_telemetry(app, path)
+  signed_in = Admin(ActorId("act_8s3vn6q1"), AdminScope(TenantId(tenant)))
+
+  def as_admin(request: Request) -> Admin:
+    request.state.admin = signed_in
+    return signed_in
+
+  app.dependency_overrides[admin] = as_admin
+  return TestClient(app)
+
+
+def test_an_admin_sees_every_pod_and_tier_of_its_tenant_and_nothing_of_the_other(
+  tmp_path: Path,
+) -> None:
+  path = _write(
+    tmp_path / "telemetry.jsonl",
+    _event("screening.job_queued", SILICO_POD, 0, job=Ref("job_reference_pod")),
+    _event("screening.job_queued", TenantContext(Ref("ten_silico"), Ref("pod_8v6n")), 1, tier=3),
+    _event("tenancy.ai_scoring_switched", TenantContext(Ref("ten_silico")), 2, tier=None),
+    _event("screening.job_queued", TenantContext(Ref("ten_carbon_bank")), 3, job=Ref("job_cb")),
+  )
+
+  silico = _admin_browser(path, "ten_silico").get("/admin/telemetry/")
+  live = _admin_browser(path, "ten_silico").get("/admin/telemetry/live")
+  carbon_bank = _admin_browser(path, "ten_carbon_bank").get("/admin/telemetry/").text
+
+  assert silico.status_code == live.status_code == 200
+  assert all(
+    text in silico.text
+    for text in ("job_reference_pod", "pod_8v6n", "confidentiality_tier <code>3</code>")
+  )
+  assert "tenancy.ai_scoring_switched" in silico.text and "job_cb" not in silico.text
+  assert 'hx-get="/admin/telemetry/live"' in silico.text and "rail-nav" not in live.text
+  assert "job_cb" in carbon_bank and "job_reference_pod" not in carbon_bank
+  assert [row.pod for row in scoped_events(path, AdminScope(TenantId("ten_silico")))] == [
+    None,
+    "pod_8v6n",
+    REFERENCE_POD.value,
+  ]

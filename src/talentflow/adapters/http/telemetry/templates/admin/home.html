@@ -1,0 +1,7 @@
+{% extends "admin.html" %}
+{% block title %}Events{% endblock %}
+{% block content %}
+<h1>Events</h1>
+<p class="muted">Every usage event the app and the worker emit for {{ tenant.name }}, in every Client Pod and Confidentiality Tier, newest first. Events carry ids and measures, never a name or CV text. The page refreshes every 3 seconds.</p>
+{% include "_live.html" %}
+{% endblock %}
