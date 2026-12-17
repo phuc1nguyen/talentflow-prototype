@@ -42,7 +42,7 @@ All three are in `core/scorecards/ports.py`. Failures are small StrEnums in
   `record_debrief`. `create` snapshots the source and the Requisition's current Rubric, and
   returns `no_rubric` when the Requisition has none. It takes the New Panel form's
   `OperationKey`: the owner's second call with the same key returns the first Panel, or
-  `conflict` when it names another Candidate or other Reviewers (migration 0006 stores the key,
+  `conflict` when it names another Candidate or other Reviewers (the Panel stores the key,
   unique per owner). Only the creating Recruiter, the owner, gets the Scorecards from `view`,
   closes the Panel or records its Debrief; anyone else gets the `Reveal` only, or `not_owner`.
   `list` never carries Scorecards.

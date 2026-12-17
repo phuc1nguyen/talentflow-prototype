@@ -83,7 +83,9 @@ def upgrade() -> None:
       owner_actor_id text NOT NULL CHECK (owner_actor_id ~ '^act_[a-z0-9][a-z0-9_]{0,63}$'),
       created_at timestamptz NOT NULL,
       closed_at timestamptz CHECK (closed_at >= created_at),
+      operation_key text NOT NULL CHECK (operation_key ~ '^[0-9a-f]{32}$'),
       PRIMARY KEY (tenant_id, id),
+      UNIQUE (tenant_id, owner_actor_id, operation_key),
       UNIQUE (tenant_id, id, rubric_id, rubric_revision),
       FOREIGN KEY (tenant_id, client_pod_id) REFERENCES client_pods (tenant_id, id),
       -- The Rubric is the Panel's own Requisition's.
