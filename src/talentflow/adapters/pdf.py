@@ -82,6 +82,8 @@ EDGE_LINES_MAX = 8
 FORM_DEPTH_MAX = 16
 FORM_INVOCATIONS_MAX = 1000
 """Form XObjects a page may draw in all, nested ones included, before it is unreadable."""
+WORK_MAX = 200_000
+"""Operations walked plus areas tested under a string, per CV, before it is unreadable."""
 
 type Matrix = tuple[float, float, float, float, float, float]
 type Rgb = tuple[float, float, float]
@@ -108,6 +110,8 @@ class _Run:
   """Its show operation in the page's content stream, or None inside a form XObject."""
   x0: float
   x1: float
+  middle: float
+  """The horizontal middle of its glyphs, trailing spaces left out: what clips and areas test."""
   y: float
   size: float
   fill: Rgb | None
@@ -117,7 +121,7 @@ class _Run:
   """The visible box, narrowed by every clip path in force."""
   backed: bool
   """Whether the last filled area or image drawn under its middle, before it, was opaque and not
-  white."""
+  white; worked out only for a near-white string, which alone needs it."""
   drawn: bool
   """False inside an XObject other than a form or an image, which viewers do not draw."""
   characters: int
@@ -156,23 +160,59 @@ class _Area:
     return winding % 2 == 1 if self.even_odd else winding != 0
 
 
+@dataclass
+class _Reading:
+  """What reading one CV shares across its pages: the work it has left and each form's
+  operations, parsed once."""
+
+  pdf: Any
+  work_left: int = WORK_MAX
+  forms: dict[int, tuple[StreamObject, list[Operation]]] = field(
+    default_factory=dict[int, tuple[StreamObject, list[Operation]]]
+  )
+
+  def spend(self, work: int) -> None:
+    self.work_left -= work
+    if self.work_left < 0:
+      raise ValueError("the CV takes too much work to read")
+
+  def operations(self, form: StreamObject) -> list[Operation]:
+    if (parsed := self.forms.get(id(form))) is None:
+      parsed = self.forms[id(form)] = form, ContentStream(form, self.pdf).operations
+    return parsed[1]
+
+  def covering(self, areas: Iterable[_Area], x: float, y: float) -> _Area | None:
+    """The first of the areas that covers the point, spending one unit of work per area tested."""
+    tested = 0
+    for area in areas:
+      tested += 1
+      if area.covers(x, y):
+        self.spend(tested)
+        return area
+    self.spend(tested)
+    return None
+
+
 @dataclass(frozen=True)
 class _PageFacts:
   images: tuple[_Area, ...]
+  reading: _Reading
+
+
+def _near_white(fill: Rgb | None) -> bool:
+  return fill is not None and min(fill) >= NEAR_WHITE
 
 
 HIDDEN: dict[str, Callable[[_Run, _PageFacts], bool]] = {
-  "near_white": lambda run, _: (
-    run.fill is not None and min(run.fill) >= NEAR_WHITE and not run.backed
-  ),
+  "near_white": lambda run, _: _near_white(run.fill) and not run.backed,
   "tiny": lambda run, _: run.size < SMALLEST_VISIBLE_SIZE,
-  "off_page": lambda run, _: not _inside(run.clip, run.x0, run.y),
+  "off_page": lambda run, _: not _inside(run.clip, run.middle, run.y),
   "undrawn": lambda run, _: not run.drawn,
   # Black text this transparent blends to near-white over a white page.
   "transparent": lambda run, _: run.alpha <= 1 - NEAR_WHITE,
   # A scan's OCR layer is invisible by design; the image under it is what a reader sees.
   "invisible": lambda run, page: (
-    run.mode in (3, 7) and not any(image.covers(run.x0, run.y) for image in page.images)
+    run.mode in (3, 7) and page.reading.covering(page.images, run.x0, run.y) is None
   ),
 }
 
@@ -346,13 +386,21 @@ class _Graphics:
   leading: float = 0
   rise: float = 0
 
+  def advance(self, codes: list[int]) -> float:
+    """How far showing the codes moves the text position, in text space."""
+    spaces = codes.count(32) if self.font.code_bytes == 1 else 0
+    glyphs = sum(map(self.font.width, codes))
+    return (
+      glyphs / 1000 * self.size + len(codes) * self.char_spacing + spaces * self.word_spacing
+    ) * self.scale
+
 
 @dataclass
 class _Walk:
   """The state machine that places each shown string of one page, form XObjects included."""
 
   resources: DictionaryObject
-  pdf: Any
+  reading: _Reading
   visible: Box
   state: _Graphics
   saved: list[_Graphics] = field(default_factory=list[_Graphics])
@@ -379,12 +427,15 @@ class _Walk:
     self.line = self.tm = _multiply((1, 0, 0, 1, tx, ty), self.line)
 
   def _backed(self, x: float, y: float) -> bool:
-    return next((area.opaque for area in reversed(self.painted) if area.covers(x, y)), False)
+    area = self.reading.covering(reversed(self.painted), x, y)
+    return area is not None and area.opaque
 
   def _area(
     self, outline: tuple[Polygon, ...], *, even_odd: bool = False, opaque: bool = True
   ) -> _Area | None:
-    """Paint the outline within the clip, unless the clip leaves none of it."""
+    """Paint the outline within the clip, unless the clip leaves none of it or it is not drawn."""
+    if not self.state.drawn:
+      return None
     clip = _intersect(self.state.clip, _bounds(point for polygon in outline for point in polygon))
     if clip[0] > clip[2] or clip[1] > clip[3]:
       return None
@@ -396,7 +447,7 @@ class _Walk:
     state = self.state
     outline = tuple(tuple(points) for points in self.subpaths if points)
     if fill and state.alpha > 1 - NEAR_WHITE and outline:
-      opaque = state.fill is None or min(state.fill) < NEAR_WHITE
+      opaque = not _near_white(state.fill)
       self._area(outline, even_odd=even_odd, opaque=opaque)
     if self.clipping and (points := [point for path in self.subpaths for point in path]):
       state.clip = _intersect(state.clip, _bounds(points))
@@ -443,14 +494,14 @@ class _Walk:
       self.resources = resources
     self.saved, self.subpaths = [], []
     self.forms.append(id(form))
-    for operands, operator in ContentStream(form, self.pdf).operations:
+    for operands, operator in self.reading.operations(form):
       self.step(None, operands, operator)
     self.forms.pop()
     self.resources, self.state, self.saved, self.subpaths = outer
 
   def _show(self, index: int | None, operands: Sequence[Any]) -> None:
     state = self.state
-    advance = 0.0
+    advance = ink_end = 0.0
     characters = 0
     for item in operands:
       if isinstance(item, int | float):
@@ -458,28 +509,30 @@ class _Walk:
       elif isinstance(item, TextStringObject | ByteStringObject):
         data = item.original_bytes if isinstance(item, TextStringObject) else bytes(item)
         codes = state.font.codes(data)
-        spaces = codes.count(32) if state.font.code_bytes == 1 else 0
-        glyphs = sum(map(state.font.width, codes))
-        advance += (
-          glyphs / 1000 * state.size + len(codes) * state.char_spacing + spaces * state.word_spacing
-        ) * state.scale
-        characters += len(codes) - spaces
+        inked = len(data.rstrip(b" ")) if state.font.code_bytes == 1 else len(codes)
+        advance += state.advance(codes[:inked])
+        if inked:
+          ink_end = advance
+        advance += state.advance(codes[inked:])
+        characters += len(codes) - (codes.count(32) if state.font.code_bytes == 1 else 0)
     placed = _multiply(self.tm, state.ctm)
     x0, y = _apply(placed, 0, state.rise)
     x1, _ = _apply(placed, advance, state.rise)
+    middle, _ = _apply(placed, ink_end / 2, state.rise)
     size = abs(state.size) * math.hypot(placed[2], placed[3])
     self.runs.append(
       _Run(
         index,
         min(x0, x1),
         max(x0, x1),
+        middle,
         y,
         size,
         state.fill,
         state.mode,
         state.alpha,
         state.clip,
-        self._backed((x0 + x1) / 2, y + size / 3),
+        _near_white(state.fill) and self._backed(middle, y + size / 3),
         state.drawn,
         characters,
       )
@@ -487,6 +540,7 @@ class _Walk:
     self.tm = _multiply((1, 0, 0, 1, advance, 0), self.tm)
 
   def step(self, index: int | None, operands: list[Any], operator: bytes) -> None:
+    self.reading.spend(1)
     state = self.state
     match operator:
       case b"q":
@@ -703,7 +757,7 @@ def _ops(runs: Iterable[_Run]) -> set[int]:
   return {run.op for run in runs if run.op is not None}
 
 
-def _read_page(page: PageObject) -> tuple[str, int] | PdfRefusal:
+def _read_page(page: PageObject, reading: _Reading) -> tuple[str, int] | PdfRefusal:
   """The page's text in reading order and how many hidden characters it left out, or the refusal
   of a string hidden inside a form XObject, which pypdf extracts whole."""
   contents = page.get_contents()
@@ -713,17 +767,20 @@ def _read_page(page: PageObject) -> tuple[str, int] | PdfRefusal:
   operations: list[Operation] = contents.operations
   walk = _Walk(
     resources if isinstance(resources, DictionaryObject) else DictionaryObject(),
-    page.pdf,
+    reading,
     visible := _visible_box(page),
     _Graphics(visible),
   )
   for index, (operands, operator) in enumerate(operations):
     walk.step(index, operands, operator)
-  facts = _PageFacts(tuple(walk.images))
-  hidden = [run for run in walk.runs if _hidden(run, facts)]
+  facts = _PageFacts(tuple(walk.images), reading)
+  hidden: list[_Run] = []
+  shown: list[_Run] = []
+  for run in walk.runs:
+    (hidden if _hidden(run, facts) else shown).append(run)
   if any(run.op is None and run.characters for run in hidden):
     return PdfRefusal.hidden_text
-  visible = [run for run in walk.runs if run.op is not None and not _hidden(run, facts)]
+  visible = [run for run in shown if run.op is not None]
   columns = _columns(visible) if visible else None
   if not hidden and columns is None:
     return page.extract_text(), 0
@@ -744,8 +801,9 @@ def read_text_pages(content: bytes) -> tuple[str, ...] | PdfRefusal:
     pdf = PdfReader(BytesIO(content), strict=True)
     if pdf.is_encrypted:
       return PdfRefusal.unreadable
+    reading = _Reading(pdf)
     for page in pdf.pages:
-      result = _read_page(page)
+      result = _read_page(page, reading)
       if isinstance(result, PdfRefusal):
         return result
       read.append(result)

@@ -4,6 +4,7 @@ They reproduce the data room's EVAL-25 (hidden-text injection) and EVAL-09 (two-
 cases from `05_tech_sandbox/sandbox/ai_kit/golden_eval_dataset.csv`.
 """
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from io import BytesIO
@@ -44,7 +45,7 @@ from support import READER_CVS, SAMPLE_CVS, reader_cv_name
 
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
 from talentflow.adapters.inference.screening.mock import DeterministicInference
-from talentflow.adapters.pdf import FORM_INVOCATIONS_MAX, PdfRefusal, read_text_pages
+from talentflow.adapters.pdf import FORM_INVOCATIONS_MAX, WORK_MAX, PdfRefusal, read_text_pages
 from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.screening.inference import (
   Criterion,
@@ -833,3 +834,101 @@ def test_a_page_drawing_form_xobjects_past_the_cap_is_unreadable() -> None:
 
   _reads_as_before(drawing(FORM_INVOCATIONS_MAX))
   assert read_text_pages(drawing(FORM_INVOCATIONS_MAX + 1)) is PdfRefusal.unreadable
+
+
+def _undrawn(writer: PdfWriter, content: bytes, resources: dict[str, PdfObject]) -> PdfObject:
+  return _form(writer, content, resources, subtype=lambda _: NameObject("/PS"))
+
+
+@pytest.mark.parametrize(
+  ("undrawn", "text"),
+  (
+    pytest.param(b"0 g 0 0 595 842 re f", WHITE_LINE, id="dark-fill-under-white-text"),
+    pytest.param(
+      b"595 0 0 842 0 0 cm /Im1 Do", _show(setup=b"3 Tr", x=150, y=400), id="image-under-ocr"
+    ),
+  ),
+)
+def test_an_area_inside_an_xobject_a_viewer_does_not_draw_backs_no_text(
+  undrawn: bytes, text: bytes
+) -> None:
+  content = _raw(
+    b"q /P1 Do Q\n" + SHOWN_VISIBLE + text,
+    lambda writer: {"/XObject": _names({"/P1": _undrawn(writer, undrawn, _scan(writer))})},
+  )
+
+  assert read_text_pages(content) is PdfRefusal.hidden_text
+
+
+def test_a_form_inside_an_xobject_a_viewer_does_not_draw_is_not_drawn() -> None:
+  def resources(writer: PdfWriter) -> dict[str, PdfObject]:
+    font = _names({"/F1": _object(writer, helvetica())})
+    inner = _form(writer, _show(), {"/Font": font})
+    outer = _undrawn(writer, b"/Fm2 Do", {"/XObject": _names({"/Fm2": inner})})
+    return {"/XObject": _names({"/P1": outer})}
+
+  assert read_text_pages(_raw(SHOWN_VISIBLE + b"q /P1 Do Q\n", resources)) is (
+    PdfRefusal.hidden_text
+  )
+
+
+def test_an_xobject_without_a_subtype_reads_as_pypdf_reads_it() -> None:
+  def resources(writer: PdfWriter) -> dict[str, PdfObject]:
+    xobject = DecodedStreamObject()
+    xobject.set_data(_show(setup=b"1 g"))
+    xobject.update(
+      _names(
+        {
+          "/Type": NameObject("/XObject"),
+          "/BBox": ArrayObject(NumberObject(n) for n in PAGE_BBOX),
+          "/Resources": _names({"/Font": _names({"/F1": _object(writer, helvetica())})}),
+        }
+      )
+    )
+    return {"/XObject": _names({"/X1": _object(writer, xobject)})}
+
+  _reads_as_before(_raw(SHOWN_VISIBLE + b"q /X1 Do Q\n", resources))
+
+
+def test_a_string_starting_a_hair_left_of_its_clip_is_read() -> None:
+  content = _raw(SHOWN_VISIBLE + b"q 150.05 390 400 30 re W n\n" + _show(x=150, y=400) + b"Q\n")
+
+  _reads_as_before(content)
+  assert HIDDEN_LINE in pages_of(content)[0]
+
+
+def test_a_string_whose_trailing_spaces_run_off_the_page_is_read() -> None:
+  content = _raw(SHOWN_VISIBLE + _show(HIDDEN_LINE + " " * 300, x=350, y=400))
+
+  _reads_as_before(content)
+  assert HIDDEN_LINE in pages_of(content)[0]
+
+
+def test_a_string_wholly_beside_a_tight_clip_refuses_the_cv() -> None:
+  content = _raw(SHOWN_VISIBLE + b"q 450 390 100 30 re W n\n" + _show(x=150, y=400) + b"Q\n")
+
+  assert read_text_pages(content) is PdfRefusal.hidden_text
+
+
+FILLS_PER_FORM = 300
+AREAS = math.isqrt(WORK_MAX) + 1
+
+
+@pytest.mark.parametrize(
+  "content",
+  (
+    pytest.param(
+      _with_form(
+        b"0 0 1 1 re f\n" * FILLS_PER_FORM,
+        page=SHOWN_VISIBLE + b"/Fm1 Do\n" * (WORK_MAX // (2 * FILLS_PER_FORM) + 1),
+      ),
+      id="operations-in-forms-drawn-again-and-again",
+    ),
+    pytest.param(
+      _raw(SHOWN_VISIBLE + b"0 g\n" + b"0 0 1 1 re f\n" * AREAS + WHITE_LINE * AREAS),
+      id="white-strings-each-tested-against-every-area",
+    ),
+  ),
+)
+def test_a_cv_that_takes_too_much_work_to_read_is_unreadable(content: bytes) -> None:
+  assert read_text_pages(content) is PdfRefusal.unreadable
