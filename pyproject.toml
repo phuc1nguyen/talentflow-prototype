@@ -102,6 +102,7 @@ source_modules = [
     "talentflow.core.scorecards",
     "talentflow.adapters.*.sharing",
     "talentflow.adapters.*.scorecards",
+    "talentflow.adapters.postgres.panel_sources",
 ]
 forbidden_modules = [
     "talentflow.core.screening",
@@ -111,7 +112,8 @@ forbidden_modules = [
 ]
 broken_contract_guidance = """
 Sharing and scorecards must work with screening and intake deleted.
-Only the joint adapter talentflow.adapters.postgres.shortlists.approval may compose them;
+Only the joint adapter talentflow.adapters.postgres.shortlists.approval may compose them, and
+talentflow.adapters.postgres.panel_sources joins only sharing and scorecards;
 import it by its module path, never through a package __init__ that sharing also imports.
 """
 
