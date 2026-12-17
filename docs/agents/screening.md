@@ -110,6 +110,24 @@ the Sharing projection in one Recruiter-scoped transaction. If that release is r
 approval rolls back with `ReviewFailure.release_refused` and the Recruiter sees an actionable
 message on the review page. The previously saved Disposition remains available.
 
+## The Admin's queue and Retry
+
+A Tenant's Admin sees the Tenant's whole queue at `/admin/screening/` through the `TenantQueue`
+port (`PostgresTenantQueue`): every Client Pod and Confidentiality Tier, the newest 200 first, as
+`QueueEntry` values (job id, state, attempt, triage reason, Client Pod, tier, queued time) and
+nothing about the person. Row-level security, not the page, keeps Candidates, CVs, Evaluations
+and Dispositions from an Admin ([tenancy](tenancy.md#the-admin-scope)).
+
+`RETRYABLE` in `core/screening/queue.py` is the one list of reasons an Admin may retry:
+`ai_disabled`, `model_unavailable` and `attempts_exhausted`. Any other reason (an unreadable PDF,
+a Redaction refusal) would fail the same way again. The store and the page read `RETRYABLE`, and
+migration 0006's `admin_retry` policy holds the same list, so the database refuses any other
+retry on its own; `tests/screening/test_tenant_queue.py` checks the two agree. Retry sets the job
+back to `queued` with `attempt = 0` and no reason, and the next poll screens it. A job that is not
+retryable answers 409. While the Tenant's AI scoring is off, the page disables Retry for
+`ai_disabled` jobs and the store refuses them the same way, since the worker would triage them
+again.
+
 ## Events
 
 Screening emits usage events through the `EventSink` port; the builders are in
@@ -127,6 +145,7 @@ event the sink fails to take, so telemetry never fails the work it reports.
 | `screening.evaluation_unusable` | none | job, candidate, requisition | `reason` (`UnusableReason`), `page_count`, `text_page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
 | `screening.inference_unavailable` | none | job, candidate, requisition | `reason` (`UnavailableReason`), `page_count`, `text_page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
 | `screening.job_triaged` | none | job, candidate, requisition when the input was read | `reason` (`TriageReason`): `ai_disabled`, `input_unavailable`, `unreadable_pdf`, `model_input_refused`, `invalid_model_input` or `attempts_exhausted` |
+| `screening.job_retried` | `retry_job` | job, actor | `reason` (the `TriageReason` it left) |
 | `screening.disposition_saved` | `save_disposition` | job, actor | `decision` |
 | `screening.revision_approved` | `approve_revision` | job, source_shortlist, actor | none |
 | `screening.approval_refused` | `approve_revision` | job, actor | `reason` (`ReviewFailure`) |

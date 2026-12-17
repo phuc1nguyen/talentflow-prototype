@@ -78,6 +78,9 @@ A partial is a template that extends nothing, rendered by its own handler and fe
 A Tenant's Admin sees Admin pages only. Declare `admin_pages = AdminPages(__name__, label="...")`
 in the module's `adapters/http/<module>/__init__.py`; its router mounts at `/admin/<module>` and
 its templates sit in `<module>/templates/admin/`, extending `admin.html`, which is the same frame.
+An Admin template may include the module's own partials from `<module>/templates/`, such as
+`_badges.html` or the Events console's `_live.html`; a template in `admin/` wins over one of the
+same name.
 Every Admin route declares `AdminAuth`, so a recruiter token gets 401. `/admin/` redirects to the
 first Admin page.
 

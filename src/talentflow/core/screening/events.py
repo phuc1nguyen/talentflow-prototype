@@ -1,7 +1,13 @@
 """The usage events 04 CV Screening emits, built from the outcome each step owns."""
 
 from talentflow.core.screening.inference import Evaluation, Unavailable, Unusable
-from talentflow.core.screening.queue import ClaimedJob, ExhaustedJob, Screened, TriageReason
+from talentflow.core.screening.queue import (
+  ClaimedJob,
+  ExhaustedJob,
+  Retried,
+  Screened,
+  TriageReason,
+)
 from talentflow.core.screening.review import Approval, Disposition, ReviewFailure
 from talentflow.core.telemetry import PropertyValue, TelemetryEvent, TenantContext, UiTrigger
 from talentflow.core.tenancy import (
@@ -18,6 +24,7 @@ from talentflow.core.tenancy import (
 UPLOAD_CV = UiTrigger("upload_cv")
 SAVE_DISPOSITION = UiTrigger("save_disposition")
 APPROVE_REVISION = UiTrigger("approve_revision")
+RETRY_JOB = UiTrigger("retry_job")
 
 
 def _context(tenant: TenantId, pod: ClientPodId | None) -> TenantContext:
@@ -95,6 +102,15 @@ def job_exhausted(job: ExhaustedJob) -> TelemetryEvent:
       "reason": TriageReason.attempts_exhausted,
     }
     | _tier(job.tier),
+  )
+
+
+def job_retried(retried: Retried, actor: ActorId) -> TelemetryEvent:
+  return TelemetryEvent(
+    "screening.job_retried",
+    _context(retried.tenant, retried.pod),
+    {"job": retried.id.ref, "actor": actor.ref, "reason": retried.reason} | _tier(retried.tier),
+    RETRY_JOB,
   )
 
 

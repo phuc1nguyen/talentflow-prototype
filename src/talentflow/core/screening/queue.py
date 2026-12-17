@@ -1,6 +1,7 @@
 """Screening work can be leased and completed through this port."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
@@ -14,6 +15,7 @@ from talentflow.core.screening.inference import (
 )
 from talentflow.core.tenancy import (
   ActorId,
+  AdminScope,
   CandidateId,
   ClientPodId,
   ConfidentialityTier,
@@ -42,6 +44,13 @@ class TriageReason(StrEnum):
   model_unknown_criterion = "model_unknown_criterion"
   model_unavailable = "model_unavailable"
   attempts_exhausted = "attempts_exhausted"
+
+
+RETRYABLE = frozenset(
+  {TriageReason.ai_disabled, TriageReason.model_unavailable, TriageReason.attempts_exhausted}
+)
+"""The reasons an Admin may retry; any other fails the same way again. Migration 0006's
+`admin_retry` policy holds the same list."""
 
 
 @dataclass(frozen=True)
@@ -112,4 +121,47 @@ class JobQueue(Protocol):
 
   def finish(self, claim: ClaimedJob, outcome: JobOutcome) -> bool:
     """Commit the outcome under the original requester scope if the lease is still active."""
+    ...
+
+
+@dataclass(frozen=True)
+class QueueEntry:
+  """One job as the Tenant's Admin sees it: operations only, nothing about the person."""
+
+  id: JobId
+  status: JobState
+  attempt: int
+  triage_reason: TriageReason | None
+  pod: ClientPodId | None
+  tier: ConfidentialityTier
+  queued_at: datetime
+
+  @property
+  def retryable(self) -> bool:
+    return self.status is JobState.triage and self.triage_reason in RETRYABLE
+
+
+@dataclass(frozen=True)
+class Retried:
+  """A job an Admin sent back to the queue, with the triage it left, for the event."""
+
+  id: JobId
+  tenant: TenantId
+  pod: ClientPodId | None
+  tier: ConfidentialityTier
+  reason: TriageReason
+
+
+class TenantQueue(Protocol):
+  """The Tenant's whole screening queue, for its Admin: every Client Pod and Confidentiality
+  Tier."""
+
+  def jobs(self, scope: AdminScope) -> tuple[QueueEntry, ...]:
+    """Newest first."""
+    ...
+
+  def retry(self, scope: AdminScope, actor: ActorId, job: JobId) -> Retried | None:
+    """Queue a job in manual triage for a `RETRYABLE` reason again, from attempt 0, and emit
+    `screening.job_retried` once that commits. None, and no event, for any other job, and for an
+    `ai_disabled` job while the Tenant's AI scoring is still off."""
     ...

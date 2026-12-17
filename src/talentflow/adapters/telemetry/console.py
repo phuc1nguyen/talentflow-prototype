@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from talentflow.core.telemetry.model import REFERENCE, RefKind
-from talentflow.core.tenancy import RecruiterScope
+from talentflow.core.tenancy import AdminScope, RecruiterScope
 
 TAIL_BYTES = 2 * 1024 * 1024
 MODEL_EVENTS = frozenset(
@@ -88,16 +88,24 @@ def _cleared(row: ConsoleRow, clearance: int) -> bool:
   return isinstance(tier, int) and not isinstance(tier, bool) and tier <= clearance
 
 
-def scoped_events(path: Path, scope: RecruiterScope) -> list[ConsoleRow]:
-  """The scope's events, newest first: its Tenant's, outside any Client Pod or in one of its, and
-  about a subject at or below its Clearance, as the database's row-level security allows."""
-  pods = {pod.value for pod in scope.pods}
+def _visible(row: ConsoleRow, scope: RecruiterScope | AdminScope) -> bool:
+  """A Recruiter sees events outside any Client Pod or in one of theirs, about a subject at or
+  below their Clearance, as row-level security allows. An Admin sees every event of the Tenant:
+  events carry no personal data."""
+  match scope:
+    case RecruiterScope(pods=pods, clearance=clearance):
+      in_pods = row.pod is None or row.pod in {pod.value for pod in pods}
+      return in_pods and _cleared(row, int(clearance))
+    case AdminScope():
+      return True
+
+
+def scoped_events(path: Path, scope: RecruiterScope | AdminScope) -> list[ConsoleRow]:
+  """The scope's Tenant's events that `scope` may see, newest first."""
   rows = [
     row
     for tenant, row in filter(None, map(_row, _tail(path)))
-    if tenant == scope.tenant.value
-    and (row.pod is None or row.pod in pods)
-    and _cleared(row, int(scope.clearance))
+    if tenant == scope.tenant.value and _visible(row, scope)
   ]
   return sorted(rows, key=lambda row: row.occurred_at, reverse=True)
 

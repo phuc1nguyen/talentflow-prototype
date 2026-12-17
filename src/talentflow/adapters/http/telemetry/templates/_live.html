@@ -1,5 +1,5 @@
 {% from "_time.html" import when %}
-<div id="event-console" hx-get="{{ url_for('telemetry_live') }}" hx-trigger="every 3s" hx-swap="outerHTML">
+<div id="event-console" hx-get="{{ live_url }}" hx-trigger="every 3s" hx-swap="outerHTML">
 {% if rows is not none %}
 {% for heading, figures in sections %}
 <section aria-labelledby="figures-heading-{{ loop.index }}">
@@ -24,7 +24,7 @@
       <td>{% for name, value in row.measures | dictsort %}<div>{{ name }} <code>{{ value }}</code></div>{% endfor %}</td>
     </tr>
     {% else %}
-    <tr><td colspan="5" class="muted">No events yet. <a href="/intake/">Screen a CV</a> to emit some.</td></tr>
+    <tr><td colspan="5" class="muted">No events yet.{% if not admin %} <a href="/intake/">Screen a CV</a> to emit some.{% endif %}</td></tr>
     {% endfor %}
   </tbody>
 </table>

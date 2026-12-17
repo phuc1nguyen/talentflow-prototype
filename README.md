@@ -99,6 +99,13 @@ To try 07 Blind Scorecards, sign in as the Silico Recruiter in `pod_7p2m`. The s
 5. Record a Hire or No-hire Debrief with a reason. A correction supersedes it, and both stay.
 6. Open **Events** to see the `scorecards.*` events and the 07 figures.
 
+To try the per-Tenant AI scoring switch, keep the worker running for both Tenants and use two tabs. An Admin and a Recruiter stay signed in side by side:
+
+1. In one tab, sign in as the Silico Admin, open **Tenant** and press **Turn AI scoring off**. **Events** shows `tenancy.ai_scoring_switched` with `enabled: false`.
+2. In the other tab, sign in as the Silico Recruiter in `pod_7p2m`. Intake and Screening say AI scoring is off. Screen a sample CV: within a second it goes to **Manual triage** with reason `ai_disabled`.
+3. Sign out there and sign in as a Carbon Bank Recruiter. Screen a sample CV: it is scored as usual.
+4. Back in the Admin tab, turn AI scoring on, open **Queue** and press **Retry** on the triaged job. It is scored, and **Events** shows `screening.job_retried`.
+
 The sign-in keys live in the git-ignored `.keys/` folder, created on the first `just dev`. [The identity guide](docs/agents/identity.md) covers sign-in and tokens for scripts, and [the intake guide](docs/agents/intake.md#sample-cvs) covers the Sample CVs.
 
 ### 5. Optional: screen with a real model

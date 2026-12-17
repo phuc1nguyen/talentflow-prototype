@@ -1,0 +1,37 @@
+{% extends "admin.html" %}
+{% from "_badges.html" import state_badge %}
+{% from "_time.html" import when %}
+{% block title %}Queue{% endblock %}
+{% block content %}
+<h1>Screening queue</h1>
+{% if ai_scoring_off %}<p role="status">AI scoring is off for {{ tenant.name }}, so new jobs go to manual triage as <code>ai_disabled</code>. Turn it on from <a href="/admin/tenancy/">Tenant</a> before you retry them.</p>{% endif %}
+{% if jobs is none %}
+<p>The queue is not available in this app.</p>
+{% elif not jobs %}
+<p class="muted">No Screening Jobs in {{ tenant.name }} yet.</p>
+{% else %}
+<p class="muted">Every Client Pod and Confidentiality Tier in {{ tenant.name }}, newest first. You see ids and states, never a Candidate's name or CV. A job in manual triage because AI scoring was off, the model was unavailable or its attempts ran out can be retried.</p>
+<table class="admin-queue">
+  <colgroup><col class="col-job"><col class="col-state"><col class="col-reason"><col class="col-pod"><col class="col-tier"><col class="col-queued"><col class="col-action"></colgroup>
+  <thead><tr><th scope="col">Job</th><th scope="col">State</th><th scope="col">Triage reason</th><th scope="col">Client Pod</th><th scope="col">Tier</th><th scope="col">Queued</th><th scope="col">Action</th></tr></thead>
+  <tbody>
+    {% for job in jobs %}
+    <tr>
+      <td><code>{{ job.id.value }}</code></td>
+      <td>{{ state_badge(job) }}</td>
+      <td>{% if job.triage_reason %}<code>{{ job.triage_reason.value }}</code>{% endif %}</td>
+      <td>{% if job.pod %}<code>{{ job.pod.value }}</code>{% else %}<span class="muted">none</span>{% endif %}</td>
+      <td class="num">{{ job.tier.value }}</td>
+      <td>{{ when(job.queued_at) }}</td>
+      <td>{% if job.retryable %}
+        <form method="post" action="/admin/screening/jobs/{{ job.id.value }}/retry">
+          <button type="submit"{% if ai_scoring_off and job.triage_reason == ai_disabled %} disabled title="Turn AI scoring on first"{% endif %}>Retry</button>
+        </form>
+      {% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="muted">Each Retry is recorded as <code>screening.job_retried</code> in <a href="/admin/telemetry/">Events</a>.</p>
+{% endif %}
+{% endblock %}

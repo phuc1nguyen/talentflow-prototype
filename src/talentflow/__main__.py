@@ -28,7 +28,11 @@ from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.panel_sources import ApprovedPanelSources
 from talentflow.adapters.postgres.scorecards import PostgresPanels
-from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
+from talentflow.adapters.postgres.screening import (
+  PostgresJobQueue,
+  PostgresScreeningReview,
+  PostgresTenantQueue,
+)
 from talentflow.adapters.postgres.screening_handoff import (
   HandedOffInputs,
   HandedOffSubjects,
@@ -123,6 +127,7 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
     approvals=PostgresShortlistApprovals(database, events),
     queue=PostgresJobQueue(database),
     subjects=HandedOffSubjects(intake),
+    tenant_queue=PostgresTenantQueue(database, events),
   )
   shortlists = PostgresApprovedShortlists(database)
   configure_sharing(

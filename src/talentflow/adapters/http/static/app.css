@@ -806,6 +806,30 @@ button.account-card:active {
   width: 20%;
 }
 
+.admin-queue .col-job {
+  width: 26%;
+}
+
+.admin-queue .col-state, .admin-queue .col-reason, .admin-queue .col-queued {
+  width: 16%;
+}
+
+.admin-queue .col-pod {
+  width: 10%;
+}
+
+.admin-queue .col-tier {
+  width: 6%;
+}
+
+.admin-queue form {
+  margin: 0;
+}
+
+.admin-queue + p {
+  margin-block-start: var(--tf-space-3);
+}
+
 .record {
   grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
   gap: var(--tf-space-2) var(--tf-gutter);
