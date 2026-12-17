@@ -11,17 +11,25 @@ from httpx2 import Response
 from support import TokenKeys
 
 from talentflow.adapters.http.app import create_app
-from talentflow.adapters.http.auth import RECRUITER_COOKIE, RecruiterAuth, ReviewerAuth
+from talentflow.adapters.http.auth import (
+  RECRUITER_COOKIE,
+  PanelReviewerAuth,
+  RecruiterAuth,
+  ShortlistReviewerAuth,
+)
 from talentflow.adapters.identity.tokens import (
   JwtTokenVerifier,
   SigningKey,
   sign_claims,
   sign_guest,
   sign_recruiter,
+  sign_scorecard_guest,
 )
 from talentflow.core.identity import GuestReviewLinkId, Recruiter
 from talentflow.core.tenancy import (
   ActorId,
+  AssignmentId,
+  AssignmentScope,
   ClientPodId,
   ConfidentialityTier,
   RecruiterScope,
@@ -38,6 +46,7 @@ SCOPE = RecruiterScope(
 RECRUITER = Recruiter(ActorId("act_2c7hn5q8"), SCOPE)
 SHORTLIST = ShortlistScope(tenant=TenantId("ten_silico"), shortlist=ShortlistId("shl_demo"))
 LINK = GuestReviewLinkId("grl_demo")
+ASSIGNMENT = AssignmentScope(TenantId("ten_silico"), AssignmentId("asg_demo"))
 GUEST_HEADERS = {"referrer-policy": "no-referrer", "cache-control": "no-store"}
 
 
@@ -52,8 +61,12 @@ def with_probes(app: FastAPI, base_url: str = "http://testserver") -> TestClient
     }
 
   @app.get("/guest/probe/{token}")
-  def review(reviewer: ReviewerAuth) -> dict[str, object]:
+  def review(reviewer: ShortlistReviewerAuth) -> dict[str, object]:
     return {"link": reviewer.link.value, "shortlist": reviewer.scope.shortlist.value}
+
+  @app.get("/guest/panel-probe/{token}")
+  def score(reviewer: PanelReviewerAuth) -> dict[str, object]:
+    return {"assignment": reviewer.scope.assignment.value}
 
   return TestClient(app, base_url=base_url)
 
@@ -116,6 +129,21 @@ def test_a_guest_page_receives_the_reviewer(client: TestClient, token_keys: Toke
 
   assert response.status_code == 200
   assert response.json() == {"link": "grl_demo", "shortlist": "shl_demo"}
+
+
+def test_each_guest_route_refuses_the_other_routes_token(
+  client: TestClient, token_keys: TokenKeys
+) -> None:
+  shortlist = sign_guest(token_keys.guest, LINK, SHORTLIST)
+  panel = sign_scorecard_guest(token_keys.guest, ASSIGNMENT)
+
+  assert client.get(f"/guest/panel-probe/{panel}").json() == {"assignment": "asg_demo"}
+  for refused in (
+    client.get(f"/guest/probe/{panel}"),
+    client.get(f"/guest/panel-probe/{shortlist}"),
+  ):
+    assert (refused.status_code, refused.text) == (404, '{"detail":"Not Found"}')
+    assert GUEST_HEADERS.items() <= refused.headers.items()
 
 
 def test_an_expired_guest_link_answers_410(client: TestClient, token_keys: TokenKeys) -> None:

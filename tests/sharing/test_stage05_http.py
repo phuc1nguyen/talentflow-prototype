@@ -38,7 +38,7 @@ from talentflow.adapters.postgres.shortlists.seed import (
 )
 from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.config import Settings
-from talentflow.core.identity import Reviewer
+from talentflow.core.identity import ShortlistReviewer
 from talentflow.core.sharing.events import LinkOutcome, RevokeReason
 from talentflow.core.telemetry import Ref, TelemetryEvent, UiTrigger
 from talentflow.core.tenancy import (
@@ -155,12 +155,12 @@ def _invitation(response: Response) -> str:
   return parsed.path
 
 
-def _reviewer(invitation: str, keys: TokenKeys) -> Reviewer:
+def _reviewer(invitation: str, keys: TokenKeys) -> ShortlistReviewer:
   verifier = JwtTokenVerifier(
     recruiter_keys=keys.recruiter.key_set(), guest_keys=keys.guest.key_set()
   )
   result = verifier.reviewer(invitation.rsplit("/", 1)[-1])
-  if not isinstance(result, Reviewer):
+  if not isinstance(result, ShortlistReviewer):
     pytest.fail("Published invitation could not be verified")
   return result
 

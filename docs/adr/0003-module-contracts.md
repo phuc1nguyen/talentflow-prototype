@@ -126,8 +126,12 @@ Scorecards owns its own grant table, one scorecard grant per Panel assignment, a
 checked against the database clock on every request as 05's grant is. Revoking a Publication
 does not revoke a scorecard grant. The guest token carries either a Shortlist scope (05) or a
 Panel-assignment scope (07), never both, on the same guest audience, key and verifier: one guest
-auth path. The database side is in place (`AssignmentScope`, `app.assignment_id`); the token
-change follows in its own PR.
+auth path. `JwtTokenVerifier.reviewer` returns a `ShortlistReviewer` for a `shortlist_id` claim
+and a `PanelReviewer` for an `assignment_id` claim, which equals the `jti`; a token with both or
+neither is refused. `GET /guest/sharing/{token}` refuses a `PanelReviewer` and
+`/guest/scorecards/{token}` refuses a `ShortlistReviewer`, each with its 404 page. The scorecard
+route then opens the assignment under its `AssignmentScope`, so the grant is checked on the
+database clock on every request.
 
 Why this shape: Scorecards must hold no unredacted personal data, like Sharing, so it takes pages
 only from the projection that approval already redacted. Keeping the port in Scorecards' terms
@@ -158,3 +162,4 @@ means 07 works with Sharing's publication workflow deleted, and the import contr
 | A revoked grant is refused on the next request; an expired one returns 410 | `test_a_revoked_grant_is_refused_on_the_very_next_request`, `test_an_expired_token_or_grant_is_refused` |
 | Evidence must sit on its cited page | `test_any_unverifiable_evidence_makes_the_whole_result_unusable` |
 | A Panel holds only guest-redacted pages the Recruiter may see | `test_panel_sources_list_only_guest_redacted_pages_the_recruiter_may_see` |
+| A guest token carries one scope, and each guest route refuses the other's | `test_a_guest_token_carries_exactly_one_scope`, `test_each_guest_route_refuses_the_other_routes_token` |

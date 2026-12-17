@@ -1,10 +1,10 @@
-"""Who is acting, as a verified token says: a Recruiter, or a Reviewer holding a link."""
+"""Who is acting, as a verified token says: a Recruiter, or a Reviewer holding a guest token."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from talentflow.core.tenancy import ActorId, RecruiterScope, ShortlistScope
+from talentflow.core.tenancy import ActorId, AssignmentScope, RecruiterScope, ShortlistScope
 from talentflow.core.tenancy import GuestReviewLinkId as GuestReviewLinkId
 
 GUEST_REVIEW_LINK_LIFETIME_MAX = timedelta(hours=72)
@@ -19,8 +19,8 @@ class Recruiter:
 
 
 @dataclass(frozen=True)
-class Reviewer:
-  """A person outside the recruiting team holding a Guest Review Link.
+class ShortlistReviewer:
+  """A person outside the recruiting team holding a Guest Review Link to one Shortlist (05).
 
   Verification proves the link was issued and has not expired. Whether it was revoked is
   sharing's to check, by `link`, before it reads the Shortlist.
@@ -29,6 +29,19 @@ class Reviewer:
   link: GuestReviewLinkId
   scope: ShortlistScope
   expires_at: datetime
+
+
+@dataclass(frozen=True)
+class PanelReviewer:
+  """A person outside the recruiting team holding a scorecard grant for one Panel assignment
+  (07). The assignment id is the grant id; scorecards checks the grant on every request."""
+
+  scope: AssignmentScope
+  expires_at: datetime
+
+
+type Reviewer = ShortlistReviewer | PanelReviewer
+"""A verified guest token carries exactly one of the two scopes, so a route asks for its own."""
 
 
 class Rejection(StrEnum):

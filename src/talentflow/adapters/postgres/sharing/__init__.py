@@ -6,7 +6,7 @@ from sqlalchemy import Connection
 
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.shortlists import BoundApprovedShortlists, ProjectionWriter
-from talentflow.core.identity import GUEST_REVIEW_LINK_LIFETIME_MAX, Reviewer
+from talentflow.core.identity import GUEST_REVIEW_LINK_LIFETIME_MAX, ShortlistReviewer
 from talentflow.core.sharing.events import (
   PUBLISH_TRIGGERS,
   LinkOutcome,
@@ -92,7 +92,7 @@ class SharingStore:
       self._events.emit(event)
     return result
 
-  def open(self, reviewer: Reviewer) -> tuple[PublishedCandidate, ...] | OpenFailure:
+  def open(self, reviewer: ShortlistReviewer) -> tuple[PublishedCandidate, ...] | OpenFailure:
     """A revoked link reads as unavailable, so the guest learns no more than for a forged one."""
     scope = reviewer.scope
     with self._database.transaction(scope) as connection:

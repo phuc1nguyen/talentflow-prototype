@@ -7,7 +7,7 @@ import dev_token
 import pytest
 
 from talentflow.adapters.identity.tokens import JwtTokenVerifier, KeySet
-from talentflow.core.identity import Recruiter, Reviewer
+from talentflow.core.identity import Recruiter, ShortlistReviewer
 from talentflow.core.tenancy import (
   ActorId,
   ClientPodId,
@@ -53,7 +53,7 @@ def test_a_dev_guest_token_verifies_against_the_exported_keys(
 
   reviewer = verifier(capsys, tmp_path).reviewer(token)
 
-  assert isinstance(reviewer, Reviewer)
+  assert isinstance(reviewer, ShortlistReviewer)
   assert reviewer.scope.shortlist == ShortlistId("shl_demo")
 
 
