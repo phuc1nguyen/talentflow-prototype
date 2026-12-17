@@ -47,6 +47,7 @@ Deploy, seed the demo data, start the worker and turn on HTTPS:
 git remote add dokku dokku@$HOST:talentflow
 git push dokku HEAD:main
 ssh dokku@$HOST postgres:connect talentflow-db < scripts/seed_demo.sql
+ssh dokku@$HOST run talentflow python scripts/seed_demo_shortlist.py
 ssh dokku@$HOST ps:scale talentflow web=1 worker=1
 ssh dokku@$HOST letsencrypt:set talentflow email you@example.com
 ssh dokku@$HOST letsencrypt:enable talentflow
@@ -56,7 +57,7 @@ Open `https://<domain>/sign-in` and pick a demo account.
 
 ## Later deploys
 
-`git push dokku HEAD:main` builds, migrates and restarts both processes. Run the seed again only after it changes.
+`git push dokku HEAD:main` builds, migrates and restarts both processes. Run the two seed commands again only after they change.
 
 ## Optional: a real model
 
