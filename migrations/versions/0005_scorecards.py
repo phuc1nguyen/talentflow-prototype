@@ -10,7 +10,11 @@ depends_on = None
 PANEL_ROLE = "talentflow_panel_reader"
 RECRUITER = "app.recruiter_can_access(tenant_id, client_pod_id, confidentiality_tier)"
 OWN_ASSIGNMENT = "tenant_id = app.tenant_id() AND assignment_id = app.assignment_id()"
-FUNCTIONS = ("app.scorecard_assignment_panel()", "app.scorecard_revealed_at(text, text)")
+FUNCTIONS = (
+  "app.scorecard_assignment_panel()",
+  "app.scorecard_revealed_at(text, text)",
+  "app.scorecard_assignment_count(text, text)",
+)
 
 
 def _create_panel_role() -> None:
@@ -202,12 +206,23 @@ def upgrade() -> None:
         GROUP BY revealed.closed_at;
       END;
 
-    REVOKE EXECUTE ON FUNCTION {FUNCTIONS[0]}, {FUNCTIONS[1]} FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION {FUNCTIONS[0]}, {FUNCTIONS[1]} TO talentflow_app;
+    -- How many Reviewers the Panel has, for the Reveal event the last Reviewer's submit emits.
+    CREATE FUNCTION app.scorecard_assignment_count(tenant text, panel text) RETURNS integer
+      LANGUAGE sql STABLE SECURITY DEFINER
+      SET search_path = pg_catalog, pg_temp
+      BEGIN ATOMIC
+        SELECT count(*)::integer FROM public.scorecard_assignments AS assignment
+        WHERE assignment.tenant_id = scorecard_assignment_count.tenant
+          AND assignment.panel_id = scorecard_assignment_count.panel;
+      END;
+
+    REVOKE EXECUTE ON FUNCTION {", ".join(FUNCTIONS)} FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION {", ".join(FUNCTIONS)} TO talentflow_app;
     GRANT {PANEL_ROLE} TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
     GRANT CREATE ON SCHEMA app TO {PANEL_ROLE};
     ALTER FUNCTION {FUNCTIONS[0]} OWNER TO {PANEL_ROLE};
     ALTER FUNCTION {FUNCTIONS[1]} OWNER TO {PANEL_ROLE};
+    ALTER FUNCTION {FUNCTIONS[2]} OWNER TO {PANEL_ROLE};
     REVOKE CREATE ON SCHEMA app FROM {PANEL_ROLE};
 
     -- A Recruiter's reach into a Panel's rows. A Reviewer also sees their own Panel row, so
@@ -355,7 +370,7 @@ def downgrade() -> None:
     DROP POLICY close_panel ON scorecard_panels;
     DROP POLICY new_submission ON scorecard_submissions;
     SET LOCAL ROLE {PANEL_ROLE};
-    DROP FUNCTION {FUNCTIONS[0]}, {FUNCTIONS[1]};
+    DROP FUNCTION {", ".join(FUNCTIONS)};
     RESET ROLE;
     DROP TABLE scorecard_submissions, scorecard_assignments, scorecard_panels, scorecard_rubrics;
     DROP FUNCTION app.assignment_id();
