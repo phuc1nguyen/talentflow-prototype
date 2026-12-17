@@ -33,16 +33,23 @@ running finishes. Jobs of the other Tenant are untouched.
 The local worker reads every page of a text-layer PDF through `read_text_pages` in
 `adapters/pdf.py`, the reader the 05 approval also uses. The reader leaves out text a reader of the
 printed page could not see: white or near-white text with no dark area or image painted last behind
-it, text under 3 pt, text outside the page's visible box or a clip path, transparent text, and
-invisible text (render mode 3 or 7) with no image under it, so a scan's OCR layer still reads. It
-walks form XObjects too. A CV with 20 or more hidden characters, or any hidden text inside a form
-XObject, triages as `hidden_text` before Redaction or any model call, and the 05 approval refuses
-to release it. A page whose text has a column gutter, with each column at least a fifth of the
-text's width, reads its left column top to bottom, then its right; right-aligned dates and
-tab-stopped labels stay in pypdf's order. A PDF that pypdf cannot read for any reason is
-`unreadable_pdf`. The reader still reads as visible text squashed flat by `Tz` or the text matrix,
-black text a white area paints over later, stroke-only text, Separation, DeviceN or Pattern fills
-and white images, and may split a wide Europass-style label column from its values. The worker applies the
+it, text under 3 pt, text outside the page's visible box or a clip path, transparent text,
+invisible text (render mode 3 or 7) with no image under it, so a scan's OCR layer still reads, and
+text in an XObject viewers do not draw, one that is neither a form nor an image. A filled path is
+behind text only where it covers the text under its fill rule and the clip in force, and a shading
+only inside a clip narrower than the page; an unclipped shading backs nothing. It walks form XObjects
+too, and a page that draws more than 1,000 of them is `unreadable_pdf`. A CV with 20 or more hidden
+characters, or any hidden text inside a form XObject, triages as `hidden_text` before Redaction or
+any model call, and the 05 approval refuses to release it. A page whose text has a column gutter,
+with each column at least a fifth of the text's width, reads its left column top to bottom, then
+its right; right-aligned dates and tab-stopped labels stay in pypdf's order. A PDF that pypdf
+cannot read for any reason is `unreadable_pdf`. The reader still reads as visible text squashed
+flat by `Tz` or the text matrix, black text a white area paints over later, stroke-only text,
+Separation, DeviceN or Pattern fills, white images and text outside a non-rectangular clip but
+inside its bounding box, and may split a wide Europass-style label column from its values. On a
+column page, visible text inside a form XObject reads with the first part, so a headline a form
+draws can land after the left column. A superscript under 3 pt counts as hidden: LibreOffice draws
+a 5 pt superscript at about 2.9 pt, and 20 such characters refuse the CV. The worker applies the
 existing model redaction profile before any model receives text. Models sit behind the `Inference` port in
 `core/screening/inference.py`. An adapter returns a `Reply`: an outcome, which is `Scored` (the
 Evidence it cites and the model name, never a score), `Unusable` or `Unavailable`, and the call's
