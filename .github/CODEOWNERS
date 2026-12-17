@@ -34,6 +34,7 @@
 /src/talentflow/adapters/postgres/shortlists/ @phuc1nguyen
 /tests/test_shortlist_handoff.py @phuc1nguyen
 /src/talentflow/adapters/postgres/screening_handoff/ @phuc1nguyen
+/src/talentflow/adapters/postgres/panel_sources/ @phuc1nguyen
 
 /src/talentflow/lib/redaction/ @phuc1nguyen
 /src/talentflow/adapters/**/redaction/ @phuc1nguyen

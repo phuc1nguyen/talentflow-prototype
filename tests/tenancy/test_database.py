@@ -6,7 +6,7 @@ from sqlalchemy.exc import InvalidRequestError
 from support import CARBON_BANK, PASSWORD, Postgres, recruiter
 
 from talentflow.adapters.postgres import Database
-from talentflow.core.tenancy import ShortlistId, ShortlistScope
+from talentflow.core.tenancy import AssignmentId, AssignmentScope, ShortlistId, ShortlistScope
 
 TENANTS = sqlalchemy.text("SELECT id FROM tenants")
 
@@ -53,6 +53,19 @@ def test_a_shortlist_scope_clears_recruiter_fields_and_does_not_persist(database
     assert tuple(connection.execute(context).one()) == (None, 3, [])
 
 
+def test_an_assignment_scope_sets_only_its_assignment_and_does_not_persist(
+  database: Database,
+) -> None:
+  context = sqlalchemy.text(
+    "SELECT app.assignment_id(), app.shortlist_id(), app.clearance(), app.pod_ids()"
+  )
+  assignment = AssignmentScope(CARBON_BANK, AssignmentId("asg_reviewer"))
+  with database.transaction(assignment) as connection:
+    assert tuple(connection.execute(context).one()) == ("asg_reviewer", None, None, [])
+  with database.transaction(recruiter(tenant=CARBON_BANK)) as connection:
+    assert tuple(connection.execute(context).one()) == (None, None, 3, [])
+
+
 def test_a_schema_owner_login_is_refused(postgres: Postgres) -> None:
   with pytest.raises(ValueError, match="non-owner member"):
     Database(postgres.owner_url)
@@ -71,4 +84,24 @@ def test_a_login_with_bypassrls_is_refused(postgres: Postgres) -> None:
   url = postgres.app_url.replace("talentflow_tester:", "talentflow_bypasser:")
 
   with pytest.raises(ValueError, match="row-level security would not apply"):
+    Database(url)
+
+
+@pytest.mark.parametrize(
+  "definer_owner",
+  ["talentflow_lock_reader", "talentflow_directory_reader", "talentflow_panel_reader"],
+)
+def test_a_login_in_a_definer_functions_owner_role_is_refused(
+  postgres: Postgres, definer_owner: str
+) -> None:
+  login = f"talentflow_in_{definer_owner.removeprefix('talentflow_')}"
+  with postgres.bypassing_rls() as superuser:
+    superuser.execute(
+      sqlalchemy.text(
+        f"CREATE ROLE {login} LOGIN PASSWORD '{PASSWORD}' IN ROLE talentflow_app, {definer_owner}"
+      )
+    )
+  url = postgres.app_url.replace("talentflow_tester:", f"{login}:")
+
+  with pytest.raises(ValueError, match="no role that owns a definer function"):
     Database(url)

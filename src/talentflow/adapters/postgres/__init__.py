@@ -13,19 +13,20 @@ from contextlib import contextmanager
 import sqlalchemy
 from sqlalchemy import Connection
 
-from talentflow.core.tenancy import RecruiterScope, Scope, ShortlistScope
+from talentflow.core.tenancy import AssignmentScope, RecruiterScope, Scope, ShortlistScope
 
 DRIVER = "postgresql+psycopg"
 SCHEMES = ("postgres", "postgresql")
 CONNECT_TIMEOUT_SECONDS = 5
 
 # Every setting is written on every transaction, so a recruiter transaction can never inherit a
-# shortlist id that someone set at session level on this pooled connection.
+# shortlist or assignment id that someone set at session level on this pooled connection.
 SET_CONTEXT = sqlalchemy.text(
   "SELECT set_config('app.tenant_id', :tenant_id, true),"
   " set_config('app.pod_ids', :pod_ids, true),"
   " set_config('app.clearance', :clearance, true),"
-  " set_config('app.shortlist_id', :shortlist_id, true)"
+  " set_config('app.shortlist_id', :shortlist_id, true),"
+  " set_config('app.assignment_id', :assignment_id, true)"
 )
 LOGIN_PERMISSIONS = sqlalchemy.text(
   """
@@ -39,6 +40,12 @@ LOGIN_PERMISSIONS = sqlalchemy.text(
       JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
       WHERE namespace.nspname IN ('public', 'app')
         AND pg_has_role(relation.relowner, 'MEMBER')
+    )
+    AND NOT EXISTS (
+      SELECT FROM pg_proc AS function
+      JOIN pg_namespace AS namespace ON namespace.oid = function.pronamespace
+      WHERE namespace.nspname IN ('public', 'app') AND function.prosecdef
+        AND pg_has_role(function.proowner, 'MEMBER')
     )
     AND NOT EXISTS (
       SELECT FROM pg_roles AS role
@@ -64,6 +71,7 @@ def context_settings(scope: Scope) -> Mapping[str, str]:
     "pod_ids": "",
     "clearance": "",
     "shortlist_id": "",
+    "assignment_id": "",
   }
   match scope:
     case RecruiterScope(pods=pods, clearance=clearance):
@@ -71,6 +79,8 @@ def context_settings(scope: Scope) -> Mapping[str, str]:
       settings["clearance"] = str(clearance.value)
     case ShortlistScope(shortlist=shortlist):
       settings["shortlist_id"] = shortlist.value
+    case AssignmentScope(assignment=assignment):
+      settings["assignment_id"] = assignment.value
   return settings
 
 
@@ -78,7 +88,8 @@ class Database:
   def __init__(self, database_url: str) -> None:
     """`database_url` logs in as a member of `talentflow_app`, never as the schema owner.
 
-    A login that is a superuser or has BYPASSRLS skips every policy, so it raises `ValueError`.
+    A login that is a superuser or has BYPASSRLS skips every policy, and a member of a definer
+    function's owner can act as that owner, so either raises `ValueError`.
     """
     self._engine = sqlalchemy.create_engine(
       sqlalchemy_url(database_url),
@@ -96,7 +107,10 @@ class Database:
           " apply; log in as a member of talentflow_app"
         )
       if not is_app_login:
-        raise ValueError("The database login must be a non-owner member of talentflow_app")
+        raise ValueError(
+          "The database login must be a non-owner member of talentflow_app and of no role that"
+          " owns a definer function"
+        )
     except Exception:
       self._engine.dispose()
       raise

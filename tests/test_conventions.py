@@ -29,6 +29,7 @@ CONTEXT_SQL = (
   "app.pod_ids",
   "app.clearance",
   "app.shortlist_id",
+  "app.assignment_id",
 )
 
 

@@ -17,11 +17,12 @@ who is asking, as a `Scope`.
 |---|---|---|
 | `RecruiterScope` | `tenant`, `pods` (a frozenset, empty at Carbon Bank), `clearance` | a verified recruiter token, or a job row |
 | `ShortlistScope` | `tenant`, published `shortlist` | a verified guest token |
+| `AssignmentScope` | `tenant`, one Panel `assignment` (a scorecard grant, `asg_`) | a verified guest token (07) |
 
 A Scope is a plain frozen value. A job row stores the enqueuing Recruiter's Scope, and the worker
 rebuilds it before it reads anything (ADR 0002). A Scope never comes from a request field. Port
 methods that read Candidates take a `RecruiterScope`, so passing a Reviewer's Scope is a type
-error.
+error. Neither guest Scope carries a Clearance, so `app.clearance()` is NULL for both.
 
 ## Stored ids
 
@@ -38,14 +39,15 @@ Recruiter's Clearance is the highest tier they may see.
 
 A store takes a `Database` and opens one `database.transaction(scope)` per port method. Put every
 statement that must be atomic inside one method. The transaction sets `app.tenant_id`,
-`app.pod_ids`, `app.clearance` and `app.shortlist_id` with `set_config(..., true)` before the
-first statement. A setting the
+`app.pod_ids`, `app.clearance`, `app.shortlist_id` and `app.assignment_id` with
+`set_config(..., true)` before the first statement. A setting the
 Scope does not grant is `''`. Never open a connection yourself,
 and never name a setting: `tests/test_conventions.py` fails on both outside
 `adapters/postgres/__init__.py`. Transactions use read committed.
 
 `Database` requires a non-owner login with inherited `talentflow_app` privileges. It rejects
-privileged logins, including superusers and roles with BYPASSRLS or CREATEROLE.
+privileged logins, including superusers and roles with BYPASSRLS or CREATEROLE, and any member of
+a role that owns a definer function, such as `talentflow_panel_reader`.
 
 Tenancy's own tables are described for SQLAlchemy Core in `adapters/postgres/tenancy/tables.py`.
 Only tenancy's adapters and tests import it; another module reaches Client Pods and Exclusivity
@@ -59,6 +61,7 @@ Copy `tests/tenancy/stand_in.py`. In the module's migration:
 2. One `FOR SELECT TO talentflow_app` policy per read rule, built only from the `app.*`
    functions: `app.tenant_id()`, `app.pod_ids()` (the empty array when unset),
    `app.clearance()` (NULL unless the setting is 1, 2 or 3), `app.shortlist_id()`,
+   `app.assignment_id()` (migration 0005),
    `app.within_clearance(tier)` and `app.foreign_lock_taken_at(candidate_id)`. Every policy
    starts with `tenant_id = app.tenant_id()`.
 3. An `INSERT` or `UPDATE` policy only for what the module writes. A Candidate write keeps the tier
@@ -102,12 +105,13 @@ as another pod's.
 | `talentflow_app` | no | what every policy names; the app's login role is a member |
 | `talentflow_lock_reader` | no | owns `app.foreign_lock_taken_at`; reads the Tenant's lock rows |
 | `talentflow_directory_reader` | no | owns `app.candidate_directory`; reads Candidate ids and tiers within Clearance, locked or not |
+| `talentflow_panel_reader` | no | owns `app.scorecard_assignment_panel` and `app.scorecard_revealed_at`; reads Panel, assignment and submission ids and times in the Tenant |
 | the schema owner | yes | runs migrations; needs CREATEROLE the first time, not superuser |
 
 `just migrate` runs every migration against `MIGRATION_DATABASE_URL`, logged in as the schema
 owner. The roles belong to the cluster. Migrations create them if missing, validate existing
 roles and leave them in place on downgrade. The migration owner gets membership in the lock
-reader and directory reader roles without INHERIT, so the owner never picks up
+reader, directory reader and panel reader roles without INHERIT, so the owner never picks up
 their policies.
 
 Locally, the schema owner creates one login in `talentflow_app` after migration, and the app

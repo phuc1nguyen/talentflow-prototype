@@ -32,7 +32,7 @@ named joint adapter implements a port with code from both sides. Import contract
 | Screening releases a Shortlist to Sharing | `ScreeningApprovals` in `core/screening/review.py`; `ApprovedShortlists` in `core/sharing/projection.py` | `adapters/postgres/shortlists/approval.py` | #2, PR #41 |
 | Screening asks a model for Evidence | `Inference` in `core/screening/inference.py` | `adapters/inference/screening/` | #3, PR #42; ADR 0006 |
 | A Reviewer opens one Publication | `TokenVerifier` in `core/identity/ports.py`; the per-request grant check in `adapters/postgres/sharing/bound.py` | `adapters/identity/tokens.py` | #7, PR #59 |
-| Scorecards reads a Shortlist | `ApprovedShortlists` only | none yet | #25 |
+| Scorecards snapshots a Candidate from a Shortlist | `PanelSources` in `core/scorecards/ports.py`; `ApprovedShortlists` in `core/sharing/projection.py` | `adapters/postgres/panel_sources/` | #25 |
 
 ### Intake to Screening
 
@@ -115,24 +115,36 @@ as #7 settled.
 
 ### Scorecards (07) and Shortlists
 
-`core/scorecards` may read a Shortlist only through Sharing's `ApprovedShortlists` port, so a
-Reviewer only ever sees guest-redacted pages. The import contract that guards Sharing guards
-Scorecards too. Today `core/scorecards` is empty: the first build rested on assumed answers and
-was removed (#26). It will be rebuilt to match #25: a BARS Rubric per Requisition, a blind Panel,
-Reveal, a locked Debrief, and a scorecard grant on the same 72-hour guest token for client
-Reviewers.
+Scorecards' core declares `PanelSources`: the Candidates on approved Shortlist revisions a
+Recruiter may see, each a `PanelSource` with its guest-redacted pages, in Scorecards' own types.
+`ApprovedPanelSources` in `adapters/postgres/panel_sources/` implements it over Sharing's
+`ApprovedShortlists` port and nothing else. A Panel snapshots one `PanelSource` when the
+Recruiter creates it, so a Reviewer only ever sees guest-redacted pages, and a later withdrawal
+or replacement in Sharing does not change a Panel in progress.
+
+Scorecards owns its own grant table, one scorecard grant per Panel assignment, at most 72 hours,
+checked against the database clock on every request as 05's grant is. Revoking a Publication
+does not revoke a scorecard grant. The guest token carries either a Shortlist scope (05) or a
+Panel-assignment scope (07), never both, on the same guest audience, key and verifier: one guest
+auth path. The database side is in place (`AssignmentScope`, `app.assignment_id`); the token
+change follows in its own PR.
+
+Why this shape: Scorecards must hold no unredacted personal data, like Sharing, so it takes pages
+only from the projection that approval already redacted. Keeping the port in Scorecards' terms
+means 07 works with Sharing's publication workflow deleted, and the import contract
+`sharing and scorecards never reach screening or intake` also guards the joint adapter.
 
 ## Consequences
 
 - A change that needs data from another module adds to that module's port, in the consumer's
   types, and to its one joint adapter. A new cross-module import fails `just lint`.
 - The joint adapters are the only places that need both modules in mind. Review them with both
-  sides' tests: `tests/test_shortlist_handoff.py`, `tests/screening/test_review.py` and
-  `tests/screening/test_queue.py`.
+  sides' tests: `tests/test_shortlist_handoff.py`, `tests/screening/test_review.py`,
+  `tests/screening/test_queue.py` and `tests/scorecards/test_panels.py`.
 - The Inference port changes once more in #62. Retry, fallback and cost allowances stay out of the
   port until #40.
-- When 07 starts reading Shortlists and guest scorecard grants, it reuses `ApprovedShortlists` and
-  the guest token verifier rather than adding a second guest auth path.
+- 07 reads Shortlists only through `ApprovedShortlists`, and its scorecard grants reuse the guest
+  token verifier rather than adding a second guest auth path.
 
 ## Rules CI enforces
 
@@ -140,7 +152,9 @@ Reviewers.
 | :--- | :--- |
 | Sharing and Scorecards never import Screening or Intake | import contract `sharing and scorecards never reach screening or intake` |
 | Intake and Screening never import each other | import contracts `intake never reaches screening` and `screening never reaches intake` |
+| Scorecards and Sharing adapters never import each other's module; only `adapters/postgres/panel_sources/` joins them | import contracts `scorecards adapters never reach sharing` and `sharing adapters never reach scorecards` |
 | An approval without its guest projection never commits | `test_joint_approval_rolls_back_both_writes_after_projection_insert`, `test_model_safe_cv_can_still_refuse_guest_approval` |
 | A Shortlist from another Client Pod is not listed | `test_seeded_picker_contains_only_eligible_revisions_in_each_recruiter_scope` |
 | A revoked grant is refused on the next request; an expired one returns 410 | `test_a_revoked_grant_is_refused_on_the_very_next_request`, `test_an_expired_token_or_grant_is_refused` |
 | Evidence must sit on its cited page | `test_any_unverifiable_evidence_makes_the_whole_result_unusable` |
+| A Panel holds only guest-redacted pages the Recruiter may see | `test_panel_sources_list_only_guest_redacted_pages_the_recruiter_may_see` |
