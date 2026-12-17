@@ -44,6 +44,7 @@ from pypdf.generic import (
   ArrayObject,
   ByteStringObject,
   ContentStream,
+  DecodedStreamObject,
   DictionaryObject,
   NameObject,
   PdfObject,
@@ -539,7 +540,11 @@ def _extract(
       filtered.append(operation)
   stream = ContentStream(None, page.pdf)
   stream.operations = filtered
-  page[NameObject("/Contents")] = stream
+  # Bytes, not the parsed operations, so pypdf decodes each string through its font as it does for
+  # an untouched page; parsed strings are already decoded and skip the font's encoding.
+  contents = DecodedStreamObject()
+  contents.set_data(stream.get_data())
+  page[NameObject("/Contents")] = contents
   return page.extract_text()
 
 
