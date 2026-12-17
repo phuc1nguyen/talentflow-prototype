@@ -30,15 +30,17 @@
   </div>
   <section class="picker-admins" aria-labelledby="admins">
     <h2 id="admins">Admins</h2>
-    <p class="muted">Admin sign-in comes with the Admin pages (#51).</p>
+    <p class="muted">An Admin signs in beside a Recruiter, so one tab can hold each.</p>
     <div class="account-grid">
       {% for account in admins %}
-      {% set look = looks[account.tenant] %}
-      <div class="account-card" aria-disabled="true"{% if look.theme %} data-tenant="{{ look.theme }}"{% endif %}>
-        <span class="account-name">{{ account.name }}</span>
-        <span class="account-scope">{{ look.name }} Admin</span>
-        <span class="account-demo">{{ account.demonstrates }}</span>
-      </div>
+      {% set look = looks[account.admin.scope.tenant] %}
+      <form method="post" action="/sign-in"{% if look.theme %} data-tenant="{{ look.theme }}"{% endif %}>
+        <button class="account-card" type="submit" name="actor" value="{{ account.admin.actor.value }}">
+          <span class="account-name">{{ account.name }}</span>
+          <span class="account-scope">{{ look.name }} Admin</span>
+          <span class="account-demo">{{ account.demonstrates }}</span>
+        </button>
+      </form>
       {% endfor %}
     </div>
   </section>

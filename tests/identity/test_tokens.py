@@ -15,12 +15,14 @@ from talentflow.adapters.identity.tokens import (
   JwtTokenVerifier,
   KeySet,
   SigningKey,
+  sign_admin,
   sign_claims,
   sign_guest,
   sign_recruiter,
   sign_scorecard_guest,
 )
 from talentflow.core.identity import (
+  Admin,
   GuestReviewLinkId,
   PanelReviewer,
   Recruiter,
@@ -29,6 +31,7 @@ from talentflow.core.identity import (
 )
 from talentflow.core.tenancy import (
   ActorId,
+  AdminScope,
   AssignmentId,
   AssignmentScope,
   ClientPodId,
@@ -45,6 +48,7 @@ SCOPE = RecruiterScope(
   clearance=ConfidentialityTier.restricted,
 )
 RECRUITER = Recruiter(ActorId("act_2c7hn5q8"), SCOPE)
+ADMIN = Admin(ActorId("act_8s3vn6q1"), AdminScope(TenantId("ten_silico")))
 SHORTLIST = ShortlistScope(tenant=TenantId("ten_silico"), shortlist=ShortlistId("shl_demo"))
 LINK = GuestReviewLinkId("grl_demo")
 ASSIGNMENT = AssignmentScope(tenant=TenantId("ten_silico"), assignment=AssignmentId("asg_demo"))
@@ -62,6 +66,18 @@ def recruiter_claims(**override: object) -> dict[str, object]:
     "tenant_id": "ten_silico",
     "pod_ids": ["pod_alpha"],
     "clearance": 2,
+  } | override
+
+
+def admin_claims(**override: object) -> dict[str, object]:
+  now = int(time.time())
+  return {
+    "iss": "talentflow",
+    "aud": "talentflow-admin",
+    "iat": now,
+    "exp": now + HOUR,
+    "sub": "act_8s3vn6q1",
+    "tenant_id": "ten_silico",
   } | override
 
 
@@ -84,9 +100,7 @@ def segment(data: Mapping[str, object]) -> str:
 
 @pytest.fixture
 def verifier(token_keys: TokenKeys) -> JwtTokenVerifier:
-  return JwtTokenVerifier(
-    recruiter_keys=token_keys.recruiter.key_set(), guest_keys=token_keys.guest.key_set()
-  )
+  return token_keys.verifier()
 
 
 def test_a_recruiter_token_yields_its_actor_and_scope(
@@ -95,6 +109,55 @@ def test_a_recruiter_token_yields_its_actor_and_scope(
   token = sign_recruiter(token_keys.recruiter, RECRUITER, lifetime=timedelta(hours=1))
 
   assert verifier.recruiter(token) == RECRUITER
+
+
+def test_an_admin_token_yields_its_actor_and_tenant(
+  verifier: JwtTokenVerifier, token_keys: TokenKeys
+) -> None:
+  token = sign_admin(token_keys.admin, ADMIN, lifetime=timedelta(hours=1))
+
+  assert verifier.admin(token) == ADMIN
+
+
+def test_each_kind_refuses_the_admin_token_and_the_admin_kind_refuses_the_others(
+  verifier: JwtTokenVerifier, token_keys: TokenKeys
+) -> None:
+  admin = sign_admin(token_keys.admin, ADMIN, lifetime=timedelta(hours=1))
+  recruiter = sign_recruiter(token_keys.recruiter, RECRUITER, lifetime=timedelta(hours=1))
+  guest = sign_guest(token_keys.guest, LINK, SHORTLIST)
+
+  assert verifier.recruiter(admin) is verifier.reviewer(admin) is Rejection.unknown_key
+  assert verifier.admin(recruiter) is verifier.admin(guest) is Rejection.unknown_key
+
+
+def test_one_key_for_both_kinds_still_refuses_the_other_audience(token_keys: TokenKeys) -> None:
+  shared = token_keys.recruiter.key_set()
+  verifier = JwtTokenVerifier(recruiter_keys=shared, guest_keys=shared, admin_keys=shared)
+  admin = sign_admin(token_keys.recruiter, ADMIN, lifetime=timedelta(hours=1))
+  recruiter = sign_recruiter(token_keys.recruiter, RECRUITER, lifetime=timedelta(hours=1))
+
+  assert verifier.admin(admin) == ADMIN
+  assert verifier.admin(recruiter) is Rejection.wrong_audience
+  assert isinstance(verifier.recruiter(admin), Rejection)
+
+
+@pytest.mark.parametrize(
+  "override",
+  [
+    {"tenant_id": "pod_alpha"},
+    {"sub": "ten_silico"},
+    {"pod_ids": []},
+    {"clearance": 3},
+    {"role": "admin"},
+    {"iss": "elsewhere"},
+  ],
+)
+def test_admin_claims_of_the_wrong_shape_are_refused(
+  verifier: JwtTokenVerifier, token_keys: TokenKeys, override: dict[str, object]
+) -> None:
+  token = sign_claims(token_keys.admin, admin_claims(**override))
+
+  assert verifier.admin(token) is Rejection.bad_claims
 
 
 def test_a_guest_token_yields_its_reviewer(

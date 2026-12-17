@@ -44,7 +44,7 @@ from talentflow.core.tenancy import ConfidentialityTier
 
 
 def _load_signing_key(path: Path, key_set: KeySet, kind: str) -> SigningKey:
-  """`kind` is `guest` or `recruiter`, which names the settings in an error."""
+  """`kind` is `guest`, `recruiter` or `admin`, which names the settings in an error."""
   setting = f"{kind.upper()}_SIGNING_KEY_PATH"
   try:
     private = load_pem_private_key(path.read_bytes(), password=None)
@@ -71,20 +71,29 @@ def _telemetry(path: Path) -> Generator[EventSink]:
 
 def build_app(settings: Settings, events: EventSink) -> FastAPI:
   """Every module's pages, backed by Postgres. Sharing and Scorecards sign guest links and the
-  sign-in page signs demo accounts' recruiter tokens, so both signing keys are needed as well as
-  the public keys every token is verified with."""
+  sign-in page signs demo accounts' recruiter and Admin tokens, so all three signing keys are
+  needed as well as the public keys every token is verified with."""
   database_url, guest_path = settings.database_url, settings.guest_signing_key_path
-  recruiter_path = settings.recruiter_signing_key_path
+  recruiter_path, admin_path = settings.recruiter_signing_key_path, settings.admin_signing_key_path
   recruiter_keys, guest_keys = settings.recruiter_token_keys, settings.guest_token_keys
+  admin_keys = settings.admin_token_keys
   if database_url is None:
     raise ValueError("Set DATABASE_URL to the migrated application login")
-  if guest_path is None or recruiter_path is None or recruiter_keys is None or guest_keys is None:
+  if (
+    guest_path is None
+    or recruiter_path is None
+    or admin_path is None
+    or recruiter_keys is None
+    or guest_keys is None
+    or admin_keys is None
+  ):
     raise ValueError(
-      "Set RECRUITER_TOKEN_KEYS, GUEST_TOKEN_KEYS, RECRUITER_SIGNING_KEY_PATH and"
-      " GUEST_SIGNING_KEY_PATH, which `just dev` sets"
+      "Set RECRUITER_TOKEN_KEYS, GUEST_TOKEN_KEYS, ADMIN_TOKEN_KEYS, RECRUITER_SIGNING_KEY_PATH,"
+      " GUEST_SIGNING_KEY_PATH and ADMIN_SIGNING_KEY_PATH, which `just dev` sets"
     )
   guest_key = _load_signing_key(guest_path, guest_keys, "guest")
   recruiter_key = _load_signing_key(recruiter_path, recruiter_keys, "recruiter")
+  admin_key = _load_signing_key(admin_path, admin_keys, "admin")
   try:
     database = Database(database_url.get_secret_value())
   except ValueError, SQLAlchemyError:
@@ -98,8 +107,12 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
       database.dispose()
 
   events = GuardedSink(events)
-  tokens = JwtTokenVerifier(recruiter_keys=recruiter_keys, guest_keys=guest_keys)
-  app = create_app(tokens=tokens, recruiter_key=recruiter_key, lifespan=lifespan)
+  tokens = JwtTokenVerifier(
+    recruiter_keys=recruiter_keys, guest_keys=guest_keys, admin_keys=admin_keys
+  )
+  app = create_app(
+    tokens=tokens, recruiter_key=recruiter_key, admin_key=admin_key, lifespan=lifespan
+  )
   intake = IntakeStore(database, hand_off_to_screening(events))
   configure_intake(app, store=intake, real_model=settings.openrouter_api_key is not None)
   configure_screening(

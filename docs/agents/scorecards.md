@@ -129,7 +129,7 @@ audience and key 05 uses, with `assignment_id` and `jti` both the assignment's `
 and `exp` the grant's own issue and expiry times. `JwtTokenVerifier.reviewer` turns it into a
 `PanelReviewer`, whose `scope` is the `AssignmentScope`. A token with a `shortlist_id` as well is
 refused, and each guest route refuses the other's token with its 404 page
-([identity](identity.md#recruiter-and-guest-jwts)). The token is never stored: the Panel page
+([identity](identity.md#recruiter-admin-and-guest-jwts)). The token is never stored: the Panel page
 signs it from the grant row when it shows the links.
 
 ## Pages

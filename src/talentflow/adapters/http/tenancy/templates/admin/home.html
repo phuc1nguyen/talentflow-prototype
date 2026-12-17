@@ -1,0 +1,6 @@
+{% extends "admin.html" %}
+{% block title %}Tenant{% endblock %}
+{% block content %}
+<h1>{{ tenant.name }}</h1>
+<p class="muted">You are this Tenant's Admin. You see every Client Pod's screening jobs and events in {{ tenant.name }}, and no Candidate, CV, Evaluation or Disposition.</p>
+{% endblock %}

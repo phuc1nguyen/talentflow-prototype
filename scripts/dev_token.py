@@ -2,6 +2,7 @@
 on first use.
 
   just token recruiter ten_silico --actor act_2c7hn5q8 --pod pod_7p2m --clearance 2
+  just token admin ten_silico --actor act_8s3vn6q1
   just token guest ten_silico shl_demo --hours 24
   just token keys recruiter     # the JWKS `just dev` passes as RECRUITER_TOKEN_KEYS
 
@@ -26,14 +27,22 @@ from cryptography.hazmat.primitives.serialization import (
 )
 
 from talentflow.adapters.identity.tokens import (
+  ADMIN_LIFETIME,
   RECRUITER_LIFETIME,
   SigningKey,
+  sign_admin,
   sign_guest,
   sign_recruiter,
 )
-from talentflow.core.identity import GUEST_REVIEW_LINK_LIFETIME_MAX, GuestReviewLinkId, Recruiter
+from talentflow.core.identity import (
+  GUEST_REVIEW_LINK_LIFETIME_MAX,
+  Admin,
+  GuestReviewLinkId,
+  Recruiter,
+)
 from talentflow.core.tenancy import (
   ActorId,
+  AdminScope,
   ClientPodId,
   ConfidentialityTier,
   RecruiterScope,
@@ -43,7 +52,7 @@ from talentflow.core.tenancy import (
 )
 
 KEYS = Path(__file__).parents[1] / ".keys"
-KINDS = ("recruiter", "guest")
+KINDS = ("recruiter", "guest", "admin")
 
 
 def signing_key(keys: Path, kind: str) -> SigningKey:
@@ -75,6 +84,11 @@ def recruiter_token(
   return sign_recruiter(signing_key(keys, "recruiter"), recruiter, lifetime=RECRUITER_LIFETIME)
 
 
+def admin_token(keys: Path, actor: str, tenant: str) -> str:
+  admin = Admin(actor=ActorId(actor), scope=AdminScope(TenantId(tenant)))
+  return sign_admin(signing_key(keys, "admin"), admin, lifetime=ADMIN_LIFETIME)
+
+
 def guest_token(keys: Path, tenant: str, shortlist: str, hours: float) -> str:
   link = GuestReviewLinkId(f"grl_{secrets.token_hex(8)}")
   scope = ShortlistScope(tenant=TenantId(tenant), shortlist=ShortlistId(shortlist))
@@ -95,6 +109,10 @@ def parser() -> argparse.ArgumentParser:
   )
   recruiter.add_argument("--clearance", type=int, choices=[1, 2, 3], default=1)
 
+  admin = kinds.add_parser("admin", help="an Admin token for one Tenant, valid for 8 hours")
+  admin.add_argument("tenant", help="a Tenant id, such as ten_silico")
+  admin.add_argument("--actor", required=True, help="the Admin's actor id, such as act_8s3vn6q1")
+
   guest = kinds.add_parser("guest", help="a guest token for one Shortlist")
   guest.add_argument("tenant", help="a Tenant id, such as ten_silico")
   guest.add_argument("shortlist", help="a Shortlist id, such as shl_demo")
@@ -114,6 +132,8 @@ def main(argv: Sequence[str] | None = None, *, keys: Path = KEYS) -> None:
     match args.command:
       case "recruiter":
         print(recruiter_token(keys, args.actor, args.tenant, args.pod, args.clearance))
+      case "admin":
+        print(admin_token(keys, args.actor, args.tenant))
       case "guest":
         print(guest_token(keys, args.tenant, args.shortlist, args.hours))
       case _:

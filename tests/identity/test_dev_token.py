@@ -7,9 +7,10 @@ import dev_token
 import pytest
 
 from talentflow.adapters.identity.tokens import JwtTokenVerifier, KeySet
-from talentflow.core.identity import Recruiter, ShortlistReviewer
+from talentflow.core.identity import Admin, Recruiter, ShortlistReviewer
 from talentflow.core.tenancy import (
   ActorId,
+  AdminScope,
   ClientPodId,
   ConfidentialityTier,
   RecruiterScope,
@@ -27,6 +28,7 @@ def verifier(capsys: pytest.CaptureFixture[str], keys: Path) -> JwtTokenVerifier
   return JwtTokenVerifier(
     recruiter_keys=KeySet.model_validate_json(run(capsys, keys, "keys", "recruiter")),
     guest_keys=KeySet.model_validate_json(run(capsys, keys, "keys", "guest")),
+    admin_keys=KeySet.model_validate_json(run(capsys, keys, "keys", "admin")),
   )
 
 
@@ -43,6 +45,16 @@ def test_a_dev_recruiter_token_verifies_against_the_exported_keys(
       pods=frozenset({ClientPodId("pod_alpha"), ClientPodId("pod_beta")}),
       clearance=ConfidentialityTier.restricted,
     ),
+  )
+
+
+def test_a_dev_admin_token_verifies_against_the_exported_keys(
+  capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+  token = run(capsys, tmp_path, "admin", "ten_silico", "--actor", "act_8s3vn6q1")
+
+  assert verifier(capsys, tmp_path).admin(token) == Admin(
+    ActorId("act_8s3vn6q1"), AdminScope(TenantId("ten_silico"))
   )
 
 

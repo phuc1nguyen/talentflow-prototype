@@ -24,7 +24,6 @@ from talentflow.adapters.http.auth import RECRUITER_COOKIE
 from talentflow.adapters.identity.tokens import (
   GUEST_AUDIENCE,
   ISSUER,
-  JwtTokenVerifier,
   sign_claims,
   sign_guest,
 )
@@ -156,9 +155,7 @@ def _invitation(response: Response) -> str:
 
 
 def _reviewer(invitation: str, keys: TokenKeys) -> ShortlistReviewer:
-  verifier = JwtTokenVerifier(
-    recruiter_keys=keys.recruiter.key_set(), guest_keys=keys.guest.key_set()
-  )
+  verifier = keys.verifier()
   result = verifier.reviewer(invitation.rsplit("/", 1)[-1])
   if not isinstance(result, ShortlistReviewer):
     pytest.fail("Published invitation could not be verified")

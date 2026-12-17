@@ -3,10 +3,11 @@
 A module declares its pages in `adapters/http/<module>/__init__.py` and keeps its templates in
 `<module>/templates/`. `create_app()` mounts every router `discover()` finds, and the recruiter
 navigation lists every module that declares `RecruiterPages` with `in_nav` left on, so no list names
-the modules.
+the modules. `AdminPages` mount under `/admin/` with their own navigation, so a Recruiter never sees
+an Admin entry and an Admin never sees a recruiter one.
 `GuestPages` serves the Guest Review Link from a separate environment that never sees `nav`.
-Every recruiter page renders in one frame, `layouts/recruiter.html`, themed by the signed-in
-Recruiter's Tenant.
+Every recruiter and Admin page renders in one frame, `layouts/recruiter.html`, themed by the
+signed-in account's Tenant.
 """
 
 import importlib
@@ -26,7 +27,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from talentflow.adapters.identity.demo_accounts import NAMES
-from talentflow.core.identity import Recruiter
+from talentflow.core.identity import Admin, Recruiter
 from talentflow.core.tenancy import TenantId
 
 HERE = Path(__file__).parent
@@ -69,21 +70,40 @@ TENANTS = MappingProxyType(
 )
 
 
-def frame(request: Request) -> dict[str, Any]:
-  """What `recruiter.html` shows around a page: the navigation and, once a handler's
-  `RecruiterAuth` or `SignedInRecruiter` recorded one on `request.state`, the Recruiter and the
-  demo account's name, which is None for an actor outside the catalog."""
-  recruiter: Recruiter | None = getattr(request.state, "recruiter", None)
+def _signed_in(signed_in: Recruiter | Admin | None) -> dict[str, Any]:
   tenant = name = None
-  if recruiter is not None:
-    tenant = TENANTS.get(recruiter.scope.tenant, TenantLook(recruiter.scope.tenant.value, None))
-    name = NAMES.get(recruiter.actor)
-  return {
+  if signed_in is not None:
+    tenant = TENANTS.get(signed_in.scope.tenant, TenantLook(signed_in.scope.tenant.value, None))
+    name = NAMES.get(signed_in.actor)
+  return {"tenant": tenant, "account_name": name, "signed_in": signed_in is not None}
+
+
+def frame(request: Request) -> dict[str, Any]:
+  """What `recruiter.html` shows around a recruiter page: the recruiter navigation and, once a
+  handler's `RecruiterAuth` or `SignedInRecruiter` recorded one on `request.state`, the Recruiter
+  and the demo account's name, which is None for an actor outside the catalog."""
+  recruiter: Recruiter | None = getattr(request.state, "recruiter", None)
+  return _signed_in(recruiter) | {
     "nav": nav(),
     "recruiter": recruiter,
-    "tenant": tenant,
-    "account_name": name,
-    "signed_in": recruiter is not None,
+    "admin": None,
+    "home": "/",
+    "sign_in": "/sign-in?kind=recruiter",
+    "sign_out": "/sign-out",
+  }
+
+
+def admin_frame(request: Request) -> dict[str, Any]:
+  """What the frame shows around an Admin page: the Admin navigation and the Admin that the
+  handler's `AdminAuth` recorded, never the recruiter navigation or a Recruiter."""
+  admin: Admin | None = getattr(request.state, "admin", None)
+  return _signed_in(admin) | {
+    "nav": admin_nav(),
+    "recruiter": None,
+    "admin": admin,
+    "home": "/admin/",
+    "sign_in": "/sign-in?kind=admin",
+    "sign_out": "/admin/sign-out",
   }
 
 
@@ -129,6 +149,24 @@ class RecruiterPages:
     return self.templates.TemplateResponse(request, template, context, headers=AUTH_HEADERS)
 
 
+class AdminPages:
+  """A module's pages for its Tenant's Admin: router at `/admin/<module>`, templates in
+  `<module>/templates/admin/`, each extending `admin.html`. Every route declares `AdminAuth`."""
+
+  def __init__(self, package: str, *, label: str) -> None:
+    self.module = package.rsplit(".", 1)[-1]
+    self.label = label
+    self.router = APIRouter(prefix=f"/admin/{self.module}", include_in_schema=False)
+    self.templates = Jinja2Templates(
+      env=_environment(Path(str(files(package))) / "templates" / "admin")
+    )
+
+  def render(self, request: Request, template: str, **context: Any) -> HTMLResponse:
+    section = NavItem(self.label, f"/admin/{self.module}/")
+    context = admin_frame(request) | {"section": section} | context
+    return self.templates.TemplateResponse(request, template, context, headers=AUTH_HEADERS)
+
+
 class GuestPages:
   """A module's pages for a Reviewer holding a Guest Review Link: router at `/guest/<module>`,
   templates in `<module>/templates/guest/`.
@@ -149,7 +187,7 @@ class GuestPages:
     return self.templates.TemplateResponse(request, template, context, headers=headers)
 
 
-type Pages = RecruiterPages | GuestPages
+type Pages = RecruiterPages | AdminPages | GuestPages
 
 
 @cache
@@ -160,7 +198,9 @@ def discover() -> tuple[Pages, ...]:
     if info.ispkg:
       module = importlib.import_module(f"{__package__}.{info.name}")
       found.extend(
-        value for value in vars(module).values() if isinstance(value, RecruiterPages | GuestPages)
+        value
+        for value in vars(module).values()
+        if isinstance(value, RecruiterPages | AdminPages | GuestPages)
       )
   return tuple(found)
 
@@ -172,4 +212,15 @@ def nav() -> tuple[NavItem, ...]:
     NavItem(pages.label, f"/{pages.module}/")
     for pages in discover()
     if isinstance(pages, RecruiterPages) and pages.in_nav
+  )
+
+
+@cache
+def admin_nav() -> tuple[NavItem, ...]:
+  """One entry per module with Admin pages, in module name order; each home is
+  `/admin/<module>/`."""
+  return tuple(
+    NavItem(pages.label, f"/admin/{pages.module}/")
+    for pages in discover()
+    if isinstance(pages, AdminPages)
   )

@@ -56,4 +56,4 @@ def database(postgres: Postgres) -> Iterator[Database]:
 
 @pytest.fixture(scope="session")
 def token_keys() -> TokenKeys:
-  return TokenKeys(recruiter=SigningKey(), guest=SigningKey())
+  return TokenKeys(recruiter=SigningKey(), guest=SigningKey(), admin=SigningKey())

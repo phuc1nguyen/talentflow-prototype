@@ -22,11 +22,13 @@ dev:
     export DATABASE_URL="${DATABASE_URL:-{{local_app_url}}}"
     export RECRUITER_TOKEN_KEYS="$(uv run --locked python scripts/dev_token.py keys recruiter)"
     export GUEST_TOKEN_KEYS="$(uv run --locked python scripts/dev_token.py keys guest)"
+    export ADMIN_TOKEN_KEYS="$(uv run --locked python scripts/dev_token.py keys admin)"
     export GUEST_SIGNING_KEY_PATH="${GUEST_SIGNING_KEY_PATH:-.keys/guest.pem}"
     export RECRUITER_SIGNING_KEY_PATH="${RECRUITER_SIGNING_KEY_PATH:-.keys/recruiter.pem}"
+    export ADMIN_SIGNING_KEY_PATH="${ADMIN_SIGNING_KEY_PATH:-.keys/admin.pem}"
     exec uv run --locked talentflow
 
-# sign a synthetic token: `just token recruiter ten_silico --actor act_2c7hn5q8 --pod pod_7p2m --clearance 2`, `just token guest ten_silico shl_demo`
+# sign a synthetic token: `just token recruiter ten_silico --actor act_2c7hn5q8 --pod pod_7p2m --clearance 2`, `just token admin ten_silico --actor act_8s3vn6q1`, `just token guest ten_silico shl_demo`
 token *args:
     @uv run --locked python scripts/dev_token.py {{args}}
 

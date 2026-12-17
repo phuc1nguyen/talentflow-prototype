@@ -594,7 +594,7 @@ body > main.picker {
   margin: 0;
 }
 
-button.account-card, .account-card {
+button.account-card {
   display: grid;
   align-content: start;
   justify-content: stretch;
@@ -623,11 +623,6 @@ button.account-card:active {
   background: var(--tf-brand-subtle);
 }
 
-.account-card[aria-disabled="true"] {
-  border-top-color: var(--tf-border-strong);
-  color: var(--tf-text-disabled);
-}
-
 .account-name {
   font-size: var(--tf-text-section);
   font-weight: 600;
@@ -639,16 +634,8 @@ button.account-card:active {
   font-weight: 600;
 }
 
-.account-card[aria-disabled="true"] .account-scope {
-  color: var(--tf-text-disabled);
-}
-
 .account-demo {
   color: var(--tf-text-secondary);
-}
-
-.account-card[aria-disabled="true"] .account-demo {
-  color: var(--tf-text-disabled);
 }
 
 .picker-admins {

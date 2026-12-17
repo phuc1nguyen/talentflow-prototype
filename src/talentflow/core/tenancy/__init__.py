@@ -6,6 +6,7 @@ runs in. Row-level security in Postgres enforces the Scope; this package only na
 
 from talentflow.core.tenancy.model import (
   ActorId,
+  AdminScope,
   AssignmentId,
   AssignmentScope,
   CandidateId,
@@ -25,6 +26,7 @@ from talentflow.core.tenancy.model import (
 
 __all__ = [
   "ActorId",
+  "AdminScope",
   "AssignmentId",
   "AssignmentScope",
   "CandidateId",

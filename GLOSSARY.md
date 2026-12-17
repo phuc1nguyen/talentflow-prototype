@@ -30,6 +30,10 @@ _Avoid_: Reservation, claim, hold
 A member of a Tenant's recruiting team who works candidates through requisitions, within their Clearance and Client Pods.
 _Avoid_: User, agent, hiring manager
 
+**Admin**:
+The one operator of a Tenant who switches its AI scoring and retries its screening jobs; sees every Client Pod's jobs and events, but no candidate, CV, Evaluation or Disposition.
+_Avoid_: Superuser, operator, owner
+
 **Requisition**:
 A request to fill one role, carrying the job description text.
 _Avoid_: JD, job, opening, req

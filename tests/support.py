@@ -22,7 +22,7 @@ from sqlalchemy import Connection
 from sqlalchemy.pool import NullPool
 
 from talentflow.adapters.http.auth import RECRUITER_COOKIE
-from talentflow.adapters.identity.tokens import SigningKey, sign_recruiter
+from talentflow.adapters.identity.tokens import JwtTokenVerifier, SigningKey, sign_recruiter
 from talentflow.adapters.postgres import sqlalchemy_url
 from talentflow.config import Settings
 from talentflow.core.identity import Recruiter
@@ -285,12 +285,20 @@ def seed_rubrics(
 class TokenKeys:
   recruiter: SigningKey
   guest: SigningKey
+  admin: SigningKey
+
+  def verifier(self) -> JwtTokenVerifier:
+    return JwtTokenVerifier(
+      recruiter_keys=self.recruiter.key_set(),
+      guest_keys=self.guest.key_set(),
+      admin_keys=self.admin.key_set(),
+    )
 
 
 def app_settings(postgres: Postgres, keys: TokenKeys, key_dir: Path) -> Settings:
-  """What `build_app` needs: the app login, both public key sets and both signing keys."""
+  """What `build_app` needs: the app login, every public key set and every signing key."""
   pems: dict[str, Path] = {}
-  for kind, key in (("guest", keys.guest), ("recruiter", keys.recruiter)):
+  for kind, key in (("guest", keys.guest), ("recruiter", keys.recruiter), ("admin", keys.admin)):
     pems[kind] = key_dir / f"{kind}.pem"
     pems[kind].write_bytes(
       key.private.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
@@ -299,8 +307,10 @@ def app_settings(postgres: Postgres, keys: TokenKeys, key_dir: Path) -> Settings
   return Settings(
     recruiter_token_keys=keys.recruiter.key_set(),
     guest_token_keys=keys.guest.key_set(),
+    admin_token_keys=keys.admin.key_set(),
     guest_signing_key_path=pems["guest"],
     recruiter_signing_key_path=pems["recruiter"],
+    admin_signing_key_path=pems["admin"],
     database_url=SecretStr(postgres.app_url),
     openrouter_api_key=None,
   )

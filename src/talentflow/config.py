@@ -10,11 +10,12 @@ from talentflow.adapters.identity.tokens import KeySet
 
 
 class Settings(BaseSettings):
-  """`RECRUITER_TOKEN_KEYS` and `GUEST_TOKEN_KEYS` are JWKS JSON, set together or not at all.
+  """`RECRUITER_TOKEN_KEYS`, `GUEST_TOKEN_KEYS` and `ADMIN_TOKEN_KEYS` are JWKS JSON, set together
+  or not at all.
 
-  Serving the app needs both, `DATABASE_URL`, `GUEST_SIGNING_KEY_PATH` and
-  `RECRUITER_SIGNING_KEY_PATH`, the key the sign-in page signs demo accounts' tokens with; the
-  worker needs only
+  Serving the app needs all three, `DATABASE_URL`, `GUEST_SIGNING_KEY_PATH`, and
+  `RECRUITER_SIGNING_KEY_PATH` and `ADMIN_SIGNING_KEY_PATH`, the keys the sign-in page signs demo
+  accounts' tokens with; the worker needs only
   `DATABASE_URL`. Both append usage events to `TELEMETRY_PATH`, one JSON line each.
   `OPENROUTER_API_KEY` turns on the real model for Candidates below Confidentiality Tier 3.
   """
@@ -26,8 +27,10 @@ class Settings(BaseSettings):
   database_url: SecretStr | None = None
   guest_signing_key_path: Path | None = None
   recruiter_signing_key_path: Path | None = None
+  admin_signing_key_path: Path | None = None
   recruiter_token_keys: KeySet | None = None
   guest_token_keys: KeySet | None = None
+  admin_token_keys: KeySet | None = None
   telemetry_path: Path = Path(".data/telemetry.jsonl")
   openrouter_api_key: SecretStr | None = None
   openrouter_model: str = "deepseek/deepseek-v4.1-flash-1017"
@@ -35,6 +38,9 @@ class Settings(BaseSettings):
 
   @model_validator(mode="after")
   def token_keys_come_together(self) -> Self:
-    if (self.recruiter_token_keys is None) != (self.guest_token_keys is None):
-      raise ValueError("Set RECRUITER_TOKEN_KEYS and GUEST_TOKEN_KEYS together, or neither")
+    key_sets = (self.recruiter_token_keys, self.guest_token_keys, self.admin_token_keys)
+    if len({key_set is None for key_set in key_sets}) > 1:
+      raise ValueError(
+        "Set RECRUITER_TOKEN_KEYS, GUEST_TOKEN_KEYS and ADMIN_TOKEN_KEYS together, or none"
+      )
     return self
