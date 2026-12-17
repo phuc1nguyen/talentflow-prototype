@@ -63,7 +63,7 @@ def screen_form(
   }
 
 
-def expected_outcome(postgres: Postgres, location: str) -> str:
+def expected_outcome(postgres: Postgres, location: str, sample: SampleCv) -> str:
   job = location.removeprefix("/screening/jobs/").removesuffix("/status")
   with postgres.bypassing_rls() as superuser:
     status, reason, band = superuser.execute(
@@ -76,7 +76,7 @@ def expected_outcome(postgres: Postgres, location: str) -> str:
       {"job": job},
     ).one()
   if status == "triage":
-    assert reason == "model_input_refused"
+    assert reason == sample.triage
     return "triage"
   assert status == "completed"
   return band
@@ -106,7 +106,7 @@ def test_each_sample_lands_where_its_row_promises(
       location = job_location(browser.post("/intake/samples", headers=FORM_HEADERS, data=fields))
       execution = worker_command(scope, postgres.app_url)
       assert (execution.returncode, execution.stderr) == (0, "")
-      assert expected_outcome(postgres, location) == sample.outcome, sample.label
+      assert expected_outcome(postgres, location, sample) == sample.outcome, sample.label
       assert_upload(postgres, location, sample, before)
 
 
