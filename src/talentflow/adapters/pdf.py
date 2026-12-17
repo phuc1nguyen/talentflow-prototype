@@ -77,6 +77,7 @@ type Matrix = tuple[float, float, float, float, float, float]
 type Rgb = tuple[float, float, float]
 type Box = tuple[float, float, float, float]
 type Point = tuple[float, float]
+type Polygon = tuple[Point, ...]
 type Operation = tuple[list[Any], bytes]
 
 IDENTITY: Matrix = (1, 0, 0, 1, 0, 0)
@@ -84,6 +85,7 @@ LETTER: Box = (0, 0, 612, 792)
 BLACK: Rgb = (0, 0, 0)
 SHOW = frozenset({b"Tj", b"TJ", b"'", b'"'})
 FILL = frozenset({b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*"})
+EVEN_ODD = frozenset({b"f*", b"B*", b"b*"})
 CURVES = {b"l": 2, b"c": 6, b"v": 4, b"y": 4}
 DEVICE_COMPONENTS = {"/DeviceGray": 1, "/DeviceRGB": 3, "/DeviceCMYK": 4}
 
@@ -112,13 +114,41 @@ class _Run:
   """Shown codes other than spaces."""
 
 
-@dataclass(frozen=True)
-class _PageFacts:
-  images: tuple[Box, ...]
-
-
 def _inside(box: Box, x: float, y: float) -> bool:
   return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+
+def _winding(polygon: Polygon, x: float, y: float) -> int:
+  """How many times the closed polygon winds around the point, counterclockwise positive."""
+  total = 0
+  for (x0, y0), (x1, y1) in zip(polygon, polygon[1:] + polygon[:1], strict=True):
+    if (y0 <= y) != (y1 <= y):
+      left = (x1 - x0) * (y - y0) - (x - x0) * (y1 - y0)
+      total += 1 if y1 > y0 and left > 0 else -1 if y1 < y0 and left < 0 else 0
+  return total
+
+
+@dataclass(frozen=True)
+class _Area:
+  """A filled path or an image in user space, with curves as their control points."""
+
+  outline: tuple[Polygon, ...]
+  even_odd: bool
+  clip: Box
+  """The clip in force where it was painted, narrowed to the outline's bounds."""
+  opaque: bool
+  """Whether it is opaque and not white."""
+
+  def covers(self, x: float, y: float) -> bool:
+    if not _inside(self.clip, x, y):
+      return False
+    winding = sum(_winding(polygon, x, y) for polygon in self.outline)
+    return winding % 2 == 1 if self.even_odd else winding != 0
+
+
+@dataclass(frozen=True)
+class _PageFacts:
+  images: tuple[_Area, ...]
 
 
 HIDDEN: dict[str, Callable[[_Run, _PageFacts], bool]] = {
@@ -132,7 +162,7 @@ HIDDEN: dict[str, Callable[[_Run, _PageFacts], bool]] = {
   "transparent": lambda run, _: run.alpha <= 1 - NEAR_WHITE,
   # A scan's OCR layer is invisible by design; the image under it is what a reader sees.
   "invisible": lambda run, page: (
-    run.mode in (3, 7) and not any(_inside(box, run.x0, run.y) for box in page.images)
+    run.mode in (3, 7) and not any(image.covers(run.x0, run.y) for image in page.images)
   ),
 }
 
@@ -313,34 +343,51 @@ class _Walk:
 
   resources: DictionaryObject
   pdf: Any
+  visible: Box
   state: _Graphics
   saved: list[_Graphics] = field(default_factory=list[_Graphics])
   tm: Matrix = IDENTITY
   line: Matrix = IDENTITY
   subpaths: list[list[Point]] = field(default_factory=list[list[Point]])
   clipping: bool = False
-  painted: list[tuple[Box, bool]] = field(default_factory=list[tuple[Box, bool]])
-  """Every filled area and image so far, in paint order, and whether it is opaque and not white."""
-  images: list[Box] = field(default_factory=list[Box])
+  painted: list[_Area] = field(default_factory=list[_Area])
+  """Every filled area and image so far, in paint order."""
+  images: list[_Area] = field(default_factory=list[_Area])
   forms: list[int] = field(default_factory=list[int])
   """The form XObjects being walked, outermost first."""
   invocations: int = 0
   runs: list[_Run] = field(default_factory=list[_Run])
 
+  def _corners(self, x0: float, y0: float, x1: float, y1: float) -> Polygon:
+    corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+    return tuple(_apply(self.state.ctm, x, y) for x, y in corners)
+
   def _box(self, x0: float, y0: float, x1: float, y1: float) -> Box:
-    return _bounds(_apply(self.state.ctm, x, y) for x in (x0, x1) for y in (y0, y1))
+    return _bounds(self._corners(x0, y0, x1, y1))
 
   def _move(self, tx: float, ty: float) -> None:
     self.line = self.tm = _multiply((1, 0, 0, 1, tx, ty), self.line)
 
   def _backed(self, x: float, y: float) -> bool:
-    return next((opaque for box, opaque in reversed(self.painted) if _inside(box, x, y)), False)
+    return next((area.opaque for area in reversed(self.painted) if area.covers(x, y)), False)
 
-  def _paint(self, *, fill: bool) -> None:
+  def _area(
+    self, outline: tuple[Polygon, ...], *, even_odd: bool = False, opaque: bool = True
+  ) -> _Area | None:
+    """Paint the outline within the clip, unless the clip leaves none of it."""
+    clip = _intersect(self.state.clip, _bounds(point for polygon in outline for point in polygon))
+    if clip[0] > clip[2] or clip[1] > clip[3]:
+      return None
+    area = _Area(outline, even_odd, clip, opaque)
+    self.painted.append(area)
+    return area
+
+  def _paint(self, *, fill: bool, even_odd: bool = False) -> None:
     state = self.state
-    if fill and state.alpha > 1 - NEAR_WHITE:
+    outline = tuple(tuple(points) for points in self.subpaths if points)
+    if fill and state.alpha > 1 - NEAR_WHITE and outline:
       opaque = state.fill is None or min(state.fill) < NEAR_WHITE
-      self.painted.extend((_bounds(points), opaque) for points in self.subpaths if points)
+      self._area(outline, even_odd=even_odd, opaque=opaque)
     if self.clipping and (points := [point for path in self.subpaths for point in path]):
       state.clip = _intersect(state.clip, _bounds(points))
     self.clipping = False
@@ -361,9 +408,15 @@ class _Walk:
         self._form(xobject, drawn=False)
 
   def _image(self) -> None:
-    box = self._box(0, 0, 1, 1)
-    self.images.append(box)
-    self.painted.append((box, True))
+    if (area := self._area((self._corners(0, 0, 1, 1),))) is not None:
+      self.images.append(area)
+
+  def _shading(self) -> None:
+    """A shading fills the clip, so it backs text only where an explicit clip bounds it; unclipped,
+    it may cover the whole page or nothing, and backs nothing."""
+    clip = self.state.clip
+    if clip != self.visible:
+      self._area(((clip[:2], (clip[2], clip[1]), clip[2:], (clip[0], clip[3])),))
 
   def _form(self, form: StreamObject, *, drawn: bool) -> None:
     self.invocations += 1
@@ -506,16 +559,15 @@ class _Walk:
       case b"re":
         if (values := _numbers(operands, 4)) is not None:
           x, y, w, h = values
-          box = self._box(x, y, x + w, y + h)
-          self.subpaths.append([box[:2], box[2:]])
+          self.subpaths.append(list(self._corners(x, y, x + w, y + h)))
       case b"W" | b"W*":
         self.clipping = True
       case b"n" | b"S" | b"s":
         self._paint(fill=False)
       case _ if operator in FILL:
-        self._paint(fill=True)
+        self._paint(fill=True, even_odd=operator in EVEN_ODD)
       case b"sh":
-        self.painted.append((state.clip, True))
+        self._shading()
       case b"Do" if operands:
         self._xobject(operands[0])
       case b"INLINE IMAGE":
@@ -654,7 +706,8 @@ def _read_page(page: PageObject) -> tuple[str, int] | PdfRefusal:
   walk = _Walk(
     resources if isinstance(resources, DictionaryObject) else DictionaryObject(),
     page.pdf,
-    _Graphics(_visible_box(page)),
+    visible := _visible_box(page),
+    _Graphics(visible),
   )
   for index, (operands, operator) in enumerate(operations):
     walk.step(index, operands, operator)
