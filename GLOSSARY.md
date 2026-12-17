@@ -103,7 +103,8 @@ _Avoid_: Guest, client, approver
 ## Scorecards
 
 **Panel**:
-The fixed assignments for reviewers to assess one Candidate after a completed interview.
+The fixed assignments for reviewers to assess one Candidate on an approved Shortlist revision,
+created and owned by one Recruiter.
 
 **Rubric**:
 A versioned set of criteria with anchored ratings and a required reason for each criterion.
@@ -112,8 +113,10 @@ A versioned set of criteria with anchored ratings and a required reason for each
 One Reviewer's immutable submitted responses for their assignment and rubric revision.
 
 **Reveal**:
-The persisted transition that makes the Panel's submitted Scorecards visible to authorized actors
-once every fixed assignment has a submission.
+The moment a Panel's Scorecards become visible: when every assignment has a Scorecard, or when the
+owner closes the Panel early, which marks the rest "did not submit". After it the owner, and any
+Recruiter who may see the Panel, sees every Scorecard; a Reviewer sees only their own.
 
 **Debrief**:
-The authorized Recruiter's saved decision and reason after the Panel's Scorecards are revealed.
+The Panel owner's locked Hire or No-hire decision with a required reason, recorded after the Reveal.
+A correction is a new Debrief that supersedes it; both stay in the audit trail.
