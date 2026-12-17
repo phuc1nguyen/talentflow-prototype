@@ -5,6 +5,7 @@ import threading
 from collections.abc import Callable
 from datetime import timedelta
 from functools import partial
+from typing import Any, cast
 
 import pytest
 import sqlalchemy
@@ -19,6 +20,8 @@ from talentflow.adapters.postgres.scorecards.tables import metadata
 from talentflow.adapters.postgres.shortlists import PostgresApprovedShortlists
 from talentflow.adapters.postgres.shortlists.seed import CARBON_SCOPE, seed_stage05
 from talentflow.adapters.postgres.shortlists.seed_input import BILINGUAL_NAME_PARTS
+from talentflow.adapters.telemetry.json_lines import event_json
+from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.scorecards.model import (
   CloseFailure,
   CreatedPanel,
@@ -67,7 +70,12 @@ def key() -> OperationKey:
 
 
 @pytest.fixture
-def panels(database: Database, postgres: Postgres) -> PostgresPanels:
+def sink() -> MemorySink:
+  return MemorySink()
+
+
+@pytest.fixture
+def panels(database: Database, postgres: Postgres, sink: MemorySink) -> PostgresPanels:
   with postgres.bypassing_rls() as superuser:
     superuser.execute(
       text("""
@@ -77,7 +85,7 @@ def panels(database: Database, postgres: Postgres) -> PostgresPanels:
     )
   seed_stage05(database)
   seed_rubrics(postgres, [(SILICO, "req_2c7hn5q8"), (CARBON_BANK, "req_7w3vk2r9")])
-  return PostgresPanels(database)
+  return PostgresPanels(database, sink)
 
 
 @pytest.fixture
@@ -345,6 +353,87 @@ def test_a_correction_supersedes_the_current_debrief_and_both_stay(
   assert view.revealed.current_debrief == correction
 
 
+def emitted(sink: MemorySink) -> list[tuple[str, str | None, dict[str, Any]]]:
+  """Each event so far as its name, trigger and JSON properties, oldest first; then clears."""
+  events = [
+    (
+      event.event_name,
+      event.ui_trigger.value if event.ui_trigger else None,
+      cast(dict[str, Any], event_json(event)["properties"]),
+    )
+    for event in sink.events
+  ]
+  sink.events.clear()
+  return events
+
+
+def test_a_panel_emits_each_step_once_after_it_commits_with_no_label_or_reason(
+  panels: PostgresPanels, source: PanelSource, sink: MemorySink
+) -> None:
+  operation = key()
+  created = panels.create(SCOPE, OWNER, source, LABELS, timedelta(hours=72), operation)
+  assert isinstance(created, CreatedPanel)
+  assert panels.create(SCOPE, OWNER, source, LABELS, timedelta(hours=72), operation) == created
+  ((name, trigger, properties),) = emitted(sink)
+  assert (name, trigger) == ("scorecards.panel_created", "create_panel")
+  assert properties["panel"] == created.panel.value
+  assert properties["assigned_count"] == 2
+  assert properties["confidentiality_tier"] == int(source.tier)
+
+  submit(panels, reviewer(created, 0))
+  retry = rate(panels, reviewer(created, 0))
+  assert isinstance(panels.submit(reviewer(created, 0), 1, retry), Submitted)
+  ((name, trigger, properties),) = emitted(sink)
+  assert (name, trigger) == ("scorecards.scorecard_submitted", "submit_scorecard")
+  assert properties["assignment"] == created.assignments[0].id.value
+  assert isinstance(properties["duration_sec"], float)
+
+  submit(panels, reviewer(created, 1))
+  (_, (name, trigger, properties)) = emitted(sink)
+  assert (name, trigger) == ("scorecards.panel_revealed", "submit_scorecard")
+  assert properties["cause"] == "all_submitted"
+  assert (properties["submitted_count"], properties["did_not_submit_count"]) == (2, 0)
+  assert isinstance(properties["duration_sec"], float) and properties["duration_sec"] >= 0
+
+  reason = Reason("Reviewer A liked the reconciliation answer.")
+  first_debrief = panels.record_debrief(SCOPE, OWNER, created.panel, Decision.hire, reason, None)
+  assert isinstance(first_debrief, Debrief)
+  correction = panels.record_debrief(
+    SCOPE, OWNER, created.panel, Decision.no_hire, reason, first_debrief.id
+  )
+  assert isinstance(correction, Debrief)
+  debriefs = emitted(sink)
+  assert [(name, trigger) for name, trigger, _ in debriefs] == [
+    ("scorecards.debrief_recorded", "record_debrief")
+  ] * 2
+  assert [(p["decision"], p["supersedes"]) for _, _, p in debriefs] == [
+    ("hire", False),
+    ("no_hire", True),
+  ]
+  assert all(
+    text not in repr(properties) for _, _, properties in debriefs for text in (*LABELS, reason.text)
+  )
+
+
+def test_closing_early_emits_the_reveal_with_who_did_not_submit(
+  panels: PostgresPanels, new_panel: Callable[[], CreatedPanel], sink: MemorySink
+) -> None:
+  created = new_panel()
+  submit(panels, reviewer(created, 0))
+  emitted(sink)
+
+  assert isinstance(panels.close(SCOPE, OWNER, created.panel), Reveal)
+  assert panels.close(SCOPE, OWNER, created.panel) is CloseFailure.revealed
+  assert panels.submit(reviewer(created, 1), 1, rate(panels, reviewer(created, 1))) is (
+    SubmitFailure.closed
+  )
+
+  ((name, trigger, properties),) = emitted(sink)
+  assert (name, trigger) == ("scorecards.panel_revealed", "close_panel")
+  assert properties["cause"] == "closed"
+  assert (properties["submitted_count"], properties["did_not_submit_count"]) == (1, 1)
+
+
 def race[T](calls: list[Callable[[], T]]) -> list[T]:
   """Run every call at once, released together by a barrier."""
   barrier = threading.Barrier(len(calls))
@@ -363,7 +452,7 @@ def race[T](calls: list[Callable[[], T]]) -> list[T]:
 
 
 def test_two_concurrent_final_scorecards_reveal_the_panel_exactly_once(
-  panels: PostgresPanels, new_panel: Callable[[], CreatedPanel]
+  panels: PostgresPanels, new_panel: Callable[[], CreatedPanel], sink: MemorySink
 ) -> None:
   for _ in range(8):
     created = new_panel()
@@ -377,6 +466,8 @@ def test_two_concurrent_final_scorecards_reveal_the_panel_exactly_once(
     assert all(isinstance(result, Submitted) for result in results)
     reveals = [r.reveal for r in results if isinstance(r, Submitted) and r.reveal is not None]
     assert len(reveals) == 1
+    names = [name for name, _, _ in emitted(sink)]
+    assert names.count("scorecards.panel_revealed") == 1
 
 
 def test_a_close_racing_the_last_scorecard_reveals_the_panel_exactly_once(

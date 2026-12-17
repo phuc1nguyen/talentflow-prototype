@@ -189,3 +189,22 @@ def figures(rows: Sequence[ConsoleRow]) -> tuple[Figure, ...]:
       "Σ text_page_count ÷ Σ page_count",
     ),
   )
+
+
+def scorecard_figures(rows: Sequence[ConsoleRow]) -> tuple[Figure, ...]:
+  """The 07 Blind Scorecards impact numbers, by #19's formulas, over these events."""
+  revealed = [row for row in rows if row.event_name == "scorecards.panel_revealed"]
+  submitted = sum(_numbers(revealed, "submitted_count"))
+  assigned = submitted + sum(_numbers(revealed, "did_not_submit_count"))
+  return (
+    Figure(
+      "Feedback wait per Candidate, p50 / p95",
+      _p50_p95(_numbers(revealed, "duration_sec"), "s", 0),
+      "panel_revealed - panel_created, per Panel",
+    ),
+    Figure(
+      "Scorecards submitted before the Reveal",
+      f"{submitted / assigned:.0%}" if assigned else "No data",
+      "Σ submitted_count ÷ Σ (submitted_count + did_not_submit_count)",
+    ),
+  )

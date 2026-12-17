@@ -47,9 +47,10 @@ db:
 migrate:
     MIGRATION_DATABASE_URL="${MIGRATION_DATABASE_URL:-{{local_owner_url}}}" uv run --locked alembic upgrade head
 
-# insert or update the demo Client Pods and Requisitions in `just db`'s database
+# insert or update the demo Client Pods, Requisitions, Rubrics and approved Shortlist in `just db`'s database
 seed-demo:
     docker exec -i {{db_container}} psql -q -v ON_ERROR_STOP=1 -U postgres -d talentflow < scripts/seed_demo.sql
+    DATABASE_URL="{{local_app_url}}" uv run --locked python scripts/seed_demo_shortlist.py
 
 # run the Stage 04 worker against $DATABASE_URL (default: `just db`'s): `just worker --scope ten_silico:pod_7p2m:2`
 worker *args:

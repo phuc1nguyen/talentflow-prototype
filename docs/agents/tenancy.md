@@ -105,7 +105,7 @@ as another pod's.
 | `talentflow_app` | no | what every policy names; the app's login role is a member |
 | `talentflow_lock_reader` | no | owns `app.foreign_lock_taken_at`; reads the Tenant's lock rows |
 | `talentflow_directory_reader` | no | owns `app.candidate_directory`; reads Candidate ids and tiers within Clearance, locked or not |
-| `talentflow_panel_reader` | no | owns `app.scorecard_assignment_panel` and `app.scorecard_revealed_at`; reads Panel, assignment and submission ids and times in the Tenant |
+| `talentflow_panel_reader` | no | owns `app.scorecard_assignment_panel`, `app.scorecard_revealed_at` and `app.scorecard_assignment_count`; reads Panel, assignment and submission ids and times in the Tenant |
 | the schema owner | yes | runs migrations; needs CREATEROLE the first time, not superuser |
 
 `just migrate` runs every migration against `MIGRATION_DATABASE_URL`, logged in as the schema

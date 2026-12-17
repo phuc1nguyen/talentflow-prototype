@@ -10,7 +10,7 @@ status: active
 Stage 07, Blind Scorecards and Structured Client Rubrics. The spec is
 [#25](https://github.com/phuc1nguyen/talentflow-prototype/issues/25): its Resolution and the
 owner's follow-up decisions. This guide covers the domain, storage, the scorecard grant on the
-guest token and the pages. The `scorecards.*` events come in a later PR.
+guest token, the pages, the events and the demo data.
 
 ## The shape
 
@@ -62,7 +62,7 @@ the last `submitted_at` once every assignment has submitted, else NULL. After an
 
 `submit`, `close` and `record_debrief` take the Panel's advisory lock first. Exactly one
 transaction observes the Reveal: the `Submitted.reveal` of the last Scorecard, or the `Reveal`
-that `close` returns. A later event for the Reveal emits from that one result.
+that `close` returns. That one transaction emits `scorecards.panel_revealed`.
 
 Debriefs are append-only. Each Panel has one first Debrief, and each Debrief is superseded at
 most once by one of the same Panel, so the trail is one chain. `Revealed.current_debrief` is its
@@ -83,17 +83,44 @@ Migration 0005 enforces blindness in Postgres, not only in Python:
 | `scorecard_debriefs` | those of Panels in reach | none | Recruiter, only once revealed, with the Panel's owner as actor |
 
 A Reviewer cannot read the other assignments, yet their transaction must know their Panel and
-whether it is revealed. `app.scorecard_assignment_panel()` and `app.scorecard_revealed_at` are
-definer functions owned by `talentflow_panel_reader`, which reads only ids and times
+whether it is revealed. `app.scorecard_assignment_panel()`, `app.scorecard_revealed_at` and
+`app.scorecard_assignment_count`, which the Reveal event needs, are definer functions owned by `talentflow_panel_reader`, which reads only ids and times
 ([tenancy](tenancy.md#roles-and-migrations)). Row-level security lets any Recruiter in reach read
 a revealed Panel's ratings. The owner check, for `view`'s Scorecards as for close and Debrief, is
 in the adapter against the verified actor, because no actor setting reaches Postgres. The database
 only requires a Debrief's `actor_id` to be its Panel's `owner_actor_id`.
 
+## Events
+
+`core/scorecards/events.py` builds them, and `PostgresPanels` emits each through the guarded
+`EventSink` only after its transaction commits, as Sharing does. Every event carries the Tenant and
+Client Pod in its context and `confidentiality_tier`, so the event console filters it by Clearance.
+None carries a Reviewer label, a reason or a rating.
+
+| Event | Trigger | Properties |
+|---|---|---|
+| `scorecards.panel_created` | `create_panel` | `panel`, `requisition`, `actor`, `assigned_count` |
+| `scorecards.scorecard_submitted` | `submit_scorecard` | `panel`, `assignment`, `duration_sec` from the Panel's creation |
+| `scorecards.panel_revealed` | `submit_scorecard` or `close_panel` | `panel`, `cause` (`all_submitted` or `closed`), `submitted_count`, `did_not_submit_count`, `duration_sec` from the Panel's creation to the Reveal |
+| `scorecards.debrief_recorded` | `record_debrief` | `panel`, `debrief`, `actor`, `decision` (`hire` or `no_hire`), `supersedes` (a boolean) |
+
+A replayed New Panel form, an exact retry of a Scorecard, a refused close and a refused Debrief
+emit nothing. Exactly one `panel_revealed` exists per Panel, from the transaction that observed
+the Reveal.
+
+The #19 formulas, which the event console computes:
+
+- Feedback wait per Candidate: `panel_revealed.duration_sec`, p50 and p95.
+- Scorecards submitted before the Reveal: Σ `submitted_count` ÷ Σ (`submitted_count` +
+  `did_not_submit_count`) over `panel_revealed`.
+
 ## Data
 
-Rubrics are seeded, one per demo Requisition, in `scripts/seed_demo.sql`. Tests take
-`seed_rubrics` and `RUBRIC_CRITERIA` from `tests/support.py`. There is no Rubric editor.
+Rubrics are seeded, one per demo Requisition, in `scripts/seed_demo.sql`. `just seed-demo` also
+runs `scripts/seed_demo_shortlist.py`, which approves one synthetic Shortlist with guest pages
+for the Silico Recruiter in `pod_7p2m` (`seed_demo_shortlist`), so a Panel can be created without
+screening a CV first. Tests take `seed_rubrics` and `RUBRIC_CRITERIA` from `tests/support.py`.
+There is no Rubric editor.
 
 ## The guest token
 
@@ -148,8 +175,7 @@ every `/guest/<module>/` token as `[redacted]`.
 
 ## Not built yet
 
-The `scorecards.*` events and the demo data for Panels. A revoke action for scorecard grants is out
-of this slice, and revoking a 05 Publication leaves scorecard grants in place. Adding it later
-needs a `revoked_at` column on `scorecard_assignments`, the definer functions changed to skip
-revoked assignments, a third `RevealCause`, and a `new_assignment` policy relaxed to allow a
-reissue after creation.
+A revoke action for scorecard grants is out of this slice, and revoking a 05 Publication leaves
+scorecard grants in place. Adding it later needs a `revoked_at` column on
+`scorecard_assignments`, the definer functions changed to skip revoked assignments, a third
+`RevealCause`, and a `new_assignment` policy relaxed to allow a reissue after creation.

@@ -5,7 +5,7 @@ assignment, Panel snapshot, Rubric and ratings, and a Recruiter reads ratings on
 is revealed. Only the Panel's owner gets them from `view`, closes the Panel or records its
 Debrief; that check is here, against the verified actor, since no actor setting reaches Postgres.
 Submit, close and Debrief take the Panel's advisory lock first, so exactly one transaction
-observes the Reveal.
+observes the Reveal and emits its event. Each event is emitted after its transaction commits.
 """
 
 import secrets
@@ -15,6 +15,12 @@ from typing import Any, Literal, TypedDict, cast
 from sqlalchemy import ColumnElement, Connection, DateTime, Row, and_, func, select
 
 from talentflow.adapters.postgres import Database
+from talentflow.core.scorecards.events import (
+  debrief_recorded,
+  panel_created,
+  panel_revealed,
+  scorecard_submitted,
+)
 from talentflow.core.scorecards.model import (
   Assignment,
   CloseFailure,
@@ -47,6 +53,7 @@ from talentflow.core.scorecards.model import (
   current_debrief,
   ratings_for,
 )
+from talentflow.core.telemetry import EventSink
 from talentflow.core.tenancy import (
   ActorId,
   AssignmentId,
@@ -79,6 +86,10 @@ def _revealed_at() -> ColumnElement[datetime]:
   return func.app.scorecard_revealed_at(
     panels.c.tenant_id, panels.c.id, type_=DateTime(timezone=True)
   ).label("revealed_at")
+
+
+def _pod(value: str | None) -> ClientPodId | None:
+  return ClientPodId(value) if value is not None else None
 
 
 def _reveal(closed_at: datetime | None, revealed_at: datetime | None) -> Reveal | None:
@@ -202,7 +213,7 @@ def _view(connection: Connection, row: AnyRow, *, owner: bool) -> PanelView:
     requisition_id=RequisitionId(row.requisition_id),
     candidate_id=CandidateId(row.candidate_id),
     candidate_label=row.candidate_label,
-    client_pod_id=ClientPodId(row.client_pod_id) if row.client_pod_id is not None else None,
+    client_pod_id=_pod(row.client_pod_id),
     tier=ConfidentialityTier(row.confidentiality_tier),
     owner=ActorId(row.owner_actor_id),
     rubric=rubric,
@@ -218,9 +229,14 @@ def _owned_panel(
   """The locked Panel's state once `actor` is proven its owner."""
   _lock_panel(connection, scope.tenant, panel)
   row = connection.execute(
-    select(panels.c.owner_actor_id, panels.c.closed_at, _revealed_at()).where(
-      panels.c.tenant_id == scope.tenant.value, panels.c.id == panel.value
-    )
+    select(
+      panels.c.owner_actor_id,
+      panels.c.closed_at,
+      panels.c.client_pod_id,
+      panels.c.confidentiality_tier,
+      panels.c.created_at,
+      _revealed_at(),
+    ).where(panels.c.tenant_id == scope.tenant.value, panels.c.id == panel.value)
   ).one_or_none()
   if row is None:
     return "unavailable"
@@ -232,8 +248,9 @@ def _owned_panel(
 class PostgresPanels:
   """Implements `Panels` for Recruiters and `GuestPanels` for Reviewers."""
 
-  def __init__(self, database: Database) -> None:
+  def __init__(self, database: Database, events: EventSink) -> None:
     self._database = database
+    self._events = events
 
   def rubric(self, scope: RecruiterScope, requisition_id: RequisitionId) -> Rubric | None:
     with self._database.transaction(scope) as connection:
@@ -316,6 +333,17 @@ class PostgresPanels:
           for assignment in created
         ],
       )
+    self._events.emit(
+      panel_created(
+        scope.tenant,
+        source.client_pod_id,
+        panel,
+        source.requisition_id,
+        owner,
+        tier=source.tier,
+        assigned_count=len(created),
+      )
+    )
     return CreatedPanel(panel, created)
 
   def list(self, scope: RecruiterScope) -> tuple[PanelView, ...]:
@@ -349,7 +377,21 @@ class PostgresPanels:
         .values(closed_at=func.current_timestamp())
         .returning(panels.c.closed_at)
       ).scalar_one()
-    return Reveal(closed_at, RevealCause.closed)
+      submitted = [a.submitted_at is not None for a in _assignments(connection, panel.value)]
+    reveal = Reveal(closed_at, RevealCause.closed)
+    self._events.emit(
+      panel_revealed(
+        scope.tenant,
+        _pod(row.client_pod_id),
+        panel,
+        reveal,
+        tier=ConfidentialityTier(row.confidentiality_tier),
+        created_at=row.created_at,
+        submitted_count=submitted.count(True),
+        did_not_submit_count=submitted.count(False),
+      )
+    )
+    return reveal
 
   def record_debrief(
     self,
@@ -384,7 +426,12 @@ class PostgresPanels:
         )
         .returning(debriefs.c.recorded_at)
       ).scalar_one()
-    return Debrief(debrief, decision, reason, actor, recorded_at, supersedes)
+    recorded = Debrief(debrief, decision, reason, actor, recorded_at, supersedes)
+    tier = ConfidentialityTier(row.confidentiality_tier)
+    self._events.emit(
+      debrief_recorded(scope.tenant, _pod(row.client_pod_id), panel, recorded, tier)
+    )
+    return recorded
 
   def open(self, scope: AssignmentScope) -> GuestPanel | OpenFailure:
     with self._database.transaction(scope) as connection:
@@ -444,8 +491,40 @@ class PostgresPanels:
       revealed_at = connection.scalar(
         select(func.app.scorecard_revealed_at(scope.tenant.value, panel))
       )
+      pod, panel_id = _pod(row.client_pod_id), PanelId(panel)
+      tier = ConfidentialityTier(row.confidentiality_tier)
+      emitted = [
+        scorecard_submitted(
+          scope.tenant,
+          pod,
+          panel_id,
+          scope.assignment,
+          tier=tier,
+          created_at=row.created_at,
+          submitted_at=submitted_at,
+        )
+      ]
+      reveal = _reveal(None, revealed_at)
+      if reveal is not None:
+        assigned = connection.scalar(
+          select(func.app.scorecard_assignment_count(scope.tenant.value, panel))
+        )
+        emitted.append(
+          panel_revealed(
+            scope.tenant,
+            pod,
+            panel_id,
+            reveal,
+            tier=tier,
+            created_at=row.created_at,
+            submitted_count=cast(int, assigned),
+            did_not_submit_count=0,
+          )
+        )
+    for event in emitted:
+      self._events.emit(event)
     scorecard = Scorecard(scope.assignment, rubric.revision, ordered, submitted_at)
-    return Submitted(scorecard, _reveal(None, revealed_at))
+    return Submitted(scorecard, reveal)
 
 
 def _current_rubric(connection: Connection, requisition_id: RequisitionId) -> Rubric | None:
@@ -470,6 +549,9 @@ def _grant(connection: Connection, scope: AssignmentScope) -> AnyRow | None:
       panels.c.pages,
       panels.c.rubric_id,
       panels.c.rubric_revision,
+      panels.c.client_pod_id,
+      panels.c.confidentiality_tier,
+      panels.c.created_at,
       _revealed_at(),
     )
     .join(

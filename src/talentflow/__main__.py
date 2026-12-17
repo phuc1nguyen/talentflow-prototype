@@ -113,7 +113,7 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
   configure_sharing(
     app, shortlists=shortlists, store=SharingStore(database, events), guest_key=guest_key
   )
-  panels = PostgresPanels(database)
+  panels = PostgresPanels(database, events)
   configure_scorecards(
     app,
     sources=ApprovedPanelSources(shortlists),

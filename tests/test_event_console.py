@@ -12,7 +12,7 @@ from support import ACTORS, REFERENCE_POD
 from talentflow.adapters.http.app import create_app
 from talentflow.adapters.http.auth import signed_in_recruiter
 from talentflow.adapters.http.telemetry import configure_telemetry
-from talentflow.adapters.telemetry.console import figures, scoped_events
+from talentflow.adapters.telemetry.console import figures, scoped_events, scorecard_figures
 from talentflow.adapters.telemetry.json_lines import JsonLinesSink
 from talentflow.core.identity import Recruiter
 from talentflow.core.telemetry import Ref, TelemetryEvent, TenantContext
@@ -169,8 +169,29 @@ def test_the_figures_follow_the_19_formulas(tmp_path: Path) -> None:
   }
 
 
+def test_the_07_figures_follow_the_19_formulas_within_clearance(tmp_path: Path) -> None:
+  revealed = "scorecards.panel_revealed"
+  path = _write(
+    tmp_path / "telemetry.jsonl",
+    _event(revealed, SILICO_POD, 60, duration_sec=60.0, submitted_count=2, did_not_submit_count=0),
+    _event(revealed, SILICO_POD, 90, duration_sec=300.0, submitted_count=1, did_not_submit_count=1),
+    _event(revealed, SILICO_POD, 95, tier=3, duration_sec=9.0, did_not_submit_count=4),
+  )
+
+  shown = {
+    figure.label: figure.value
+    for figure in scorecard_figures(scoped_events(path, SI_RECRUITER.scope))
+  }
+
+  assert shown == {
+    "Feedback wait per Candidate, p50 / p95": "60 s / 300 s",
+    "Scorecards submitted before the Reveal": "75%",
+  }
+  assert "07 Blind Scorecards figures" in _browser(path).get("/telemetry/").text
+
+
 def test_an_empty_or_missing_file_shows_no_data(tmp_path: Path) -> None:
   rows = scoped_events(tmp_path / "missing.jsonl", SI_RECRUITER.scope)
 
   assert rows == []
-  assert {figure.value for figure in figures(rows)} == {"No data"}
+  assert {figure.value for figure in (*figures(rows), *scorecard_figures(rows))} == {"No data"}
