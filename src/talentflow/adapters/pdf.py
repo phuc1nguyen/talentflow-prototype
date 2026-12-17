@@ -1,10 +1,16 @@
 """Extract consented text-layer PDF pages for the native redaction callers."""
 
 import logging
+from enum import StrEnum
 from io import BytesIO
 
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
+
+
+class PdfRefusal(StrEnum):
+  unreadable = "unreadable"
+  hidden_text = "hidden_text"
 
 
 def read_text_pages(content: bytes) -> tuple[str, ...] | None:
