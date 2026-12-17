@@ -57,7 +57,7 @@ The tests drive the pages in headless Chromium. On Linux, Chromium needs system 
 ```sh
 just db         # start or reuse the talentflow-db container on 127.0.0.1:55432
 just migrate    # migrate it to the latest revision
-just seed-demo  # add the demo Client Pods and a Requisition for each demo account
+just seed-demo  # add the demo Client Pods, a Requisition and Rubric per demo account, and one approved Shortlist
 ```
 
 Each command is safe to run again. To run a second database beside the first, set `TALENTFLOW_DB_CONTAINER` and `TALENTFLOW_DB_PORT`.
@@ -89,6 +89,15 @@ Both commands use the `just db` database unless you set `DATABASE_URL`.
 4. Open **Screening** to see the review once the worker has screened the CV.
 
 Sign out to switch accounts. A sign-in lasts 8 hours. To see Tenant and Client Pod isolation, screen a CV as one Silico Recruiter, then sign in as the other: the CV is not there.
+
+To try 07 Blind Scorecards, sign in as the Silico Recruiter in `pod_7p2m`. The seed approved one Shortlist for that account, so no worker is needed:
+
+1. Open **Scorecards**, press **New Panel**, pick Candidate A, enter two Reviewer labels, one per line, and press **Create Panel**.
+2. Copy each Reviewer link. The links show only on this first view.
+3. Open each link in a private window. A Reviewer sees the guest-redacted CV and the Rubric, never another Reviewer's Scorecard. Rate each criterion, write a reason and press **Submit Scorecard**.
+4. Back on the Panel, refresh. The last Scorecard reveals the Panel, or press **Close Panel early** to reveal it with the rest marked "did not submit".
+5. Record a Hire or No-hire Debrief with a reason. A correction supersedes it, and both stay.
+6. Open **Events** to see the `scorecards.*` events and the 07 figures.
 
 The sign-in keys live in the git-ignored `.keys/` folder, created on the first `just dev`. [The identity guide](docs/agents/identity.md) covers sign-in and tokens for scripts, and [the intake guide](docs/agents/intake.md#sample-cvs) covers the Sample CVs.
 

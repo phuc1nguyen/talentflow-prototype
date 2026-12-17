@@ -129,6 +129,12 @@ def seed_stage05(database: Database) -> None:
   seed_carbon_control(database)
 
 
+def seed_demo_shortlist(database: Database) -> None:
+  """One approved Shortlist with guest pages for the Silico Recruiter in `pod_7p2m`, so the 05
+  and 07 demos start from `just seed-demo` without screening a CV first."""
+  _write_fixtures(database, REFERENCE_SCOPE, ("SI_BASE_R1",))
+
+
 def seed_carbon_control(database: Database) -> None:
   """Install the independent integrated-tenant control for Stage 05 and panel authorization."""
   _write_fixtures(database, CARBON_SCOPE, ("CB_CONTROL",))
