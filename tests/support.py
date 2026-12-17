@@ -213,6 +213,74 @@ def seed_requisitions(postgres: Postgres) -> None:
     )
 
 
+# The synthetic Rubric every seeded Requisition gets: anchors run from a rating of 1 to 5.
+RUBRIC_CRITERIA = [
+  {
+    "key": "reconciliation",
+    "label": "Case reconciliation",
+    "anchors": [
+      "Cannot say how two case records would be matched.",
+      "Matches records by hand with no check for gaps.",
+      "Matches records with SQL joins and spots obvious gaps.",
+      "Explains joins, gaps and duplicates with a worked example.",
+      "Designs a repeatable reconciliation others can audit.",
+    ],
+  },
+  {
+    "key": "queues",
+    "label": "Async job queues",
+    "anchors": [
+      "Has not worked with background jobs.",
+      "Has used a queue someone else set up.",
+      "Can retry a failed job safely.",
+      "Explains idempotent retries and dead letters.",
+      "Has designed a queue that survives restarts and duplicates.",
+    ],
+  },
+  {
+    "key": "findings",
+    "label": "Explaining findings to the client",
+    "anchors": [
+      "Findings are unclear or missing.",
+      "States findings without evidence.",
+      "States findings with some evidence.",
+      "States findings with evidence and next steps.",
+      "Tailors evidenced findings to the client's decision.",
+    ],
+  },
+]
+RUBRIC_REQUISITIONS = [
+  (SILICO, "req_2c7hn5q8"),
+  (SILICO, "req_9k2mz7r6"),
+  (CARBON_BANK, "req_7w3vk2r9"),
+]
+
+
+def seed_rubrics(
+  postgres: Postgres,
+  requisitions: list[tuple[TenantId, str]] = RUBRIC_REQUISITIONS,
+  revision: int = 1,
+) -> None:
+  """One Rubric revision per Requisition, id `rub_` plus the Requisition's suffix."""
+  with postgres.bypassing_rls() as superuser:
+    superuser.execute(
+      sqlalchemy.text("""
+        INSERT INTO scorecard_rubrics (tenant_id, id, revision, requisition_id, criteria)
+        VALUES (:tenant, :id, :revision, :requisition, CAST(:criteria AS jsonb))
+      """),
+      [
+        {
+          "tenant": tenant.value,
+          "id": "rub_" + requisition.removeprefix("req_"),
+          "revision": revision,
+          "requisition": requisition,
+          "criteria": json.dumps(RUBRIC_CRITERIA),
+        }
+        for tenant, requisition in requisitions
+      ],
+    )
+
+
 @dataclass(frozen=True)
 class TokenKeys:
   recruiter: SigningKey
