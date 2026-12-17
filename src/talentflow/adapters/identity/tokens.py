@@ -1,7 +1,7 @@
 """Recruiter and guest tokens: Ed25519 JWTs, one key set and one audience per kind.
 
 This module is the only place that knows the wire format, both ways: `JwtTokenVerifier` reads it,
-and `sign_recruiter` and `sign_guest` write it.
+and `sign_recruiter`, `sign_guest` and `sign_scorecard_guest` write it.
 """
 
 import base64
@@ -16,17 +16,21 @@ from typing import Annotated, Literal, Self
 import jwt
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from talentflow.core.identity import (
   GUEST_REVIEW_LINK_LIFETIME_MAX,
   GuestReviewLinkId,
+  PanelReviewer,
   Recruiter,
   Rejection,
   Reviewer,
+  ShortlistReviewer,
 )
 from talentflow.core.tenancy import (
   ActorId,
+  AssignmentId,
+  AssignmentScope,
   ClientPodId,
   ConfidentialityTier,
   RecruiterScope,
@@ -42,7 +46,7 @@ GUEST_AUDIENCE = "talentflow-guest"
 RECRUITER_LIFETIME = timedelta(hours=8)
 LEEWAY_SECONDS = 30
 RECRUITER_CLAIMS = ("iss", "aud", "iat", "exp", "sub", "tenant_id", "pod_ids", "clearance")
-GUEST_CLAIMS = ("iss", "aud", "iat", "exp", "jti", "tenant_id", "shortlist_id")
+GUEST_CLAIMS = ("iss", "aud", "iat", "exp", "jti", "tenant_id")
 type Audience = Literal["talentflow", "talentflow-guest"]
 
 
@@ -150,8 +154,33 @@ def sign_guest(
   lifetime: timedelta = GUEST_REVIEW_LINK_LIFETIME_MAX,
   issued_at: datetime | None = None,
 ) -> str:
-  """`ValueError` past `GUEST_REVIEW_LINK_LIFETIME_MAX`, so no issuer can write a token the verifier
-  would refuse."""
+  """A Guest Review Link's token for one Shortlist (05). `ValueError` past
+  `GUEST_REVIEW_LINK_LIFETIME_MAX`, so no issuer can write a token the verifier would refuse."""
+  claims = {
+    "jti": link.value,
+    "tenant_id": scope.tenant.value,
+    "shortlist_id": scope.shortlist.value,
+  }
+  return _sign_guest(key, claims, lifetime, issued_at)
+
+
+def sign_scorecard_guest(
+  key: SigningKey,
+  scope: AssignmentScope,
+  *,
+  lifetime: timedelta = GUEST_REVIEW_LINK_LIFETIME_MAX,
+  issued_at: datetime | None = None,
+) -> str:
+  """A scorecard grant's token for one Panel assignment (07). The assignment id is the grant, so
+  it is both `jti` and `assignment_id`. `ValueError` past `GUEST_REVIEW_LINK_LIFETIME_MAX`."""
+  assignment = scope.assignment.value
+  claims = {"jti": assignment, "tenant_id": scope.tenant.value, "assignment_id": assignment}
+  return _sign_guest(key, claims, lifetime, issued_at)
+
+
+def _sign_guest(
+  key: SigningKey, claims: Mapping[str, str], lifetime: timedelta, issued_at: datetime | None
+) -> str:
   if lifetime > GUEST_REVIEW_LINK_LIFETIME_MAX:
     hours = GUEST_REVIEW_LINK_LIFETIME_MAX / timedelta(hours=1)
     raise ValueError(f"A guest token lives at most {hours:g} hours, got {lifetime}")
@@ -163,9 +192,7 @@ def sign_guest(
       "aud": GUEST_AUDIENCE,
       "iat": int(issued_at.timestamp()),
       "exp": int((issued_at + lifetime).timestamp()),
-      "jti": link.value,
-      "tenant_id": scope.tenant.value,
-      "shortlist_id": scope.shortlist.value,
+      **claims,
     },
   )
 
@@ -197,7 +224,20 @@ class GuestClaims(BaseModel):
   exp: int
   jti: str
   tenant_id: str
+
+
+class ShortlistClaims(GuestClaims):
   shortlist_id: str
+
+
+class AssignmentClaims(GuestClaims):
+  assignment_id: str
+
+
+# Each model forbids the other's scope claim, so a token with both, or neither, matches no model.
+GUEST_SCOPES: TypeAdapter[ShortlistClaims | AssignmentClaims] = TypeAdapter(
+  ShortlistClaims | AssignmentClaims
+)
 
 
 class JwtTokenVerifier:
@@ -231,14 +271,19 @@ class JwtTokenVerifier:
     if isinstance(payload, Rejection):
       return payload
     try:
-      claims = GuestClaims.model_validate(payload)
-      reviewer = Reviewer(
-        link=GuestReviewLinkId(claims.jti),
-        scope=ShortlistScope(
-          tenant=TenantId(claims.tenant_id), shortlist=ShortlistId(claims.shortlist_id)
-        ),
-        expires_at=datetime.fromtimestamp(claims.exp, UTC),
-      )
+      claims = GUEST_SCOPES.validate_python(payload)
+      tenant = TenantId(claims.tenant_id)
+      expires_at = datetime.fromtimestamp(claims.exp, UTC)
+      reviewer: Reviewer
+      match claims:
+        case ShortlistClaims():
+          scope = ShortlistScope(tenant, ShortlistId(claims.shortlist_id))
+          reviewer = ShortlistReviewer(GuestReviewLinkId(claims.jti), scope, expires_at)
+        case AssignmentClaims():
+          if claims.jti != claims.assignment_id:
+            return Rejection.bad_claims
+          scope = AssignmentScope(tenant, AssignmentId(claims.assignment_id))
+          reviewer = PanelReviewer(scope, expires_at)
     except ValueError:
       return Rejection.bad_claims
     if timedelta(seconds=claims.exp - claims.iat) > GUEST_REVIEW_LINK_LIFETIME_MAX:

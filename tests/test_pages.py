@@ -47,7 +47,13 @@ def test_the_walk_finds_the_modules_and_the_guest_review_page() -> None:
 def test_the_navigation_offers_the_stage_04_and_05_modules() -> None:
   response = client.get(nav()[0].href)
 
-  assert [item.label for item in nav()] == ["Intake", "Screening", "Sharing", "Events"]
+  assert [item.label for item in nav()] == [
+    "Intake",
+    "Scorecards",
+    "Screening",
+    "Sharing",
+    "Events",
+  ]
   assert ">Sharing</a>" in response.text
 
 

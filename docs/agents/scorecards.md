@@ -9,8 +9,8 @@ status: active
 
 Stage 07, Blind Scorecards and Structured Client Rubrics. The spec is
 [#25](https://github.com/phuc1nguyen/talentflow-prototype/issues/25): its Resolution and the
-owner's follow-up decisions. This guide covers the domain and storage. The guest scorecard grant
-on the token, the pages and the events come in later PRs, and they call the ports below.
+owner's follow-up decisions. This guide covers the domain, storage, the scorecard grant on the
+guest token and the pages. The `scorecards.*` events come in a later PR.
 
 ## The shape
 
@@ -18,7 +18,7 @@ on the token, the pages and the events come in later PRs, and they call the port
 |---|---|
 | `Rubric` | One revision of a Requisition's criteria. Each `Criterion` has a key, a label and five written anchors, for ratings 1 to 5. |
 | `PanelSource` | One Candidate on an approved Shortlist revision, with its guest-redacted pages. |
-| `PanelView` | A Panel as its Recruiters see it. `revealed` is `None` while collecting, so the view holds no rating before the Reveal. |
+| `PanelView` | A Panel as its Recruiters see it. `revealed` is `None` while collecting, so the view holds no rating before the Reveal. Once revealed it is the `Revealed` Scorecards and Debriefs for the owner, and only the `Reveal` for any other Recruiter. |
 | `Assignment` | One scorecard grant: a Reviewer label and an expiry at most 72 h after creation. Its id (`asg_`) is the guest token's `jti`. |
 | `Scorecard` | One Reviewer's ratings, a `Rating` (1 to 5 and a `Reason`) per criterion in Rubric order, and the Rubric revision. |
 | `Reveal` | When the Panel was revealed and why: `all_submitted` or `closed`. |
@@ -40,8 +40,12 @@ All three are in `core/scorecards/ports.py`. Failures are small StrEnums in
   Panel only ever holds guest-redacted pages ([ADR 0003](../adr/0003-module-contracts.md)).
 - `Panels`, for a `RecruiterScope`: `rubric`, `create`, `list`, `view`, `close` and
   `record_debrief`. `create` snapshots the source and the Requisition's current Rubric, and
-  returns `no_rubric` when the Requisition has none. Only the creating Recruiter, the owner,
-  closes the Panel or records its Debrief; anyone else gets `not_owner`.
+  returns `no_rubric` when the Requisition has none. It takes the New Panel form's
+  `OperationKey`: the owner's second call with the same key returns the first Panel, or
+  `conflict` when it names another Candidate or other Reviewers (the Panel stores the key,
+  unique per owner). Only the creating Recruiter, the owner, gets the Scorecards from `view`,
+  closes the Panel or records its Debrief; anyone else gets the `Reveal` only, or `not_owner`.
+  `list` never carries Scorecards.
 - `GuestPanels`, for an `AssignmentScope`: `open` and `submit`. An expired grant is `expired`, an
   unknown one `unavailable`. An exact retry of `submit` returns the stored Scorecard; a changed
   one, or a stale Rubric revision, is `conflict`. A Panel revealed before this Reviewer submitted
@@ -81,20 +85,59 @@ Migration 0005 enforces blindness in Postgres, not only in Python:
 A Reviewer cannot read the other assignments, yet their transaction must know their Panel and
 whether it is revealed. `app.scorecard_assignment_panel()` and `app.scorecard_revealed_at` are
 definer functions owned by `talentflow_panel_reader`, which reads only ids and times
-([tenancy](tenancy.md#roles-and-migrations)). The owner check for close and Debrief is in the
-adapter, against the verified actor, because no actor setting reaches Postgres. The database only
-requires a Debrief's `actor_id` to be its Panel's `owner_actor_id`.
+([tenancy](tenancy.md#roles-and-migrations)). Row-level security lets any Recruiter in reach read
+a revealed Panel's ratings. The owner check, for `view`'s Scorecards as for close and Debrief, is
+in the adapter against the verified actor, because no actor setting reaches Postgres. The database
+only requires a Debrief's `actor_id` to be its Panel's `owner_actor_id`.
 
 ## Data
 
 Rubrics are seeded, one per demo Requisition, in `scripts/seed_demo.sql`. Tests take
 `seed_rubrics` and `RUBRIC_CRITERIA` from `tests/support.py`. There is no Rubric editor.
 
+## The guest token
+
+A scorecard grant's link carries a guest token signed by `sign_scorecard_guest`: the guest
+audience and key 05 uses, with `assignment_id` and `jti` both the assignment's `asg_` id, `iat`
+and `exp` the grant's own issue and expiry times. `JwtTokenVerifier.reviewer` turns it into a
+`PanelReviewer`, whose `scope` is the `AssignmentScope`. A token with a `shortlist_id` as well is
+refused, and each guest route refuses the other's token with its 404 page
+([identity](identity.md#recruiter-and-guest-jwts)). The token is never stored: the Panel page
+signs it from the grant row when it shows the links.
+
+## Pages
+
+`adapters/http/scorecards/` declares `RecruiterPages` (label Scorecards, in the navigation) and
+`GuestPages`. `configure_scorecards` installs the ports and the guest signing key.
+
+| Route | Who | What |
+|---|---|---|
+| `GET /scorecards/` | Recruiter | Panels in reach, with progress or Revealed. |
+| `GET /scorecards/new` | Recruiter | Pick a Candidate from `PanelSources.candidates`; one Reviewer label per line. The form carries a fresh operation key. |
+| `POST /scorecards/` | Recruiter | Create the Panel, then 303 to its page. A form to fix renders again with 422 and the input kept. |
+| `GET /scorecards/{panel}` | Recruiter | Who submitted, and for the owner the unexpired Reviewer links, until the Reveal. Then the owner sees every Scorecard, "did not submit" for the rest, the Debrief form and the history; another Recruiter sees only that it is revealed. |
+| `POST /scorecards/{panel}/close` | owner | Close early, then 303 back. Anyone else gets 403. |
+| `POST /scorecards/{panel}/debrief` | owner | Record a Debrief, `supersedes` the current one's id, then 303 back. A stale form is 409; the same form sent twice is one Debrief. |
+| `GET /guest/scorecards/{token}` | Reviewer | The guest-redacted pages and the Rubric with all five anchors, and the form; after submitting, their own Scorecard read-only. |
+| `POST /guest/scorecards/{token}` | Reviewer | Submit, then 303 back. |
+
+Create is post-redirect-get, and the operation key makes a second press of Create the same Panel.
+The owner's Panel page shows each Reviewer's link with a Copy button (`static/copy.js`) while the
+Panel is collecting and that grant is unexpired. No other Recruiter sees a link, and after the
+Reveal nobody does.
+
+Every guest request verifies the token, then calls `GuestPanels.open` under the token's
+`AssignmentScope`. An expired token or grant renders the unavailable page with 410, an unknown or
+forged one with 404. A Panel closed before this Reviewer submitted renders "This Panel has
+closed" (409 on submit). The guest page never receives another assignment's Scorecard, the
+Evaluation, a score, a Band or Evidence: `GuestPanel` has none of them. The access log prints
+every `/guest/<module>/` token as `[redacted]`.
+
 ## Known limits
 
-- A revealed Panel's ratings are not owner-only. `Panels.view` and row-level security give them
-  to any Recruiter in reach, so an owner-only rule belongs in the adapter, and enforcing it in
-  Postgres needs an actor setting in the transaction.
+- Owner-only results are enforced in the adapter. Row-level security lets any Recruiter in reach
+  read a revealed Panel's ratings; enforcing it in Postgres needs an actor setting in the
+  transaction.
 - Close is owner-checked in the adapter only. The `close_panel` policy admits any Recruiter in
   reach.
 - A complete Scorecard, one Rating per criterion, is checked in core by `ratings_for`. The
@@ -105,8 +148,8 @@ Rubrics are seeded, one per demo Requisition, in `scripts/seed_demo.sql`. Tests 
 
 ## Not built yet
 
-The guest token's scorecard permission, the guest and Recruiter pages, and the `scorecards.*`
-events. A revoke action for scorecard grants is out of this slice, and revoking a 05
-Publication leaves scorecard grants in place. Adding it later needs a `revoked_at` column on
-`scorecard_assignments`, the definer functions changed to skip revoked assignments, a third
-`RevealCause`, and a `new_assignment` policy relaxed to allow a reissue after creation.
+The `scorecards.*` events and the demo data for Panels. A revoke action for scorecard grants is out
+of this slice, and revoking a 05 Publication leaves scorecard grants in place. Adding it later
+needs a `revoked_at` column on `scorecard_assignments`, the definer functions changed to skip
+revoked assignments, a third `RevealCause`, and a `new_assignment` policy relaxed to allow a
+reissue after creation.

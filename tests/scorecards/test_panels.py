@@ -1,5 +1,6 @@
 """Blind Panels through the real store and the app login, so row-level security is in the loop."""
 
+import secrets
 import threading
 from collections.abc import Callable
 from datetime import timedelta
@@ -28,6 +29,7 @@ from talentflow.core.scorecards.model import (
   Decision,
   GuestPanel,
   OpenFailure,
+  OperationKey,
   PanelId,
   PanelPage,
   PanelSource,
@@ -36,6 +38,7 @@ from talentflow.core.scorecards.model import (
   Reason,
   Reveal,
   RevealCause,
+  Revealed,
   SubmitFailure,
   Submitted,
   ratings_for,
@@ -57,6 +60,10 @@ SOURCE = SourceShortlistId("ssl_7f2pk4x8")
 CANDIDATE = CandidateId("cand_9v3bn8h6")
 CARBON_OWNER = ActorId("act_5y4js6t8")
 LABELS = ("Reviewer A", "Reviewer B")
+
+
+def key() -> OperationKey:
+  return OperationKey(secrets.token_hex(16))
 
 
 @pytest.fixture
@@ -88,7 +95,7 @@ def source(panels: PostgresPanels, sources: ApprovedPanelSources) -> PanelSource
 @pytest.fixture
 def new_panel(panels: PostgresPanels, source: PanelSource) -> Callable[[], CreatedPanel]:
   def create() -> CreatedPanel:
-    created = panels.create(SCOPE, OWNER, source, LABELS, timedelta(hours=72))
+    created = panels.create(SCOPE, OWNER, source, LABELS, timedelta(hours=72), key())
     assert isinstance(created, CreatedPanel)
     return created
 
@@ -154,7 +161,7 @@ def test_a_recruiter_reads_no_rating_until_the_last_scorecard_reveals_the_panel(
   created = new_panel()
   first = submit(panels, reviewer(created, 0), 4)
 
-  collecting = panels.view(SCOPE, created.panel)
+  collecting = panels.view(SCOPE, OWNER, created.panel)
   assert first.reveal is None
   assert collecting is not None and collecting.revealed is None
   assert [a.submitted_at is not None for a in collecting.assignments] == [True, False]
@@ -163,12 +170,45 @@ def test_a_recruiter_reads_no_rating_until_the_last_scorecard_reveals_the_panel(
   last = submit(panels, reviewer(created, 1), 2)
 
   assert last.reveal == Reveal(last.scorecard.submitted_at, RevealCause.all_submitted)
-  revealed = panels.view(SCOPE, created.panel)
-  assert revealed is not None and revealed.revealed is not None
+  revealed = panels.view(SCOPE, OWNER, created.panel)
+  assert revealed is not None and isinstance(revealed.revealed, Revealed)
   assert set(revealed.revealed.scorecards) == {first.scorecard, last.scorecard}
   assert revealed.did_not_submit == ()
   assert visible_rows(database, SCOPE)["ratings"] == 6
   assert visible_rows(database, reviewer(created, 0))["ratings"] == 3
+
+
+def test_only_the_owner_gets_the_revealed_scorecards(
+  panels: PostgresPanels, new_panel: Callable[[], CreatedPanel]
+) -> None:
+  created = new_panel()
+  submit(panels, reviewer(created, 0))
+  reveal = panels.close(SCOPE, OWNER, created.panel)
+
+  colleague = panels.view(SCOPE, COLLEAGUE, created.panel)
+  [listed] = panels.list(SCOPE)
+  owner = panels.view(SCOPE, OWNER, created.panel)
+
+  assert colleague is not None and colleague.revealed == reveal
+  assert listed.revealed == reveal
+  assert owner is not None and isinstance(owner.revealed, Revealed) and owner.reveal == reveal
+  assert [a.reviewer_label for a in colleague.did_not_submit] == ["Reviewer B"]
+
+
+def test_sending_the_new_panel_form_twice_creates_one_panel(
+  panels: PostgresPanels, source: PanelSource
+) -> None:
+  operation = key()
+  first = panels.create(SCOPE, OWNER, source, LABELS, timedelta(hours=72), operation)
+  again = panels.create(SCOPE, OWNER, source, LABELS[::-1], timedelta(hours=72), operation)
+  changed = panels.create(SCOPE, OWNER, source, ("Reviewer C",), timedelta(hours=72), operation)
+  colleagues = panels.create(SCOPE, COLLEAGUE, source, LABELS, timedelta(hours=72), operation)
+
+  assert isinstance(first, CreatedPanel) and isinstance(again, CreatedPanel)
+  assert again.panel == first.panel and set(again.assignments) == set(first.assignments)
+  assert changed is CreateFailure.conflict
+  assert isinstance(colleagues, CreatedPanel) and colleagues.panel != first.panel
+  assert len(panels.list(SCOPE)) == 2
 
 
 def test_closing_early_marks_the_rest_did_not_submit_and_refuses_their_scorecards(
@@ -182,8 +222,8 @@ def test_closing_early_marks_the_rest_did_not_submit_and_refuses_their_scorecard
   reveal = panels.close(SCOPE, OWNER, created.panel)
 
   assert isinstance(reveal, Reveal) and reveal.cause is RevealCause.closed
-  view = panels.view(SCOPE, created.panel)
-  assert view is not None and view.revealed is not None
+  view = panels.view(SCOPE, OWNER, created.panel)
+  assert view is not None and isinstance(view.revealed, Revealed)
   assert view.revealed.scorecards == (first.scorecard,)
   assert [a.reviewer_label for a in view.did_not_submit] == ["Reviewer B"]
   assert panels.submit(reviewer(created, 1), 1, late) is SubmitFailure.closed
@@ -299,8 +339,8 @@ def test_a_correction_supersedes_the_current_debrief_and_both_stay(
   assert isinstance(correction, Debrief) and correction.supersedes == first.id
   assert record(Decision.hire, first.id) is DebriefFailure.conflict
 
-  view = panels.view(SCOPE, created.panel)
-  assert view is not None and view.revealed is not None
+  view = panels.view(SCOPE, OWNER, created.panel)
+  assert view is not None and isinstance(view.revealed, Revealed)
   assert view.revealed.debriefs == (first, correction)
   assert view.revealed.current_debrief == correction
 
@@ -389,15 +429,15 @@ def test_panels_in_another_tenant_pod_or_above_clearance_are_invisible(
   )
   assert carbon_source is not None and carbon_source.tier is ConfidentialityTier.restricted
   carbon = panels.create(
-    CARBON_SCOPE, CARBON_OWNER, carbon_source, ("Risk committee",), timedelta(hours=1)
+    CARBON_SCOPE, CARBON_OWNER, carbon_source, ("Risk committee",), timedelta(hours=1), key()
   )
   assert isinstance(carbon, CreatedPanel)
   standard_carbon = RecruiterScope(CARBON_BANK, frozenset(), ConfidentialityTier.standard)
 
-  assert panels.view(ACTORS["SI_RECRUITER_OTHER_POD"].scope, silico.panel) is None
-  assert panels.view(CARBON_SCOPE, silico.panel) is None
+  assert panels.view(ACTORS["SI_RECRUITER_OTHER_POD"].scope, COLLEAGUE, silico.panel) is None
+  assert panels.view(CARBON_SCOPE, CARBON_OWNER, silico.panel) is None
   assert [view.id for view in panels.list(CARBON_SCOPE)] == [carbon.panel]
-  assert panels.view(standard_carbon, carbon.panel) is None
+  assert panels.view(standard_carbon, CARBON_OWNER, carbon.panel) is None
   assert panels.list(standard_carbon) == ()
   assert (
     panels.open(AssignmentScope(CARBON_BANK, silico.assignments[0].id)) is OpenFailure.unavailable
@@ -412,14 +452,14 @@ def test_a_panel_takes_the_requisitions_current_rubric_or_none(
   [other_pod] = sources.candidates(other_scope)
 
   current = panels.rubric(SCOPE, source.requisition_id)
-  created = panels.create(SCOPE, OWNER, source, LABELS, timedelta(hours=1))
+  created = panels.create(SCOPE, OWNER, source, LABELS, timedelta(hours=1), key())
 
   assert current is not None and current.revision == 2
   assert isinstance(created, CreatedPanel)
-  view = panels.view(SCOPE, created.panel)
+  view = panels.view(SCOPE, OWNER, created.panel)
   assert view is not None and view.rubric == current
   no_rubric = panels.create(
-    other_scope, ActorId("act_9k2mz7r6"), other_pod, LABELS, timedelta(hours=1)
+    other_scope, ActorId("act_9k2mz7r6"), other_pod, LABELS, timedelta(hours=1), key()
   )
   assert no_rubric is CreateFailure.no_rubric
 

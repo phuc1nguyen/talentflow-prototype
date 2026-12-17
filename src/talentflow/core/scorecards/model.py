@@ -20,6 +20,7 @@ from talentflow.core.tenancy import (
 )
 
 CRITERION_KEY = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
+OPERATION_KEY = re.compile(r"[0-9a-f]{32}")
 REASON_MAX = 1000
 LABEL_MAX = 80
 
@@ -34,6 +35,17 @@ class RubricId(TypedId):
 
 class DebriefId(TypedId):
   kind = RefKind.debrief
+
+
+@dataclass(frozen=True)
+class OperationKey:
+  """The New Panel form's one-time key: sending the form again creates no second Panel."""
+
+  value: str
+
+  def __post_init__(self) -> None:
+    if not OPERATION_KEY.fullmatch(self.value):
+      raise ValueError("An operation key is 32 lowercase hex characters")
 
 
 @dataclass(frozen=True)
@@ -193,7 +205,8 @@ class Revealed:
 @dataclass(frozen=True)
 class PanelView:
   """A Panel as a Recruiter sees it. `revealed` is None while the Panel is collecting, so no
-  rating exists in the view before the Reveal."""
+  rating exists in the view before the Reveal. Once revealed it is the `Revealed` Scorecards and
+  Debriefs for the Panel's owner, and only the `Reveal` for any other Recruiter."""
 
   id: PanelId
   requisition_id: RequisitionId
@@ -205,7 +218,11 @@ class PanelView:
   rubric: Rubric
   created_at: datetime
   assignments: tuple[Assignment, ...]
-  revealed: Revealed | None
+  revealed: Revealed | Reveal | None
+
+  @property
+  def reveal(self) -> Reveal | None:
+    return self.revealed.reveal if isinstance(self.revealed, Revealed) else self.revealed
 
   @property
   def did_not_submit(self) -> tuple[Assignment, ...]:
@@ -244,6 +261,7 @@ class Submitted:
 
 class CreateFailure(StrEnum):
   no_rubric = "no_rubric"
+  conflict = "conflict"
 
 
 class CloseFailure(StrEnum):

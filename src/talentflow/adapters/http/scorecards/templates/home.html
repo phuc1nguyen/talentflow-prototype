@@ -1,0 +1,29 @@
+{% extends "recruiter.html" %}
+{% from "_time.html" import when %}
+{% block title %}Scorecards{% endblock %}
+{% block content %}
+<h1>Scorecards</h1>
+{% if panels is none %}
+<p>Sign in as a recruiter in the local demo to run blind Panels.</p>
+{% else %}
+<p><a class="button" href="/scorecards/new">New Panel</a></p>
+{% if panels %}
+<table class="panel-list">
+  <thead><tr><th scope="col">Candidate</th><th scope="col">Requisition</th><th scope="col">Progress</th><th scope="col">Created</th></tr></thead>
+  <tbody>
+    {% for panel in panels %}
+    {% set submitted = panel.assignments | rejectattr("submitted_at", "none") | list | length %}
+    <tr data-panel="{{ panel.id.value }}">
+      <td><a href="/scorecards/{{ panel.id.value }}">{{ panel.candidate_label }}</a></td>
+      <td><code>{{ panel.requisition_id.value }}</code></td>
+      <td>{% if panel.reveal %}<span class="badge status-info"><span class="dot" aria-hidden="true"></span>Revealed</span>{% else %}<span class="num">{{ submitted }} of {{ panel.assignments | length }}</span> submitted{% endif %}</td>
+      <td>{{ when(panel.created_at) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>No Panels in your scope yet.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

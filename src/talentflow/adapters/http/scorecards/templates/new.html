@@ -1,0 +1,26 @@
+{% extends "recruiter.html" %}
+{% block title %}New Panel{% endblock %}
+{% block content %}
+<p><a href="/scorecards/">Back to Scorecards</a></p>
+<h1>New Panel</h1>
+{% if error %}<p role="alert" id="panel-error">{{ error }}</p>{% endif %}
+{% if candidates %}
+<form method="post" action="/scorecards/" class="panel narrow">
+  <input type="hidden" name="operation_key" value="{{ operation_key }}">
+  <label for="candidate">Candidate on an approved Shortlist</label>
+  <select id="candidate" name="candidate" required>
+    <option value="">Choose a Candidate</option>
+    {% for source in candidates %}
+    {% set value = source.source_shortlist_id.value ~ "|" ~ source.revision ~ "|" ~ source.candidate_id.value %}
+    <option value="{{ value }}"{% if entered.get("candidate") == value %} selected{% endif %}>{{ source.candidate_label }} · {{ source.requisition_id.value }} · {{ source.source_shortlist_id.value }} revision {{ source.revision }}</option>
+    {% endfor %}
+  </select>
+  <label for="reviewers">Reviewers, one label per line <span class="hint">such as a role, not a name</span></label>
+  <textarea id="reviewers" name="reviewers" rows="4" required{% if error %} aria-invalid="true" aria-describedby="panel-error"{% endif %}>{{ entered.get("reviewers", "") }}</textarea>
+  <p class="muted">Each Reviewer gets a link that works for 72 hours. They see the redacted CV and the Rubric, never another Reviewer's Scorecard.</p>
+  <button type="submit">Create Panel</button>
+</form>
+{% else %}
+<p>No Candidates on an approved Shortlist in your scope. <a href="/screening/">Approve a Shortlist</a> first.</p>
+{% endif %}
+{% endblock %}

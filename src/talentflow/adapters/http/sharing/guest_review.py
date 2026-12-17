@@ -3,7 +3,7 @@
 from fastapi import HTTPException, Request, status
 from fastapi.responses import HTMLResponse
 
-from talentflow.adapters.http.auth import reviewer
+from talentflow.adapters.http.auth import shortlist_reviewer
 from talentflow.adapters.http.pages import GuestPages
 from talentflow.adapters.http.sharing.wiring import sharing_of
 from talentflow.core.sharing.workflow import OpenFailure
@@ -21,7 +21,7 @@ def _unavailable(request: Request, code: int) -> HTMLResponse:
 def review(request: Request, token: str) -> HTMLResponse:
   # Every refusal renders the same page, so a forged link learns no more than its status.
   try:
-    verified = reviewer(request, token)
+    verified = shortlist_reviewer(request, token)
   except HTTPException as refused:
     return _unavailable(request, refused.status_code)
   sharing = sharing_of(request)

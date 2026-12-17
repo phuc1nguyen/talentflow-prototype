@@ -16,5 +16,6 @@ class TokenVerifier(Protocol):
     ...
 
   def reviewer(self, token: str) -> Reviewer | Rejection:
-    """A guest token's Reviewer, lived at most `GUEST_REVIEW_LINK_LIFETIME_MAX`."""
+    """A guest token's Reviewer, lived at most `GUEST_REVIEW_LINK_LIFETIME_MAX`: a
+    `ShortlistReviewer` or a `PanelReviewer`, never both. Each guest route refuses the other."""
     ...

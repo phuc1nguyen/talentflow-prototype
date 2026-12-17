@@ -20,7 +20,7 @@ from talentflow.adapters.postgres.shortlists.seed import (
   seed_stage05,
 )
 from talentflow.adapters.telemetry.memory import MemorySink
-from talentflow.core.identity import Reviewer
+from talentflow.core.identity import ShortlistReviewer
 from talentflow.core.sharing.projection import ApprovedShortlist
 from talentflow.core.sharing.workflow import OpenFailure
 from talentflow.core.tenancy import (
@@ -131,7 +131,7 @@ def test_a_fresh_store_opens_only_the_saved_redacted_publication_for_its_grant(
   expires_at = published + timedelta(days=1)
   try:
     store = SharingStore(reopened, MemorySink())
-    shared = store.open(Reviewer(GRANT, GUEST, expires_at))
+    shared = store.open(ShortlistReviewer(GRANT, GUEST, expires_at))
     assert isinstance(shared, tuple)
     [candidate] = shared
     assert candidate.label == "Candidate A"
@@ -139,9 +139,9 @@ def test_a_fresh_store_opens_only_the_saved_redacted_publication_for_its_grant(
     assert "cand_6j8pz5m4" not in repr(shared)
     assert "cv-marker@bp02.invalid" not in repr(shared)
     for wrong in (
-      Reviewer(GuestReviewLinkId("grl_other"), GUEST, expires_at),
-      Reviewer(GRANT, replace(GUEST, shortlist=ShortlistId("shl_other")), expires_at),
-      Reviewer(GRANT, replace(GUEST, tenant=TenantId("ten_silico")), expires_at),
+      ShortlistReviewer(GuestReviewLinkId("grl_other"), GUEST, expires_at),
+      ShortlistReviewer(GRANT, replace(GUEST, shortlist=ShortlistId("shl_other")), expires_at),
+      ShortlistReviewer(GRANT, replace(GUEST, tenant=TenantId("ten_silico")), expires_at),
     ):
       assert store.open(wrong) is OpenFailure.unavailable
     with reopened.transaction(GUEST) as connection:
@@ -178,7 +178,7 @@ def test_revocation_and_expiry_close_the_publication_on_the_next_open(
       GUEST.tenant, PUBLICATION, GRANT, issued_at=issued, expires_at=issued + timedelta(hours=1)
     )
   store = SharingStore(database, MemorySink())
-  reviewer = Reviewer(GRANT, GUEST, issued + timedelta(hours=1))
+  reviewer = ShortlistReviewer(GRANT, GUEST, issued + timedelta(hours=1))
   assert isinstance(store.open(reviewer), tuple)
   with database.transaction(GUEST) as connection:
     assert connection.execute(REVOKE).scalar_one_or_none() is None

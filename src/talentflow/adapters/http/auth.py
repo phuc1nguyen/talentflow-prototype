@@ -1,17 +1,17 @@
 """Who is asking: the dependencies a page handler declares to get a verified Recruiter or Reviewer.
 
 A recruiter request carries its token in `Authorization: Bearer`, or in the cookie that the
-sign-in page sets; both are verified the same way. A Guest Review Link carries its token in the
-URL path, `/guest/<module>/{token}`. A refused recruiter token gets 401. A refused guest token gets
-410 when the link expired and 404 for every other reason, with one body, so a forged or tampered
-link learns nothing. Revocation is sharing's check, not this one. The reason is logged; the token
-never is.
+sign-in page sets; both are verified the same way. A guest link carries its token in the URL path,
+`/guest/<module>/{token}`. A refused recruiter token gets 401. A refused guest token gets 410 when
+it expired and 404 for every other reason, a token for the other guest route included, so a
+forged or tampered link learns nothing. Checking the grant row is the module's job, not this
+one's. The reason is logged; the token never is.
 
     @pages.router.get("/candidates")
     def candidates(request: Request, recruiter: RecruiterAuth) -> HTMLResponse: ...
 
     @guest.router.get("/{token}")
-    def review(request: Request, reviewer: ReviewerAuth) -> HTMLResponse: ...
+    def review(request: Request, reviewer: ShortlistReviewerAuth) -> HTMLResponse: ...
 """
 
 import logging
@@ -20,7 +20,14 @@ from typing import Annotated
 from fastapi import Depends, Header, HTTPException, Request, Response, status
 
 from talentflow.adapters.http.pages import GUEST_HEADERS
-from talentflow.core.identity import Recruiter, Rejection, Reviewer, TokenVerifier
+from talentflow.core.identity import (
+  PanelReviewer,
+  Recruiter,
+  Rejection,
+  Reviewer,
+  ShortlistReviewer,
+  TokenVerifier,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -107,20 +114,29 @@ def signed_in_recruiter(
   return outcome
 
 
-def reviewer(request: Request, token: str) -> Reviewer:
-  """`token` is the guest route's path parameter."""
+def _guest[T: (ShortlistReviewer, PanelReviewer)](request: Request, token: str, kind: type[T]) -> T:
   outcome = verifier(request).reviewer(token)
-  match outcome:
-    case Reviewer():
-      return outcome
-    case Rejection.expired:
-      logger.info("Refused a guest token: %s", outcome)
-      raise HTTPException(status.HTTP_410_GONE, headers=GUEST_HEADERS)
-    case Rejection():
-      logger.info("Refused a guest token: %s", outcome)
-      raise HTTPException(status.HTTP_404_NOT_FOUND, headers=GUEST_HEADERS)
+  if isinstance(outcome, kind):
+    return outcome
+  logger.info(
+    "Refused a guest token: %s", outcome if isinstance(outcome, Rejection) else "other_route"
+  )
+  if outcome is Rejection.expired:
+    raise HTTPException(status.HTTP_410_GONE, headers=GUEST_HEADERS)
+  raise HTTPException(status.HTTP_404_NOT_FOUND, headers=GUEST_HEADERS)
+
+
+def shortlist_reviewer(request: Request, token: str) -> ShortlistReviewer:
+  """`token` is the guest route's path parameter. A scorecard grant's token is refused here."""
+  return _guest(request, token, ShortlistReviewer)
+
+
+def panel_reviewer(request: Request, token: str) -> PanelReviewer:
+  """`token` is the guest route's path parameter. A Guest Review Link's token is refused here."""
+  return _guest(request, token, PanelReviewer)
 
 
 RecruiterAuth = Annotated[Recruiter, Depends(recruiter)]
 SignedInRecruiter = Annotated[Recruiter | None, Depends(signed_in_recruiter)]
-ReviewerAuth = Annotated[Reviewer, Depends(reviewer)]
+ShortlistReviewerAuth = Annotated[ShortlistReviewer, Depends(shortlist_reviewer)]
+PanelReviewerAuth = Annotated[PanelReviewer, Depends(panel_reviewer)]

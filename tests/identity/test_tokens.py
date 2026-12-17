@@ -18,10 +18,19 @@ from talentflow.adapters.identity.tokens import (
   sign_claims,
   sign_guest,
   sign_recruiter,
+  sign_scorecard_guest,
 )
-from talentflow.core.identity import GuestReviewLinkId, Recruiter, Rejection, Reviewer
+from talentflow.core.identity import (
+  GuestReviewLinkId,
+  PanelReviewer,
+  Recruiter,
+  Rejection,
+  ShortlistReviewer,
+)
 from talentflow.core.tenancy import (
   ActorId,
+  AssignmentId,
+  AssignmentScope,
   ClientPodId,
   ConfidentialityTier,
   RecruiterScope,
@@ -38,6 +47,7 @@ SCOPE = RecruiterScope(
 RECRUITER = Recruiter(ActorId("act_2c7hn5q8"), SCOPE)
 SHORTLIST = ShortlistScope(tenant=TenantId("ten_silico"), shortlist=ShortlistId("shl_demo"))
 LINK = GuestReviewLinkId("grl_demo")
+ASSIGNMENT = AssignmentScope(tenant=TenantId("ten_silico"), assignment=AssignmentId("asg_demo"))
 HOUR = 3600
 
 
@@ -94,9 +104,45 @@ def test_a_guest_token_yields_its_reviewer(
 
   reviewer = verifier.reviewer(token)
 
-  assert isinstance(reviewer, Reviewer)
+  assert isinstance(reviewer, ShortlistReviewer)
   assert (reviewer.link, reviewer.scope) == (LINK, SHORTLIST)
   assert abs(reviewer.expires_at - (datetime.now(UTC) + timedelta(hours=24))) < timedelta(seconds=5)
+
+
+def test_a_scorecard_token_yields_a_panel_reviewer_for_its_one_assignment(
+  verifier: JwtTokenVerifier, token_keys: TokenKeys
+) -> None:
+  token = sign_scorecard_guest(token_keys.guest, ASSIGNMENT, lifetime=timedelta(hours=24))
+
+  reviewer = verifier.reviewer(token)
+
+  assert isinstance(reviewer, PanelReviewer)
+  assert reviewer.scope == ASSIGNMENT
+  assert abs(reviewer.expires_at - (datetime.now(UTC) + timedelta(hours=24))) < timedelta(seconds=5)
+
+
+@pytest.mark.parametrize(
+  "claims",
+  [
+    guest_claims(assignment_id="asg_demo"),
+    guest_claims(jti="asg_demo", shortlist_id="shl_demo", assignment_id="asg_demo"),
+    {key: value for key, value in guest_claims().items() if key != "shortlist_id"},
+    guest_claims(jti="asg_other", assignment_id="asg_demo", shortlist_id=None),
+    guest_claims(jti="grl_demo", assignment_id="grl_demo", shortlist_id=None),
+  ],
+  ids=["both_scopes", "both_scopes_assignment_jti", "no_scope", "jti_not_the_grant", "bad_id"],
+)
+def test_a_guest_token_carries_exactly_one_scope(
+  verifier: JwtTokenVerifier, token_keys: TokenKeys, claims: dict[str, object]
+) -> None:
+  claims = {key: value for key, value in claims.items() if value is not None}
+
+  assert verifier.reviewer(sign_claims(token_keys.guest, claims)) is Rejection.bad_claims
+
+
+def test_issuing_a_scorecard_token_past_72_hours_raises(token_keys: TokenKeys) -> None:
+  with pytest.raises(ValueError):
+    sign_scorecard_guest(token_keys.guest, ASSIGNMENT, lifetime=timedelta(hours=72, seconds=1))
 
 
 def test_a_guest_invitation_uses_supplied_issuance_time(
@@ -108,7 +154,7 @@ def test_a_guest_invitation_uses_supplied_issuance_time(
   )
   reviewer = verifier.reviewer(token)
 
-  assert isinstance(reviewer, Reviewer)
+  assert isinstance(reviewer, ShortlistReviewer)
   assert reviewer.expires_at == issued_at.replace(microsecond=0) + timedelta(hours=24)
 
 
@@ -151,7 +197,7 @@ def test_a_guest_token_living_past_72_hours_is_refused(
   exactly = sign_claims(token_keys.guest, guest_claims(iat=now, exp=now + 72 * HOUR))
   longer = sign_claims(token_keys.guest, guest_claims(iat=now, exp=now + 72 * HOUR + 1))
 
-  assert isinstance(verifier.reviewer(exactly), Reviewer)
+  assert isinstance(verifier.reviewer(exactly), ShortlistReviewer)
   assert verifier.reviewer(longer) is Rejection.too_long_lived
 
 

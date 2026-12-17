@@ -26,6 +26,7 @@ from .model import (
   Decision,
   GuestPanel,
   OpenFailure,
+  OperationKey,
   PanelId,
   PanelSource,
   PanelView,
@@ -70,16 +71,20 @@ class Panels(Protocol):
     source: PanelSource,
     reviewer_labels: tuple[str, ...],
     lifetime: timedelta,
+    operation: OperationKey,
   ) -> CreatedPanel | CreateFailure:
     """Snapshot `source` and the current Rubric into a new Panel with one scorecard grant per
-    label, each expiring `lifetime` (at most 72 h) after creation. Raises ValueError for no
-    labels, repeated labels or a lifetime outside (0, 72 h]."""
+    label, each expiring `lifetime` (at most 72 h) after creation. The owner's second call with
+    the same `operation` returns the first Panel, or `conflict` when it asks for another one.
+    Raises ValueError for no labels, repeated labels or a lifetime outside (0, 72 h]."""
     ...
 
-  def list(self, scope: RecruiterScope) -> tuple[PanelView, ...]: ...
+  def list(self, scope: RecruiterScope) -> tuple[PanelView, ...]:
+    """Every Panel in reach, newest first. A revealed one carries only its `Reveal`."""
+    ...
 
-  def view(self, scope: RecruiterScope, panel: PanelId) -> PanelView | None:
-    """Ratings appear only once the Panel is revealed."""
+  def view(self, scope: RecruiterScope, actor: ActorId, panel: PanelId) -> PanelView | None:
+    """Ratings appear only once the Panel is revealed, and only when `actor` owns it."""
     ...
 
   def close(self, scope: RecruiterScope, actor: ActorId, panel: PanelId) -> Reveal | CloseFailure:

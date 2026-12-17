@@ -1,4 +1,4 @@
-"""Scorecards' rows, as migration 0005 creates them."""
+"""Scorecards' rows, as migrations 0005 and 0006 create them."""
 
 from sqlalchemy import Column, DateTime, Integer, MetaData, SmallInteger, Table, Text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -34,6 +34,7 @@ panels = Table(
   Column("owner_actor_id", Text, nullable=False),
   Column("created_at", DateTime(timezone=True), nullable=False),
   Column("closed_at", DateTime(timezone=True)),
+  Column("operation_key", Text, nullable=False),
 )
 
 assignments = Table(

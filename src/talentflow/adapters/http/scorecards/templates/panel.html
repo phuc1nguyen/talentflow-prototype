@@ -1,0 +1,90 @@
+{% extends "recruiter.html" %}
+{% from "_time.html" import when %}
+{% block title %}Panel{% endblock %}
+{% block content %}
+{% set reveal = view.reveal %}
+<p><a href="/scorecards/">Back to Scorecards</a></p>
+<h1>Panel for {{ view.candidate_label }}</h1>
+<dl class="record">
+  <div><dt>Requisition</dt><dd><code>{{ view.requisition_id.value }}</code></dd></div>
+  <div><dt>Rubric</dt><dd>Revision {{ view.rubric.revision }}, {{ view.rubric.criteria | length }} criteria</dd></div>
+  <div><dt>Created</dt><dd>{{ when(view.created_at) }}{% if owner %} by you{% endif %}</dd></div>
+  <div><dt>State</dt><dd>{% if reveal %}Revealed {{ when(reveal.at) }}{% if reveal.cause.value == "closed" %}, closed early{% endif %}{% else %}Collecting Scorecards{% endif %}</dd></div>
+</dl>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if links %}
+<section class="shortlist-card">
+  <h2>Reviewer links</h2>
+  <p>Send each link to its Reviewer. Only you see them, until the Panel is revealed or the link expires.</p>
+  {% for label, link in links.items() %}
+  <label for="link-{{ loop.index }}">{{ label }}</label>
+  <div class="invitation-row">
+    <input class="invitation-url" id="link-{{ loop.index }}" name="invitation" type="text" value="{{ link }}" readonly>
+    <button type="button" class="secondary" data-copy="link-{{ loop.index }}">Copy</button>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+<section class="panel" aria-labelledby="reviewers-title">
+  <h2 id="reviewers-title">Reviewers</h2>
+  <table>
+    <thead><tr><th scope="col">Reviewer</th><th scope="col">Scorecard</th><th scope="col">Link expires</th></tr></thead>
+    <tbody>
+      {% for assignment in view.assignments %}
+      <tr>
+        <td>{{ assignment.reviewer_label }}</td>
+        <td>{% if assignment.submitted_at %}Submitted{% elif reveal %}Did not submit{% else %}Waiting{% endif %}</td>
+        <td>{{ when(assignment.expires_at) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if owner and not reveal %}
+  <form method="post" action="/scorecards/{{ view.id.value }}/close">
+    <p class="muted">Closing reveals the Scorecards now. Reviewers who have not submitted can no longer submit.</p>
+    <button type="submit" class="secondary">Close Panel early</button>
+  </form>
+  {% endif %}
+</section>
+{% if revealed %}
+<section class="panel" aria-labelledby="scorecards-title">
+  <h2 id="scorecards-title">Scorecards</h2>
+  {% for scorecard in revealed.scorecards %}
+  <article class="shortlist-card" data-assignment="{{ scorecard.assignment.value }}">
+    <h3>{{ labels[scorecard.assignment] }}</h3>
+    <dl>
+      {% for key, rating in scorecard.ratings %}
+      {% set criterion = view.rubric.criteria | selectattr("key", "equalto", key) | first %}
+      <dt>{{ criterion.label }}</dt><dd><span class="num">{{ rating.value }}</span> of 5. {{ rating.reason.text }}</dd>
+      {% endfor %}
+    </dl>
+  </article>
+  {% endfor %}
+  {% for assignment in view.did_not_submit %}
+  <article class="shortlist-card"><h3>{{ assignment.reviewer_label }}</h3><p class="muted">Did not submit.</p></article>
+  {% endfor %}
+</section>
+<section class="panel" aria-labelledby="debrief-title">
+  <h2 id="debrief-title">Debrief</h2>
+  {% set current = revealed.current_debrief %}
+  <form method="post" action="/scorecards/{{ view.id.value }}/debrief">
+    <input type="hidden" name="supersedes" value="{{ current.id.value if current else '' }}">
+    <label class="check"><input type="radio" name="decision" value="hire" required> Hire</label>
+    <label class="check"><input type="radio" name="decision" value="no_hire" required> No-hire</label>
+    <label for="debrief-reason">Reason</label>
+    <textarea id="debrief-reason" name="reason" rows="3" maxlength="1000" required></textarea>
+    <button type="submit">{{ "Record a correction" if current else "Record Debrief" }}</button>
+  </form>
+  {% if revealed.debriefs %}
+  <h3>History</h3>
+  <ol reversed>
+    {% for debrief in revealed.debriefs | reverse %}
+    <li data-debrief="{{ debrief.id.value }}"><strong>{{ "Hire" if debrief.decision.value == "hire" else "No-hire" }}</strong>{% if debrief == current %} (current){% else %} (superseded){% endif %}, {{ when(debrief.recorded_at) }}. {{ debrief.reason.text }}</li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+</section>
+{% elif reveal %}
+<p role="status">Only the Recruiter who created this Panel sees its Scorecards and records its Debrief.</p>
+{% endif %}
+{% endblock %}
