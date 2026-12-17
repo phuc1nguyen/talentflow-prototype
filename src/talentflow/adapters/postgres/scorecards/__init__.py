@@ -2,8 +2,10 @@
 
 Row-level security decides who reads what (migration 0005): a Reviewer reads only their own
 assignment, Panel snapshot, Rubric and ratings, and a Recruiter reads ratings only once the Panel
-is revealed. Submit, close and Debrief take the Panel's advisory lock first, so exactly one
-transaction observes the Reveal.
+is revealed. Only the Panel's owner gets them from `view`, closes the Panel or records its
+Debrief; that check is here, against the verified actor, since no actor setting reaches Postgres.
+Submit, close and Debrief take the Panel's advisory lock first, so exactly one transaction
+observes the Reveal.
 """
 
 import secrets
@@ -25,6 +27,7 @@ from talentflow.core.scorecards.model import (
   Decision,
   GuestPanel,
   OpenFailure,
+  OperationKey,
   PanelId,
   PanelPage,
   PanelSource,
@@ -84,9 +87,12 @@ def _reveal(closed_at: datetime | None, revealed_at: datetime | None) -> Reveal 
   return Reveal(revealed_at, RevealCause.all_submitted if closed_at is None else RevealCause.closed)
 
 
-def _lock(connection: Connection, tenant: TenantId, panel: PanelId) -> None:
-  key = f"scorecards.panel:{tenant.value}:{panel.value}"
+def _lock(connection: Connection, key: str) -> None:
   connection.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+
+
+def _lock_panel(connection: Connection, tenant: TenantId, panel: PanelId) -> None:
+  _lock(connection, f"scorecards.panel:{tenant.value}:{panel.value}")
 
 
 def _rubric(row: AnyRow) -> Rubric:
@@ -160,9 +166,8 @@ def _debriefs(connection: Connection, panel: str) -> tuple[Debrief, ...]:
   )
 
 
-def _view(connection: Connection, row: AnyRow) -> PanelView:
-  rubric = _rubric_at(connection, row.rubric_id, row.rubric_revision)
-  assigned = connection.execute(
+def _assignments(connection: Connection, panel: str) -> tuple[Assignment, ...]:
+  rows = connection.execute(
     select(
       assignments.c.id,
       assignments.c.reviewer_label,
@@ -176,13 +181,22 @@ def _view(connection: Connection, row: AnyRow) -> PanelView:
         submissions.c.assignment_id == assignments.c.id,
       ),
     )
-    .where(assignments.c.panel_id == row.id)
+    .where(assignments.c.panel_id == panel)
     .order_by(assignments.c.reviewer_label)
   )
-  revealed = None
-  if (reveal := _reveal(row.closed_at, row.revealed_at)) is not None:
+  return tuple(
+    Assignment(AssignmentId(row.id), row.reviewer_label, row.expires_at, row.submitted_at)
+    for row in rows
+  )
+
+
+def _view(connection: Connection, row: AnyRow, *, owner: bool) -> PanelView:
+  """`owner` says the viewer owns the Panel, so a revealed one carries its Scorecards."""
+  rubric = _rubric_at(connection, row.rubric_id, row.rubric_revision)
+  revealed: Revealed | Reveal | None = _reveal(row.closed_at, row.revealed_at)
+  if revealed is not None and owner:
     scorecards = _scorecards(connection, rubric, submissions.c.panel_id == row.id)
-    revealed = Revealed(reveal, scorecards, _debriefs(connection, row.id))
+    revealed = Revealed(revealed, scorecards, _debriefs(connection, row.id))
   return PanelView(
     id=PanelId(row.id),
     requisition_id=RequisitionId(row.requisition_id),
@@ -193,10 +207,7 @@ def _view(connection: Connection, row: AnyRow) -> PanelView:
     owner=ActorId(row.owner_actor_id),
     rubric=rubric,
     created_at=row.created_at,
-    assignments=tuple(
-      Assignment(AssignmentId(a.id), a.reviewer_label, a.expires_at, a.submitted_at)
-      for a in assigned
-    ),
+    assignments=_assignments(connection, row.id),
     revealed=revealed,
   )
 
@@ -205,7 +216,7 @@ def _owned_panel(
   connection: Connection, scope: RecruiterScope, actor: ActorId, panel: PanelId
 ) -> AnyRow | Literal["unavailable", "not_owner"]:
   """The locked Panel's state once `actor` is proven its owner."""
-  _lock(connection, scope.tenant, panel)
+  _lock_panel(connection, scope.tenant, panel)
   row = connection.execute(
     select(panels.c.owner_actor_id, panels.c.closed_at, _revealed_at()).where(
       panels.c.tenant_id == scope.tenant.value, panels.c.id == panel.value
@@ -235,9 +246,31 @@ class PostgresPanels:
     source: PanelSource,
     reviewer_labels: tuple[str, ...],
     lifetime: timedelta,
+    operation: OperationKey,
   ) -> CreatedPanel | CreateFailure:
     check_new_panel(reviewer_labels, lifetime)
+    labels = tuple(label.strip() for label in reviewer_labels)
     with self._database.transaction(scope) as connection:
+      _lock(connection, f"scorecards.create:{scope.tenant.value}:{owner.value}:{operation.value}")
+      earlier = connection.execute(
+        select(
+          panels.c.id,
+          panels.c.source_shortlist_id,
+          panels.c.shortlist_revision,
+          panels.c.candidate_id,
+        ).where(
+          panels.c.tenant_id == scope.tenant.value,
+          panels.c.owner_actor_id == owner.value,
+          panels.c.operation_key == operation.value,
+        )
+      ).one_or_none()
+      if earlier is not None:
+        created = _assignments(connection, earlier.id)
+        asked = (source.source_shortlist_id.value, source.revision, source.candidate_id.value)
+        stored = (earlier.source_shortlist_id, earlier.shortlist_revision, earlier.candidate_id)
+        if asked != stored or {a.reviewer_label for a in created} != set(labels):
+          return CreateFailure.conflict
+        return CreatedPanel(PanelId(earlier.id), created)
       rubric = _current_rubric(connection, source.requisition_id)
       if rubric is None:
         return CreateFailure.no_rubric
@@ -262,13 +295,12 @@ class PostgresPanels:
           rubric_revision=rubric.revision,
           owner_actor_id=owner.value,
           created_at=now,
+          operation_key=operation.value,
         )
       )
       created = tuple(
-        Assignment(
-          AssignmentId(f"asg_{secrets.token_hex(16)}"), label.strip(), now + lifetime, None
-        )
-        for label in reviewer_labels
+        Assignment(AssignmentId(f"asg_{secrets.token_hex(16)}"), label, now + lifetime, None)
+        for label in labels
       )
       connection.execute(
         assignments.insert(),
@@ -291,16 +323,18 @@ class PostgresPanels:
       rows = connection.execute(
         select(panels, _revealed_at()).order_by(panels.c.created_at.desc(), panels.c.id)
       ).all()
-      return tuple(_view(connection, row) for row in rows)
+      return tuple(_view(connection, row, owner=False) for row in rows)
 
-  def view(self, scope: RecruiterScope, panel: PanelId) -> PanelView | None:
+  def view(self, scope: RecruiterScope, actor: ActorId, panel: PanelId) -> PanelView | None:
     with self._database.transaction(scope) as connection:
       row = connection.execute(
         select(panels, _revealed_at()).where(
           panels.c.tenant_id == scope.tenant.value, panels.c.id == panel.value
         )
       ).one_or_none()
-      return _view(connection, row) if row is not None else None
+      if row is None:
+        return None
+      return _view(connection, row, owner=row.owner_actor_id == actor.value)
 
   def close(self, scope: RecruiterScope, actor: ActorId, panel: PanelId) -> Reveal | CloseFailure:
     with self._database.transaction(scope) as connection:
@@ -387,7 +421,7 @@ class PostgresPanels:
       )
       if panel is None:
         return SubmitFailure.unavailable
-      _lock(connection, scope.tenant, PanelId(panel))
+      _lock_panel(connection, scope.tenant, PanelId(panel))
       row = _grant(connection, scope)
       if row is None:
         return SubmitFailure.unavailable
