@@ -118,6 +118,26 @@ import it by its module path, never through a package __init__ that sharing also
 """
 
 [[tool.importlinter.contracts]]
+name = "scorecards adapters never reach sharing"
+type = "forbidden"
+source_modules = ["talentflow.adapters.*.scorecards"]
+forbidden_modules = ["talentflow.core.sharing", "talentflow.adapters.*.sharing"]
+broken_contract_guidance = """
+Scorecards reads approved Shortlists through its PanelSources port.
+Only talentflow.adapters.postgres.panel_sources joins scorecards and sharing.
+"""
+
+[[tool.importlinter.contracts]]
+name = "sharing adapters never reach scorecards"
+type = "forbidden"
+source_modules = ["talentflow.adapters.*.sharing"]
+forbidden_modules = ["talentflow.core.scorecards", "talentflow.adapters.*.scorecards"]
+broken_contract_guidance = """
+Sharing knows nothing of Panels.
+Only talentflow.adapters.postgres.panel_sources joins scorecards and sharing.
+"""
+
+[[tool.importlinter.contracts]]
 name = "intake never reaches screening"
 type = "forbidden"
 source_modules = ["talentflow.core.intake", "talentflow.adapters.*.intake"]

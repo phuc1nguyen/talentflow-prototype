@@ -49,6 +49,8 @@ The import contracts in `pyproject.toml` fail `just lint` when a dependency poin
   `adapters/postgres/screening_handoff/` composes them.
 - `sharing` and `scorecards`, core and adapters, never import `screening` or `intake`, even
   indirectly. Only `adapters/postgres/shortlists/approval.py` composes them.
+- `sharing` and `scorecards` adapters never import each other's module, core or adapters, even
+  indirectly. Only `adapters/postgres/panel_sources/` composes them.
 - `lib` imports nothing from the app. Adapters never import `config` or `__main__`.
 
 [ADR 0001](docs/adr/0001-adopt-shared-talentflow-core.md) says why.

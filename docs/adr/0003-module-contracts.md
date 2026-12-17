@@ -152,6 +152,7 @@ means 07 works with Sharing's publication workflow deleted, and the import contr
 | :--- | :--- |
 | Sharing and Scorecards never import Screening or Intake | import contract `sharing and scorecards never reach screening or intake` |
 | Intake and Screening never import each other | import contracts `intake never reaches screening` and `screening never reaches intake` |
+| Scorecards and Sharing adapters never import each other's module; only `adapters/postgres/panel_sources/` joins them | import contracts `scorecards adapters never reach sharing` and `sharing adapters never reach scorecards` |
 | An approval without its guest projection never commits | `test_joint_approval_rolls_back_both_writes_after_projection_insert`, `test_model_safe_cv_can_still_refuse_guest_approval` |
 | A Shortlist from another Client Pod is not listed | `test_seeded_picker_contains_only_eligible_revisions_in_each_recruiter_scope` |
 | A revoked grant is refused on the next request; an expired one returns 410 | `test_a_revoked_grant_is_refused_on_the_very_next_request`, `test_an_expired_token_or_grant_is_refused` |
