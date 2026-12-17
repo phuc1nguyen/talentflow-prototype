@@ -54,9 +54,11 @@ def _get(url: str) -> None:
 
 def test_the_access_log_redacts_the_guest_token_but_keeps_other_paths(server: Server) -> None:
   _get(f"{server.url}/guest/sharing/{TOKEN}")
+  _get(f"{server.url}/guest/scorecards/{TOKEN}")
   _get(f"{server.url}/sharing/?view=published")
 
   logged = server.log.getvalue()
   assert TOKEN not in logged
   assert '"GET /guest/sharing/[redacted] HTTP/1.1" 404' in logged
+  assert '"GET /guest/scorecards/[redacted] HTTP/1.1" 404' in logged
   assert '"GET /sharing/?view=published HTTP/1.1" 404' in logged

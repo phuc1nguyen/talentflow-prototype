@@ -114,8 +114,8 @@ One Reviewer's immutable submitted responses for their assignment and rubric rev
 
 **Reveal**:
 The moment a Panel's Scorecards become visible: when every assignment has a Scorecard, or when the
-owner closes the Panel early, which marks the rest "did not submit". After it the owner, and any
-Recruiter who may see the Panel, sees every Scorecard; a Reviewer sees only their own.
+owner closes the Panel early, which marks the rest "did not submit". After it the Panel's owner
+sees every Scorecard; a Reviewer sees only their own.
 
 **Debrief**:
 The Panel owner's locked Hire or No-hire decision with a required reason, recorded after the Reveal.

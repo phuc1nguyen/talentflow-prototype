@@ -218,7 +218,7 @@ def unmoved(before: list[float], after: list[float]) -> bool:
 @pytest.mark.parametrize("alias", TENANTS)
 @pytest.mark.parametrize(
   "page",
-  ["screening list", "filtered list", "screening job", "long quotes", "intake"],
+  ["screening list", "filtered list", "screening job", "long quotes", "intake", "scorecards"],
 )
 def test_the_frame_keeps_its_layout_rules(
   chromium: Browser, site: Site, alias: str, page: str, size: tuple[int, int]
@@ -229,6 +229,7 @@ def test_the_frame_keeps_its_layout_rules(
     "screening job": site.screened[alias],
     "long quotes": site.long_quotes[alias],
     "intake": "/intake/",
+    "scorecards": "/scorecards/",
   }[page]
   measured = measure(chromium, site, alias, path, size)
   height = measured["viewport"][1]

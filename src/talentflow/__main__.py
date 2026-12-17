@@ -16,6 +16,7 @@ from talentflow.adapters.cli.screening.worker import InferenceRoute, run_worker,
 from talentflow.adapters.http.access_log import redact_guest_tokens
 from talentflow.adapters.http.app import create_app
 from talentflow.adapters.http.intake import configure_intake
+from talentflow.adapters.http.scorecards import configure_scorecards
 from talentflow.adapters.http.screening import configure_screening
 from talentflow.adapters.http.sharing import configure_sharing
 from talentflow.adapters.http.telemetry import configure_telemetry
@@ -24,6 +25,8 @@ from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.inference.screening.openrouter import OpenRouterInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
+from talentflow.adapters.postgres.panel_sources import ApprovedPanelSources
+from talentflow.adapters.postgres.scorecards import PostgresPanels
 from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
 from talentflow.adapters.postgres.screening_handoff import (
   HandedOffInputs,
@@ -67,9 +70,9 @@ def _telemetry(path: Path) -> Generator[EventSink]:
 
 
 def build_app(settings: Settings, events: EventSink) -> FastAPI:
-  """Every module's pages, backed by Postgres. Sharing signs Guest Review Links and the sign-in page
-  signs demo accounts' recruiter tokens, so both signing keys are needed as well as the public
-  keys every token is verified with."""
+  """Every module's pages, backed by Postgres. Sharing and Scorecards sign guest links and the
+  sign-in page signs demo accounts' recruiter tokens, so both signing keys are needed as well as
+  the public keys every token is verified with."""
   database_url, guest_path = settings.database_url, settings.guest_signing_key_path
   recruiter_path = settings.recruiter_signing_key_path
   recruiter_keys, guest_keys = settings.recruiter_token_keys, settings.guest_token_keys
@@ -106,10 +109,16 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
     queue=PostgresJobQueue(database),
     subjects=HandedOffSubjects(intake),
   )
+  shortlists = PostgresApprovedShortlists(database)
   configure_sharing(
+    app, shortlists=shortlists, store=SharingStore(database, events), guest_key=guest_key
+  )
+  panels = PostgresPanels(database)
+  configure_scorecards(
     app,
-    shortlists=PostgresApprovedShortlists(database),
-    store=SharingStore(database, events),
+    sources=ApprovedPanelSources(shortlists),
+    panels=panels,
+    guests=panels,
     guest_key=guest_key,
   )
   configure_telemetry(app, settings.telemetry_path)

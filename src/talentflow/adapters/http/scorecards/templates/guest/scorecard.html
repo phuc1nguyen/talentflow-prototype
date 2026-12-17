@@ -1,0 +1,48 @@
+{% extends "guest.html" %}
+{% from "_time.html" import when %}
+{% block title %}Scorecard{% endblock %}
+{% block content %}
+{% set scorecard = panel.scorecard %}
+<h1>Scorecard for {{ panel.candidate_label }}</h1>
+<p class="muted">You are scoring as {{ panel.reviewer_label }}. This link works until {{ when(panel.expires_at) }}.</p>
+{% if scorecard %}
+<p role="status">Your Scorecard was submitted {{ when(scorecard.submitted_at) }}. It can no longer change.</p>
+<section class="panel" aria-labelledby="scorecard-title">
+  <h2 id="scorecard-title">Your Scorecard</h2>
+  <dl>
+    {% for key, rating in scorecard.ratings %}
+    {% set criterion = panel.rubric.criteria | selectattr("key", "equalto", key) | first %}
+    <dt>{{ criterion.label }}</dt><dd><p><span class="num">{{ rating.value }}</span> of 5. {{ criterion.anchors[rating.value - 1] }}</p><p>{{ rating.reason.text }}</p></dd>
+    {% endfor %}
+  </dl>
+</section>
+{% else %}
+<p>Read the CV, then rate each criterion from 1 to 5 against its written anchors and give your reason. You see no other Reviewer's Scorecard, and they do not see yours until the Panel is revealed.</p>
+<section class="panel cv-pages" aria-labelledby="cv-title">
+  <h2 id="cv-title">CV</h2>
+  {% for page in panel.pages %}
+  <article class="cv-page">
+    <h3 class="page-number">Page {{ page.page_number }}</h3>
+    <p class="cv-text">{{ page.text }}</p>
+  </article>
+  {% endfor %}
+</section>
+{% if error %}<p role="alert" id="scorecard-error">{{ error }}</p>{% endif %}
+<form method="post">
+  <input type="hidden" name="rubric_revision" value="{{ panel.rubric.revision }}">
+  {% for criterion in panel.rubric.criteria %}
+  {% set rating_name = "rating-" ~ criterion.key %}
+  {% set reason_name = "reason-" ~ criterion.key %}
+  <fieldset class="rating">
+    <legend>{{ criterion.label }}</legend>
+    {% for anchor in criterion.anchors %}
+    <label class="check"><input type="radio" name="{{ rating_name }}" value="{{ loop.index }}" required{% if entered.get(rating_name) == loop.index | string %} checked{% endif %}> <span><span class="num">{{ loop.index }}</span>. {{ anchor }}</span></label>
+    {% endfor %}
+    <label for="{{ reason_name }}">Reason</label>
+    <textarea id="{{ reason_name }}" name="{{ reason_name }}" rows="2" maxlength="1000" required{% if error %} aria-describedby="scorecard-error"{% endif %}>{{ entered.get(reason_name, "") }}</textarea>
+  </fieldset>
+  {% endfor %}
+  <button type="submit">Submit Scorecard</button>
+</form>
+{% endif %}
+{% endblock %}

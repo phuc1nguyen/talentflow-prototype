@@ -1058,3 +1058,9 @@ a.page-link:hover {
   vertical-align: top;
   overflow-wrap: anywhere;
 }
+
+/* Scorecards */
+
+fieldset.rating {
+  display: block;
+}

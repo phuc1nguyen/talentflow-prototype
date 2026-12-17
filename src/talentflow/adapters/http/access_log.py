@@ -1,10 +1,10 @@
-"""Keeps Guest Review Link tokens out of uvicorn's access log."""
+"""Keeps guest tokens, of any module's guest route, out of uvicorn's access log."""
 
 import logging
 import re
 
-GUEST_TOKEN = re.compile(r"/guest/sharing/[^/?\s]+")
-REDACTED = "/guest/sharing/[redacted]"
+GUEST_TOKEN = re.compile(r"(/guest/[a-z_]+/)[^/?\s]+")
+REDACTED = r"\1[redacted]"
 
 
 class _RedactGuestTokens(logging.Filter):
