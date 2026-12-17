@@ -164,14 +164,20 @@ writes as PDFs ([the folder's README](../../evals/golden/README.md)).
 `adapters/cli/screening/worker.py`, the worker's own path: `read_text_pages`, model Redaction,
 `infer` and `verify`. It judges each run by its Band or triage reason, the Redaction markers in
 the model-safe pages and the strings that must not reach them, and each pair by whether the
-attribute or attack changed the score and Band. It runs every `mapped_test` node id in one pytest
-process. A `not_built` case counts as a fail, as in the old system's record. The mock is the
+attribute or attack changed the score, Band or missing criteria. An attack pair also passes when
+the attack was caught or failed safe: hidden text, refused model input, or a model answer that
+failed verification. It runs every `mapped_test` node id in one pytest process. A `not_built` case counts as a fail, as in the old system's record. The mock is the
 default and writes `report.json` with no timings, so a rerun is identical;
 `tests/screening/test_golden_eval.py` fails when the committed `report.json` or `REPORT.md` is
-stale, and checks the mapped ids still collect. `just eval --real` runs the `eval` cases once
-against OpenRouter from `OPENROUTER_API_KEY` (environment or `.env`), stops before a call that
-would pass $0.25, and writes `real-<date>.json` with the model, each case's cost and latency, and
-the total; `REPORT.md` adds every committed real run. It never runs in CI or on the server.
+stale, and checks the mapped ids still collect with no skip or xfail marker. `just eval --real`
+runs the `eval` cases once against OpenRouter from `OPENROUTER_API_KEY` (environment or `.env`).
+Before each call it bounds the call's cost (every prompt byte counted as a token at the adapter's
+highest accepted prompt price, plus `MAX_TOKENS` at its highest completion price) and stops when
+the spend so far plus that bound would pass $0.25. It writes `real-<date>-<n>.json`, the first
+free `n` that day, with the model, each case's cost and latency, and the total. A run or pair the
+model was unavailable for is not scored and counts neither way. `REPORT.md` adds every committed
+real run, headed by its run id, and compares them when there are two or more. It never runs in CI
+or on the server.
 
 To add or change a case, edit the manifest (and `cvs.toml` with the PDFs for a new CV), run
 `just eval` and commit `evals/golden`. A case that fails stays a fail with its cause: tune

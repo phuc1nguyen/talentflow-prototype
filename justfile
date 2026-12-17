@@ -79,7 +79,7 @@ vendor-htmx:
 vendor-fonts:
     uv run python scripts/vendor_fonts.py
 
-# score the golden set with the mock and rewrite evals/golden; `just eval --real` runs OpenRouter once, capped at $0.25
+# score the golden set with the mock and rewrite evals/golden; `just eval --real` runs OpenRouter once, stopping before a call could take it past $0.25
 eval *args:
     uv run --locked python scripts/golden_eval.py {{args}}
 
