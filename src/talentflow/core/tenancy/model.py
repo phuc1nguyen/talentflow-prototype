@@ -100,12 +100,4 @@ class ShortlistScope:
   shortlist: ShortlistId
 
 
-@dataclass(frozen=True)
-class ReviewerActorScope:
-  """A verified local Reviewer whose assignments determine permitted panel access."""
-
-  tenant: TenantId
-  actor: ActorId
-
-
-type Scope = RecruiterScope | ShortlistScope | ReviewerActorScope
+type Scope = RecruiterScope | ShortlistScope

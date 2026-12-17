@@ -16,7 +16,6 @@ from talentflow.adapters.telemetry.console import figures, scoped_events
 from talentflow.adapters.telemetry.json_lines import JsonLinesSink
 from talentflow.core.identity import Recruiter
 from talentflow.core.telemetry import Ref, TelemetryEvent, TenantContext
-from talentflow.core.tenancy import RecruiterScope
 
 START = datetime(2026, 12, 16, 9, 0, tzinfo=UTC)
 SILICO_POD = TenantContext(Ref("ten_silico"), REFERENCE_POD.ref)
@@ -46,7 +45,6 @@ def _write(path: Path, *lines: str) -> Path:
 def _browser(path: Path) -> TestClient:
   app = create_app()
   configure_telemetry(app, path)
-  assert isinstance(SI_RECRUITER.scope, RecruiterScope)
   recruiter = Recruiter(SI_RECRUITER.actor_id, SI_RECRUITER.scope)
 
   def signed_in(request: Request) -> Recruiter:
@@ -156,7 +154,6 @@ def test_the_figures_follow_the_19_formulas(tmp_path: Path) -> None:
     _event("screening.job_triaged", SILICO_POD, 13, job=Ref("job_queued_before_the_tail")),
     _event("screening.disposition_saved", SILICO_POD, 40, job=first),
   )
-  assert isinstance(SI_RECRUITER.scope, RecruiterScope)
 
   shown = {
     figure.label: figure.value for figure in figures(scoped_events(path, SI_RECRUITER.scope))
@@ -173,7 +170,6 @@ def test_the_figures_follow_the_19_formulas(tmp_path: Path) -> None:
 
 
 def test_an_empty_or_missing_file_shows_no_data(tmp_path: Path) -> None:
-  assert isinstance(SI_RECRUITER.scope, RecruiterScope)
   rows = scoped_events(tmp_path / "missing.jsonl", SI_RECRUITER.scope)
 
   assert rows == []

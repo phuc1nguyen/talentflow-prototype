@@ -36,7 +36,6 @@ from talentflow.core.tenancy import (
   JobId,
   RecruiterScope,
   RequisitionId,
-  ReviewerActorScope,
   Scope,
   ShortlistId,
   ShortlistScope,
@@ -465,9 +464,6 @@ def test_same_tenant_shortlist_and_reviewer_scopes_see_no_stage04_relations(
   """)
   with database.transaction(allowed) as connection:
     assert tuple(connection.execute(counts).one()) == (1, 1, 1, 1, 1, 1, 1)
-  for denied in (
-    ShortlistScope(CARBON_BANK, ShortlistId("shl_scope_control")),
-    ReviewerActorScope(CARBON_BANK, ActorId("act_3r8xn2q6")),
-  ):
+  for denied in (ShortlistScope(CARBON_BANK, ShortlistId("shl_scope_control")),):
     with database.transaction(denied) as connection:
       assert tuple(connection.execute(counts).one()) == (0, 0, 0, 0, 0, 0, 0), denied

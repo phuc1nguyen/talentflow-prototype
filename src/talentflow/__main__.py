@@ -16,7 +16,6 @@ from talentflow.adapters.cli.screening.worker import InferenceRoute, run_worker,
 from talentflow.adapters.http.access_log import redact_guest_tokens
 from talentflow.adapters.http.app import create_app
 from talentflow.adapters.http.intake import configure_intake
-from talentflow.adapters.http.scorecards import configure_scorecards
 from talentflow.adapters.http.screening import configure_screening
 from talentflow.adapters.http.sharing import configure_sharing
 from talentflow.adapters.http.telemetry import configure_telemetry
@@ -25,7 +24,6 @@ from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.inference.screening.openrouter import OpenRouterInference
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import IntakeStore
-from talentflow.adapters.postgres.scorecards import PostgresScorecards
 from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
 from talentflow.adapters.postgres.screening_handoff import (
   HandedOffInputs,
@@ -108,7 +106,6 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
     queue=PostgresJobQueue(database),
     subjects=HandedOffSubjects(intake),
   )
-  configure_scorecards(app, PostgresScorecards(database))
   configure_sharing(
     app,
     shortlists=PostgresApprovedShortlists(database),

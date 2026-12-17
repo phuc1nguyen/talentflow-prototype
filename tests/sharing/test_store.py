@@ -28,7 +28,6 @@ from talentflow.core.tenancy import (
   ConfidentialityTier,
   GuestReviewLinkId,
   RecruiterScope,
-  ReviewerActorScope,
   ShortlistId,
   ShortlistScope,
   SourceShortlistId,
@@ -155,15 +154,13 @@ def test_a_fresh_store_opens_only_the_saved_redacted_publication_for_its_grant(
     reopened.dispose()
 
 
-def test_unscoped_reviewer_and_lower_clearance_transactions_see_no_publication_rows(
+def test_unscoped_and_lower_clearance_transactions_see_no_publication_rows(
   published: datetime, database: Database, postgres: Postgres
 ) -> None:
   counts = text("""
     SELECT (SELECT count(*) FROM sharing_publications), (SELECT count(*) FROM sharing_grants)
   """)
   with postgres.app_without_scope() as connection:
-    assert tuple(connection.execute(counts).one()) == (0, 0)
-  with database.transaction(ReviewerActorScope(GUEST.tenant, ACTOR)) as connection:
     assert tuple(connection.execute(counts).one()) == (0, 0)
   lower_clearance = replace(CARBON_SCOPE, clearance=ConfidentialityTier.standard)
   with database.transaction(lower_clearance) as connection:

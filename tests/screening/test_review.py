@@ -42,7 +42,6 @@ from talentflow.core.tenancy import (
   ActorId,
   JobId,
   RecruiterScope,
-  ReviewerActorScope,
   Scope,
   ShortlistId,
   ShortlistScope,
@@ -368,7 +367,6 @@ def test_app_role_review_policies_scope_both_tables(
   denied_scopes: tuple[Scope, ...] = (
     *(ACTORS[outsider].scope for outsider in outsiders),
     ShortlistScope(scope.tenant, ShortlistId("shl_scope_probe")),
-    ReviewerActorScope(scope.tenant, ActorId("act_scope_probe")),
   )
   for denied_scope in denied_scopes:
     with database.transaction(denied_scope) as conn:
