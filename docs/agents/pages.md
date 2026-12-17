@@ -17,8 +17,8 @@ module's owner reviews alone.
 
 Declare the module's pages object in `adapters/http/<module>/__init__.py`. Nothing else
 registers it: `create_app()` walks `adapters/http`, mounts the router at `/<module>` and adds the
-label to the navigation. Pass `in_nav=False` to keep the routes mounted but out of the navigation,
-as Scorecards is while it is under development.
+label to the navigation. Pass `in_nav=False` to keep the routes mounted but out of the navigation
+while a module is under development.
 
 ```python
 pages = RecruiterPages(__name__, label="Intake")

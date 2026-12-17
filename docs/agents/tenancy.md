@@ -17,7 +17,6 @@ who is asking, as a `Scope`.
 |---|---|---|
 | `RecruiterScope` | `tenant`, `pods` (a frozenset, empty at Carbon Bank), `clearance` | a verified recruiter token, or a job row |
 | `ShortlistScope` | `tenant`, published `shortlist` | a verified guest token |
-| `ReviewerActorScope` | `tenant`, `actor` | a verified local Reviewer session |
 
 A Scope is a plain frozen value. A job row stores the enqueuing Recruiter's Scope, and the worker
 rebuilds it before it reads anything (ADR 0002). A Scope never comes from a request field. Port
@@ -39,13 +38,11 @@ Recruiter's Clearance is the highest tier they may see.
 
 A store takes a `Database` and opens one `database.transaction(scope)` per port method. Put every
 statement that must be atomic inside one method. The transaction sets `app.tenant_id`,
-`app.pod_ids`, `app.clearance`, `app.shortlist_id`, `app.actor_id` and `app.debrief_actor_id`
-with `set_config(..., true)` before the first statement. A setting the
+`app.pod_ids`, `app.clearance` and `app.shortlist_id` with `set_config(..., true)` before the
+first statement. A setting the
 Scope does not grant is `''`. Never open a connection yourself,
 and never name a setting: `tests/test_conventions.py` fails on both outside
-`adapters/postgres/__init__.py`. Scorecards supplies the verified Recruiter actor as
-`debrief_actor` for the configured panel authority. The reviewer actor setting stays empty for
-Recruiters. Transactions use read committed.
+`adapters/postgres/__init__.py`. Transactions use read committed.
 
 `Database` requires a non-owner login with inherited `talentflow_app` privileges. It rejects
 privileged logins, including superusers and roles with BYPASSRLS or CREATEROLE.
@@ -105,13 +102,12 @@ as another pod's.
 | `talentflow_app` | no | what every policy names; the app's login role is a member |
 | `talentflow_lock_reader` | no | owns `app.foreign_lock_taken_at`; reads the Tenant's lock rows |
 | `talentflow_directory_reader` | no | owns `app.candidate_directory`; reads Candidate ids and tiers within Clearance, locked or not |
-| `talentflow_scorecard_reveal` | no | owns `app.reveal_scorecard_panel` and updates panel progress and reveal under tenant RLS |
 | the schema owner | yes | runs migrations; needs CREATEROLE the first time, not superuser |
 
 `just migrate` runs every migration against `MIGRATION_DATABASE_URL`, logged in as the schema
 owner. The roles belong to the cluster. Migrations create them if missing, validate existing
 roles and leave them in place on downgrade. The migration owner gets membership in the lock
-reader, directory reader and scorecard reveal roles without INHERIT, so the owner never picks up
+reader and directory reader roles without INHERIT, so the owner never picks up
 their policies.
 
 Locally, the schema owner creates one login in `talentflow_app` after migration, and the app

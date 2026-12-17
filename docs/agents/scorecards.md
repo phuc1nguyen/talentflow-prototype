@@ -1,48 +1,28 @@
 ---
 title: Scorecards
-date: 2026-12-06
+date: 2026-12-17
 tags: [agents, scorecards]
-status: active
+status: reserved
 ---
 
 # Scorecards
 
-The app serves Scorecards at `/scorecards/`. Open the assigned completed interview to
-see the synthetic dossier and the rubric. Each reviewer supplies a rating of 1–5 and a brief
-reason for each of the two criteria. An assigned reviewer can see the rubric and their own submitted answers.
-An exact retry returns the stored submission. Changed answers or a different rubric revision
-conflict. A correction requires a fresh authorized panel cycle.
+Stage 07, Blind Scorecards and Structured Client Rubrics, is reserved and empty. The first build
+rested on assumed answers, so it was removed (#26). The module is rebuilt to match
+[#25](https://github.com/phuc1nguyen/talentflow-prototype/issues/25), whose Resolution and
+follow-up decisions are the spec.
 
-Results open once all frozen assignments are complete. The configured debrief Recruiter sees
-completion progress while the panel is pending. After reveal, the assigned reviewers and the
-configured Recruiter can open both ratings and reasons. The Recruiter can then save one debrief.
-An exact retry returns the saved decision. Debrief changes conflict.
+## What the module will own
 
-**Assumed** for the local prototype. The dossier text is synthetic, reasons are capped at 500
-characters, and the debrief also offers “Hold for more evidence” and “Do not advance.”
+- `core/scorecards/`: the Rubric, the Panel, Scorecards, Reveal and the Debrief, and their ports.
+- `adapters/**/scorecards/`: the Postgres store and the guest and Recruiter pages.
+- `tests/scorecards/` and this guide.
 
-## Who signs in
+The glossary already defines the terms. The module reads a Shortlist only through Sharing's
+`ApprovedShortlists` port ([ADR 0003](../adr/0003-module-contracts.md)), and the import contract
+`sharing and scorecards never reach screening or intake` already covers it.
 
-The debrief Recruiter signs in with a recruiter token whose `sub` is the panel's debrief actor.
-An assigned Reviewer has no credential yet: the scorecard grant on the 72 h guest token (#25)
-will name one. Until then the `panel_reviewer` dependency names nobody, so the panel and submit
-routes refuse a Reviewer with 401, and `tests/scorecards/test_stage07_http.py` overrides it to act
-as each synthetic Reviewer. Nothing in the app seeds a panel; the tests seed one from
-`tests/support.py`.
+## What exists today
 
-## Persistence and scope
-
-The [domain interface](../../src/talentflow/core/scorecards/__init__.py) and
-[Postgres adapter](../../src/talentflow/adapters/postgres/scorecards/__init__.py) read one scoped
-panel snapshot. The [migration](../../migrations/versions/0005_scorecards.py) binds the Tenant,
-Panel, Candidate, rubric revision and actor through composite keys. The transaction derives the
-reviewer scope, or the configured debrief actor from the verified recruiter token. See
-[Identity](identity.md) and [Tenancy](tenancy.md).
-
-A dedicated Postgres trigger role checks the exact assignments after locking the panel at read
-committed. Its transaction commits the submission, progress and any reveal together. The app
-login can submit and record a debrief within row-level policy. Panel updates and assignment,
-submission and debrief edits are unavailable to that login.
-
-Run `uv run --locked pytest tests/scorecards tests/tenancy` for the rubric, role, concurrency,
-HTTP and migration checks.
+Only `core/scorecards/__init__.py`, its CODEOWNERS lines and its place in the import contracts.
+No routes, tables, migration or tests.
