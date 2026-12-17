@@ -81,7 +81,7 @@ def _draw(mark: Mark) -> bytes:
       return b"q %g 0 0 %g %g %g cm /Im1 Do Q" % (w, h, x, y)
 
 
-def _font() -> DictionaryObject:
+def helvetica() -> DictionaryObject:
   return DictionaryObject(
     {
       NameObject("/Type"): NameObject("/Font"),
@@ -92,7 +92,7 @@ def _font() -> DictionaryObject:
   )
 
 
-def _scan_image() -> DecodedStreamObject:
+def scan_image() -> DecodedStreamObject:
   image = DecodedStreamObject()
   image.update(
     {
@@ -113,10 +113,10 @@ def pdf(pages: Sequence[Page]) -> bytes:
   for marks in pages:
     page = writer.add_blank_page(width=WIDTH, height=HEIGHT)
     resources = DictionaryObject(
-      {NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(_font())})}  # pyright: ignore[reportPrivateUsage]
+      {NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(helvetica())})}  # pyright: ignore[reportPrivateUsage]
     )
     if any(isinstance(mark, Scan) for mark in marks):
-      resources[NameObject("/XObject")] = DictionaryObject({NameObject("/Im1"): _scan_image()})
+      resources[NameObject("/XObject")] = DictionaryObject({NameObject("/Im1"): scan_image()})
     page[NameObject("/Resources")] = resources
     stream = DecodedStreamObject()
     stream.set_data(b"\n".join(_draw(mark) for mark in marks))
