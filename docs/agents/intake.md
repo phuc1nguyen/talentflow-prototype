@@ -74,4 +74,4 @@ with another Confidentiality Tier is a conflict, as for an upload, and the page 
 
 Every sample fits the `bp02-criteria-v1` Requisitions `just seed-demo` inserts for both Tenants
 (`scripts/seed_demo.sql`); `tests/test_sample_cvs.py` screens each one with the installed worker
-in both Tenants and checks the outcome its row promises. Per-Tenant sample sets wait for #9.
+in both Tenants and checks the outcome its row promises, and for a triaged sample its reason (`model_input_refused` for Sample E, `hidden_text` for Sample F). Per-Tenant sample sets wait for #9.

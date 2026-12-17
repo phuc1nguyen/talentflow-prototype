@@ -115,15 +115,27 @@ def test_committed_reader_cvs_match_the_generator() -> None:
     assert fixture(label) == pdf(pages), f"rerun scripts/make_reader_cvs.py for {label}"
 
 
+# Intake's Sample F is the hidden-injection CV, listed so a demo can show the refusal.
+HIDDEN_SAMPLE = SAMPLE_CVS / "fixture-s04-hidden-text-cv.pdf"
+
+
 @pytest.mark.parametrize(
   "path",
-  (*sorted(SAMPLE_CVS.glob("*.pdf")), *sorted(Path(__file__).with_name("fixtures").glob("*.pdf"))),
+  (
+    *sorted(path for path in SAMPLE_CVS.glob("*.pdf") if path != HIDDEN_SAMPLE),
+    *sorted(Path(__file__).with_name("fixtures").glob("*.pdf")),
+  ),
   ids=lambda path: path.name,
 )
 def test_existing_cvs_read_exactly_as_before(path: Path) -> None:
   content = path.read_bytes()
 
   assert pages_of(content) == extracted(content)
+
+
+def test_the_hidden_text_sample_is_the_refused_injection_cv() -> None:
+  assert HIDDEN_SAMPLE.read_bytes() == fixture("hidden-injection")
+  assert read_text_pages(HIDDEN_SAMPLE.read_bytes()) is PdfRefusal.hidden_text
 
 
 def test_hidden_injection_cv_is_refused_and_its_twin_reads_only_visible_text() -> None:
