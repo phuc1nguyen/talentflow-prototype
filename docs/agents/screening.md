@@ -32,11 +32,17 @@ running finishes. Jobs of the other Tenant are untouched.
 
 The local worker reads every page of a text-layer PDF through `read_text_pages` in
 `adapters/pdf.py`, the reader the 05 approval also uses. The reader leaves out text a reader of the
-printed page could not see: white or near-white text with nothing drawn behind it, text under 3 pt,
-text outside the page's visible box, and invisible text (render mode 3 or 7) on a page with no image, so
-a scan's OCR layer still reads. A CV with 20 or more hidden characters triages as `hidden_text`
-before Redaction or any model call, and the 05 approval refuses to release it. A page whose text
-has a column gutter reads its left column top to bottom, then its right. The worker applies the
+printed page could not see: white or near-white text with no dark area or image painted last behind
+it, text under 3 pt, text outside the page's visible box or a clip path, transparent text, and
+invisible text (render mode 3 or 7) with no image under it, so a scan's OCR layer still reads. It
+walks form XObjects too. A CV with 20 or more hidden characters, or any hidden text inside a form
+XObject, triages as `hidden_text` before Redaction or any model call, and the 05 approval refuses
+to release it. A page whose text has a column gutter, with each column at least a fifth of the
+text's width, reads its left column top to bottom, then its right; right-aligned dates and
+tab-stopped labels stay in pypdf's order. A PDF that pypdf cannot read for any reason is
+`unreadable_pdf`. The reader still reads as visible text squashed flat by `Tz` or the text matrix,
+black text a white area paints over later, stroke-only text, Separation, DeviceN or Pattern fills
+and white images, and may split a wide Europass-style label column from its values. The worker applies the
 existing model redaction profile before any model receives text. Models sit behind the `Inference` port in
 `core/screening/inference.py`. An adapter returns a `Reply`: an outcome, which is `Scored` (the
 Evidence it cites and the model name, never a score), `Unusable` or `Unavailable`, and the call's
