@@ -162,5 +162,6 @@ class TenantQueue(Protocol):
 
   def retry(self, scope: AdminScope, actor: ActorId, job: JobId) -> Retried | None:
     """Queue a job in manual triage for a `RETRYABLE` reason again, from attempt 0, and emit
-    `screening.job_retried` once that commits. None, and no event, for any other job."""
+    `screening.job_retried` once that commits. None, and no event, for any other job, and for an
+    `ai_disabled` job while the Tenant's AI scoring is still off."""
     ...

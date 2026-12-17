@@ -1,10 +1,13 @@
 """The Admin's view of the Tenant's screening queue, and Retry. Row-level security shows an Admin
-scope every job of its Tenant and lets it requeue only a retryable triage (migration 0006)."""
+scope every job of its Tenant and lets it requeue only a retryable triage (migration 0006). An
+`ai_disabled` job stays in triage while the switch is still off, since the worker would only
+triage it again."""
 
 from sqlalchemy import select, update
 
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.screening.tables import jobs
+from talentflow.adapters.postgres.tenancy.switch import ai_scoring_enabled
 from talentflow.core.screening.events import job_retried
 from talentflow.core.screening.queue import (
   RETRYABLE,
@@ -72,6 +75,10 @@ class PostgresTenantQueue:
         .with_for_update()
       ).first()
       if row is None:
+        return None
+      if row.triage_reason == TriageReason.ai_disabled and not ai_scoring_enabled(
+        connection, scope.tenant
+      ):
         return None
       connection.execute(
         update(jobs).where(*where).values(status=JobState.queued, attempt=0, triage_reason=None)

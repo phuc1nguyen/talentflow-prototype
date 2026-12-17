@@ -125,7 +125,8 @@ migration 0006's `admin_retry` policy holds the same list, so the database refus
 retry on its own; `tests/screening/test_tenant_queue.py` checks the two agree. Retry sets the job
 back to `queued` with `attempt = 0` and no reason, and the next poll screens it. A job that is not
 retryable answers 409. While the Tenant's AI scoring is off, the page disables Retry for
-`ai_disabled` jobs, since the worker would triage them again.
+`ai_disabled` jobs and the store refuses them the same way, since the worker would triage them
+again.
 
 ## Events
 

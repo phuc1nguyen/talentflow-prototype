@@ -7,6 +7,7 @@ from support import ACTORS, CARBON_BANK, Postgres, seed_requisitions
 
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.screening import PostgresTenantQueue
+from talentflow.adapters.postgres.tenancy.switch import PostgresAiScoringSwitch
 from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.screening.queue import RETRYABLE, JobState, Retried, TriageReason
 from talentflow.core.tenancy import AdminScope, ConfidentialityTier, JobId
@@ -89,6 +90,24 @@ def test_retry_requeues_exactly_the_retryable_reasons_and_reports_each(
     "reason": reason,
     "confidentiality_tier": 2,
   }
+
+
+def test_an_ai_disabled_job_stays_in_triage_until_ai_scoring_is_back_on(
+  database: Database, postgres: Postgres, admin: Admin
+) -> None:
+  job = Submitter(database).submit("SI_RECRUITER")
+  triage(postgres, job, TriageReason.ai_disabled)
+  switch = PostgresAiScoringSwitch(database, MemorySink())
+  switch.switch(SILICO_ADMIN, ADMIN_ACTOR, False)
+  worker = Worker(database)
+
+  assert admin.queue.retry(SILICO_ADMIN, ADMIN_ACTOR, job) is None
+  assert not admin.events.events
+  assert state(worker, "SI_RECRUITER", job) == (JobState.triage, TriageReason.ai_disabled)
+
+  switch.switch(SILICO_ADMIN, ADMIN_ACTOR, True)
+  assert admin.queue.retry(SILICO_ADMIN, ADMIN_ACTOR, job) is not None
+  assert state(worker, "SI_RECRUITER", job) == (JobState.queued, None)
 
 
 @pytest.mark.parametrize("reason", list(TriageReason))
