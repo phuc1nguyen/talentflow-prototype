@@ -68,6 +68,10 @@ class SourceShortlistId(TypedId):
   kind = RefKind.source_shortlist
 
 
+class AssignmentId(TypedId):
+  kind = RefKind.assignment
+
+
 class ConfidentialityTier(IntEnum):
   """How sensitive a Candidate's data is. Ordered: a Clearance of 2 sees tiers 1 and 2.
 
@@ -100,4 +104,12 @@ class ShortlistScope:
   shortlist: ShortlistId
 
 
-type Scope = RecruiterScope | ShortlistScope
+@dataclass(frozen=True)
+class AssignmentScope:
+  """A Reviewer scoring one Panel assignment in one Tenant. No Clearance, so no Candidate row."""
+
+  tenant: TenantId
+  assignment: AssignmentId
+
+
+type Scope = RecruiterScope | ShortlistScope | AssignmentScope

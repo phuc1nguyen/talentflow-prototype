@@ -38,6 +38,8 @@ class RefKind(StrEnum):
   panel = "pan"
   rubric = "rub"
   scorecard = "scd"
+  assignment = "asg"
+  debrief = "dbf"
 
 
 @dataclass(frozen=True)

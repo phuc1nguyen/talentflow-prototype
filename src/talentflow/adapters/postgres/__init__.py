@@ -13,19 +13,20 @@ from contextlib import contextmanager
 import sqlalchemy
 from sqlalchemy import Connection
 
-from talentflow.core.tenancy import RecruiterScope, Scope, ShortlistScope
+from talentflow.core.tenancy import AssignmentScope, RecruiterScope, Scope, ShortlistScope
 
 DRIVER = "postgresql+psycopg"
 SCHEMES = ("postgres", "postgresql")
 CONNECT_TIMEOUT_SECONDS = 5
 
 # Every setting is written on every transaction, so a recruiter transaction can never inherit a
-# shortlist id that someone set at session level on this pooled connection.
+# shortlist or assignment id that someone set at session level on this pooled connection.
 SET_CONTEXT = sqlalchemy.text(
   "SELECT set_config('app.tenant_id', :tenant_id, true),"
   " set_config('app.pod_ids', :pod_ids, true),"
   " set_config('app.clearance', :clearance, true),"
-  " set_config('app.shortlist_id', :shortlist_id, true)"
+  " set_config('app.shortlist_id', :shortlist_id, true),"
+  " set_config('app.assignment_id', :assignment_id, true)"
 )
 LOGIN_PERMISSIONS = sqlalchemy.text(
   """
@@ -64,6 +65,7 @@ def context_settings(scope: Scope) -> Mapping[str, str]:
     "pod_ids": "",
     "clearance": "",
     "shortlist_id": "",
+    "assignment_id": "",
   }
   match scope:
     case RecruiterScope(pods=pods, clearance=clearance):
@@ -71,6 +73,8 @@ def context_settings(scope: Scope) -> Mapping[str, str]:
       settings["clearance"] = str(clearance.value)
     case ShortlistScope(shortlist=shortlist):
       settings["shortlist_id"] = shortlist.value
+    case AssignmentScope(assignment=assignment):
+      settings["assignment_id"] = assignment.value
   return settings
 
 
