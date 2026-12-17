@@ -30,6 +30,7 @@ dev = [
     "codespell",
     "testcontainers[postgres]",
     "playwright>=1.66.0",
+    "fpdf2>=2.9.0",
 ]
 
 [build-system]
