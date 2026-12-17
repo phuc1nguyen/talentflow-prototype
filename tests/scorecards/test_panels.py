@@ -261,6 +261,27 @@ def test_only_the_owner_records_a_debrief_and_only_after_the_reveal(
   assert (debrief.decision, debrief.reason, debrief.actor) == (Decision.hire, reason, OWNER)
 
 
+def test_row_level_security_refuses_a_debrief_by_anyone_but_the_owner(
+  panels: PostgresPanels, database: Database, new_panel: Callable[[], CreatedPanel]
+) -> None:
+  created = new_panel()
+  assert isinstance(panels.close(SCOPE, OWNER, created.panel), Reveal)
+
+  with (
+    pytest.raises(ProgrammingError, match="row-level security"),
+    database.transaction(SCOPE) as connection,
+  ):
+    connection.execute(
+      text("""
+        INSERT INTO scorecard_debriefs
+          (tenant_id, id, panel_id, decision, reason, actor_id, recorded_at)
+        VALUES ('ten_silico', 'dbf_colleague', :panel, 'hire', 'Looks strong', :actor,
+          current_timestamp)
+      """),
+      {"panel": created.panel.value, "actor": COLLEAGUE.value},
+    )
+
+
 def test_a_correction_supersedes_the_current_debrief_and_both_stay(
   panels: PostgresPanels, new_panel: Callable[[], CreatedPanel]
 ) -> None:

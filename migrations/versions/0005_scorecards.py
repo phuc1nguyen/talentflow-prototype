@@ -331,6 +331,12 @@ def upgrade() -> None:
         app.scorecard_recruiter_panel(tenant_id, panel_id)
         AND recorded_at = current_timestamp
         AND app.scorecard_revealed_at(tenant_id, panel_id) IS NOT NULL
+        AND EXISTS (
+          SELECT FROM scorecard_panels AS panel
+          WHERE panel.tenant_id = scorecard_debriefs.tenant_id
+            AND panel.id = scorecard_debriefs.panel_id
+            AND panel.owner_actor_id = scorecard_debriefs.actor_id
+        )
       );
     GRANT SELECT, INSERT ON scorecard_debriefs TO talentflow_app
   """)
