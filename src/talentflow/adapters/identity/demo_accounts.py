@@ -1,16 +1,17 @@
 """The demo accounts the sign-in page offers: synthetic people, each with the scope a presenter
 switches to in one click.
 
-Recruiter accounts sign in with a recruiter token whose `sub` is the account's actor id. Admin
-accounts are listed but cannot sign in until the Admin pages (#51) exist.
+Recruiter accounts sign in with a recruiter token and Admin accounts with an Admin token, each
+with the account's actor id as `sub`.
 """
 
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from talentflow.core.identity import Recruiter
+from talentflow.core.identity import Admin, Recruiter
 from talentflow.core.tenancy import (
   ActorId,
+  AdminScope,
   ClientPodId,
   ConfidentialityTier,
   RecruiterScope,
@@ -30,9 +31,8 @@ class RecruiterAccount:
 
 @dataclass(frozen=True)
 class AdminAccount:
-  actor: ActorId
+  admin: Admin
   name: str
-  tenant: TenantId
   demonstrates: str
 
 
@@ -83,23 +83,22 @@ RECRUITERS = (
 )
 ADMINS = (
   AdminAccount(
-    ActorId("act_8s3vn6q1"),
+    Admin(ActorId("act_8s3vn6q1"), AdminScope(SILICO)),
     "Đoàn Hữu Tín",
-    SILICO,
-    "Admin for Silico only: Requisitions, Client Pods and the screening queue.",
+    "Silico only: turns AI scoring off or on, and sees every Client Pod's queue and events.",
   ),
   AdminAccount(
-    ActorId("act_2w7kd4m9"),
+    Admin(ActorId("act_2w7kd4m9"), AdminScope(CARBON_BANK)),
     "Mạc Thị Lan",
-    CARBON_BANK,
-    "Admin for Carbon Bank only: the same console, scoped to the other Tenant.",
+    "Carbon Bank only: the same switch, queue and events, scoped to the other Tenant.",
   ),
 )
 # By the actor id string a sign-in form posts.
 RECRUITER_ACCOUNTS = MappingProxyType(
   {account.recruiter.actor.value: account for account in RECRUITERS}
 )
+ADMIN_ACCOUNTS = MappingProxyType({account.admin.actor.value: account for account in ADMINS})
 NAMES = MappingProxyType(
   {account.recruiter.actor: account.name for account in RECRUITERS}
-  | {account.actor: account.name for account in ADMINS}
+  | {account.admin.actor: account.name for account in ADMINS}
 )

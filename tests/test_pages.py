@@ -5,22 +5,27 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import jinja2
 import pytest
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from jinja2 import meta
-from support import ACTORS
+from support import ACTORS, TokenKeys
 
 from talentflow.adapters.http.app import create_app
 from talentflow.adapters.http.pages import (
   HERE,
   STATIC,
+  AdminPages,
   GuestPages,
   NavItem,
   Pages,
   RecruiterPages,
+  admin_nav,
   discover,
   nav,
 )
-from talentflow.core.identity import Recruiter, Rejection, Reviewer
+from talentflow.adapters.identity.tokens import sign_admin, sign_recruiter
+from talentflow.core.identity import Admin, Recruiter, Rejection, Reviewer
+from talentflow.core.tenancy import ActorId, AdminScope
 
 client = TestClient(create_app())
 GUEST_REVIEW = "/guest/sharing/a-guest-review-link-token"
@@ -169,6 +174,9 @@ class OneRecruiter:
   def recruiter(self, token: str) -> Recruiter | Rejection:
     return self.signed_in
 
+  def admin(self, token: str) -> Admin | Rejection:
+    return Rejection.unknown_key
+
   def reviewer(self, token: str) -> Reviewer | Rejection:
     return Rejection.unknown_key
 
@@ -240,3 +248,101 @@ def test_pages_show_times_on_the_vietnam_clock_with_utc_in_the_title(
       '{% from "_time.html" import when %}{{ when(moment) }}'
     )
     assert template.render(moment=moment) == f'<time datetime="{utc}" title="{utc}">{shown}</time>'
+
+
+class OneAdmin:
+  """Accepts every Admin token as Silico's Admin, and refuses every other kind."""
+
+  signed_in = Admin(ActorId("act_8s3vn6q1"), AdminScope(ACTORS["SI_RECRUITER"].scope.tenant))
+
+  def recruiter(self, token: str) -> Recruiter | Rejection:
+    return Rejection.unknown_key
+
+  def admin(self, token: str) -> Admin | Rejection:
+    return self.signed_in
+
+  def reviewer(self, token: str) -> Reviewer | Rejection:
+    return Rejection.unknown_key
+
+
+def admin_page(path: str = "/admin/tenancy/") -> str:
+  browser = TestClient(create_app(tokens=OneAdmin()))
+  response = browser.get(path, headers={"Authorization": "Bearer synthetic"})
+  assert response.status_code == 200
+  return response.text
+
+
+def test_an_admin_page_shows_the_admin_navigation_and_never_the_recruiters() -> None:
+  page = admin_page()
+
+  assert [item.href for item in admin_nav()] and all(
+    f'href="{item.href}"' in page for item in admin_nav()
+  )
+  assert not any(f'href="{item.href}"' in page for item in nav())
+  assert all(text in page for text in ("Silico", "<span>Admin</span>", "Đoàn Hữu Tín"))
+  assert 'action="/admin/sign-out"' in page
+  assert '<html lang="en" data-tenant="silico">' in page
+
+
+def test_a_recruiter_page_never_shows_the_admin_navigation() -> None:
+  page = signed_in_page("SI_RECRUITER")
+
+  assert not any(f'href="{item.href}"' in page for item in admin_nav())
+  assert 'action="/sign-out"' in page
+
+
+def test_the_admin_root_redirects_to_the_first_admin_page() -> None:
+  response = client.get("/admin/", follow_redirects=False)
+
+  assert (response.is_redirect, response.headers["location"]) == (True, admin_nav()[0].href)
+
+
+# Each path parameter gets a value of the right shape, so refusal comes from the token alone.
+PATH_VALUES = {
+  "filename": "synthetic.pdf",
+  "requisition": "req_probe",
+  "panel": "pan_probe",
+  "job_id": "job_probe",
+  "action": "publish",
+}
+
+
+def routes(kind: type[RecruiterPages | AdminPages]) -> list[tuple[str, str]]:
+  found: list[tuple[str, str]] = []
+  for pages in discover():
+    if isinstance(pages, kind):
+      for route in pages.router.routes:
+        assert isinstance(route, APIRoute)
+        path = route.path.format(**PATH_VALUES)
+        found.extend((method, path) for method in sorted(route.methods or ()))
+  return found
+
+
+@pytest.mark.parametrize(("method", "path"), routes(AdminPages))
+def test_every_admin_route_refuses_a_recruiter_token(
+  token_keys: TokenKeys, method: str, path: str
+) -> None:
+  actor = ACTORS["SI_RECRUITER"]
+  token = sign_recruiter(
+    token_keys.recruiter, Recruiter(actor.actor_id, actor.scope), lifetime=timedelta(hours=1)
+  )
+  browser = TestClient(create_app(tokens=token_keys.verifier()))
+
+  response = browser.request(method, path, headers={"Authorization": f"Bearer {token}"})
+
+  assert response.status_code == 401
+
+
+@pytest.mark.parametrize(("method", "path"), routes(RecruiterPages))
+def test_every_recruiter_route_refuses_an_admin_token(
+  token_keys: TokenKeys, method: str, path: str
+) -> None:
+  token = sign_admin(token_keys.admin, OneAdmin.signed_in, lifetime=timedelta(hours=1))
+  browser = TestClient(create_app(tokens=token_keys.verifier()))
+
+  response = browser.request(method, path, headers={"Authorization": f"Bearer {token}"})
+
+  if response.status_code != 401:
+    assert (method, response.status_code) == ("GET", 200), "only a signed-out page may render"
+    assert 'aria-label="Your Scope"' not in response.text
+    assert OneAdmin.signed_in.actor.value not in response.text

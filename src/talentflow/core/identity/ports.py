@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from talentflow.core.identity.model import Recruiter, Rejection, Reviewer
+from talentflow.core.identity.model import Admin, Recruiter, Rejection, Reviewer
 
 
 class TokenVerifier(Protocol):
@@ -13,6 +13,10 @@ class TokenVerifier(Protocol):
 
   def recruiter(self, token: str) -> Recruiter | Rejection:
     """A recruiter token's Recruiter; a guest token is refused here, whatever it claims."""
+    ...
+
+  def admin(self, token: str) -> Admin | Rejection:
+    """An Admin token's Admin; a recruiter or guest token is refused here, whatever it claims."""
     ...
 
   def reviewer(self, token: str) -> Reviewer | Rejection:

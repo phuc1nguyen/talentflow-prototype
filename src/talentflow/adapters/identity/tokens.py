@@ -1,7 +1,7 @@
-"""Recruiter and guest tokens: Ed25519 JWTs, one key set and one audience per kind.
+"""Recruiter, Admin and guest tokens: Ed25519 JWTs, one key set and one audience per kind.
 
 This module is the only place that knows the wire format, both ways: `JwtTokenVerifier` reads it,
-and `sign_recruiter`, `sign_guest` and `sign_scorecard_guest` write it.
+and `sign_recruiter`, `sign_admin`, `sign_guest` and `sign_scorecard_guest` write it.
 """
 
 import base64
@@ -20,6 +20,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, 
 
 from talentflow.core.identity import (
   GUEST_REVIEW_LINK_LIFETIME_MAX,
+  Admin,
   GuestReviewLinkId,
   PanelReviewer,
   Recruiter,
@@ -29,6 +30,7 @@ from talentflow.core.identity import (
 )
 from talentflow.core.tenancy import (
   ActorId,
+  AdminScope,
   AssignmentId,
   AssignmentScope,
   ClientPodId,
@@ -43,11 +45,14 @@ ALGORITHM = "EdDSA"
 ISSUER = "talentflow"
 RECRUITER_AUDIENCE = "talentflow"
 GUEST_AUDIENCE = "talentflow-guest"
+ADMIN_AUDIENCE = "talentflow-admin"
 RECRUITER_LIFETIME = timedelta(hours=8)
+ADMIN_LIFETIME = timedelta(hours=8)
 LEEWAY_SECONDS = 30
 RECRUITER_CLAIMS = ("iss", "aud", "iat", "exp", "sub", "tenant_id", "pod_ids", "clearance")
 GUEST_CLAIMS = ("iss", "aud", "iat", "exp", "jti", "tenant_id")
-type Audience = Literal["talentflow", "talentflow-guest"]
+ADMIN_CLAIMS = ("iss", "aud", "iat", "exp", "sub", "tenant_id")
+type Audience = Literal["talentflow", "talentflow-guest", "talentflow-admin"]
 
 
 def base64url(data: bytes) -> str:
@@ -146,6 +151,21 @@ def sign_recruiter(key: SigningKey, recruiter: Recruiter, *, lifetime: timedelta
   )
 
 
+def sign_admin(key: SigningKey, admin: Admin, *, lifetime: timedelta) -> str:
+  issued_at = datetime.now(UTC)
+  return sign_claims(
+    key,
+    {
+      "iss": ISSUER,
+      "aud": ADMIN_AUDIENCE,
+      "iat": int(issued_at.timestamp()),
+      "exp": int((issued_at + lifetime).timestamp()),
+      "sub": admin.actor.value,
+      "tenant_id": admin.scope.tenant.value,
+    },
+  )
+
+
 def sign_guest(
   key: SigningKey,
   link: GuestReviewLinkId,
@@ -215,6 +235,17 @@ class RecruiterClaims(BaseModel):
   clearance: int
 
 
+class AdminClaims(BaseModel):
+  model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+  iss: str
+  aud: str
+  iat: int
+  exp: int
+  sub: str
+  tenant_id: str
+
+
 class GuestClaims(BaseModel):
   model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
 
@@ -241,13 +272,10 @@ GUEST_SCOPES: TypeAdapter[ShortlistClaims | AssignmentClaims] = TypeAdapter(
 
 
 class JwtTokenVerifier:
-  def __init__(self, *, recruiter_keys: KeySet, guest_keys: KeySet) -> None:
-    self.recruiter_keys: Mapping[str, Ed25519PublicKey] = {
-      key.kid: key.verification_key() for key in recruiter_keys.keys
-    }
-    self.guest_keys: Mapping[str, Ed25519PublicKey] = {
-      key.kid: key.verification_key() for key in guest_keys.keys
-    }
+  def __init__(self, *, recruiter_keys: KeySet, guest_keys: KeySet, admin_keys: KeySet) -> None:
+    self.recruiter_keys = _verification_keys(recruiter_keys)
+    self.guest_keys = _verification_keys(guest_keys)
+    self.admin_keys = _verification_keys(admin_keys)
 
   def recruiter(self, token: str) -> Recruiter | Rejection:
     payload = _decode(token, self.recruiter_keys, RECRUITER_AUDIENCE, RECRUITER_CLAIMS)
@@ -263,6 +291,16 @@ class JwtTokenVerifier:
           clearance=ConfidentialityTier(claims.clearance),
         ),
       )
+    except ValueError:
+      return Rejection.bad_claims
+
+  def admin(self, token: str) -> Admin | Rejection:
+    payload = _decode(token, self.admin_keys, ADMIN_AUDIENCE, ADMIN_CLAIMS)
+    if isinstance(payload, Rejection):
+      return payload
+    try:
+      claims = AdminClaims.model_validate(payload)
+      return Admin(actor=ActorId(claims.sub), scope=AdminScope(TenantId(claims.tenant_id)))
     except ValueError:
       return Rejection.bad_claims
 
@@ -289,6 +327,10 @@ class JwtTokenVerifier:
     if timedelta(seconds=claims.exp - claims.iat) > GUEST_REVIEW_LINK_LIFETIME_MAX:
       return Rejection.too_long_lived
     return reviewer
+
+
+def _verification_keys(key_set: KeySet) -> Mapping[str, Ed25519PublicKey]:
+  return {key.kid: key.verification_key() for key in key_set.keys}
 
 
 def _decode(
