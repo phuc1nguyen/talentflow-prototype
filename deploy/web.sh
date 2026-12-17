@@ -4,6 +4,8 @@
 set -eu
 RECRUITER_TOKEN_KEYS="$(python scripts/dev_token.py keys recruiter)"
 GUEST_TOKEN_KEYS="$(python scripts/dev_token.py keys guest)"
-export RECRUITER_TOKEN_KEYS GUEST_TOKEN_KEYS
+ADMIN_TOKEN_KEYS="$(python scripts/dev_token.py keys admin)"
+export RECRUITER_TOKEN_KEYS GUEST_TOKEN_KEYS ADMIN_TOKEN_KEYS
 export RECRUITER_SIGNING_KEY_PATH=.keys/recruiter.pem GUEST_SIGNING_KEY_PATH=.keys/guest.pem
+export ADMIN_SIGNING_KEY_PATH=.keys/admin.pem
 exec talentflow
