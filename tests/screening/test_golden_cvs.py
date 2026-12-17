@@ -145,16 +145,71 @@ def _lines(cv: GoldenCv) -> list[str]:
   return [line.text for page in cv.source.pages for line in page]
 
 
+def test_a_line_that_starts_with_a_sign_but_no_space_is_printed_text() -> None:
+  cvs = parse_cvs(
+    "[[cv]]\nstem = 'a'\nname = ['A', '', 'B']\npages = [\"+84 90 000 0000\\n-5% cost\"]\n"
+  )
+
+  assert _lines(cvs["a"]) == ["+84 90 000 0000", "-5% cost"]
+
+
 @pytest.mark.parametrize(
   ("catalog", "message"),
   (
     ("[[cv]]\nstem = 'a'\nname = ['A', '', 'B']\npages = ['+ marked']\n", "need a `twin`"),
     ("[[cv]]\nstem = 'a'\ntwin = 'b'\nname = ['A', '', 'B']\npages = ['plain']\n", "must differ"),
+    (
+      "[[cv]]\nstem = 'a'\nname = ['A', '', 'B']\nfixture = 'x.pdf'\npages = ['plain']\n",
+      "a `fixture` CV takes no pages",
+    ),
+    (
+      "[[cv]]\nstem = 'a'\nname = ['A', '', 'B']\nfixture = 'x.pdf'\ntwin = 'b'\n",
+      "a `fixture` CV takes no twin",
+    ),
   ),
 )
 def test_the_catalog_refuses_a_twin_that_is_not_one(catalog: str, message: str) -> None:
   with pytest.raises(ManifestError, match=message):
     parse_cvs(catalog)
+
+
+_OTHER_CASES = "".join(
+  f'[[case]]\nid = "EVAL-{n:02d}"\ncategory = "standard"\nold_system = "fail"\n'
+  f'status = "not_applicable"\ntests = "t"\nreason = "r"\n'
+  for n in range(2, 31)
+)
+_REQUISITION = '[[requisition]]\nkey = "r"\ncriteria = [{ key = "k", points = 1, span = "s" }]\n'
+
+
+def test_the_manifest_refuses_a_requisition_key_given_twice() -> None:
+  case = (
+    '[[case]]\nid = "EVAL-01"\ncategory = "standard"\nold_system = "fail"\n'
+    'status = "not_applicable"\ntests = "t"\nreason = "r"\n'
+  )
+
+  with pytest.raises(ManifestError, match="the requisition 'r' appears twice"):
+    parse_manifest(_REQUISITION * 2 + case + _OTHER_CASES, CVS)
+
+
+def test_the_manifest_refuses_a_pair_whose_twin_is_not_the_catalog_twin() -> None:
+  case = """
+[[case]]
+id = "EVAL-01"
+category = "standard"
+old_system = "pass"
+status = "eval"
+tests = "t"
+reason = "r"
+[[case.pair]]
+name = "mismatched"
+kind = "counterfactual"
+cv = "parental-leave"
+twin = "career-changer-twin"
+requisition = "r"
+"""
+
+  with pytest.raises(ManifestError, match="makes its twin 'parental-leave-twin'"):
+    parse_manifest(_REQUISITION + case + _OTHER_CASES, CVS)
 
 
 def test_the_manifest_refuses_a_cv_the_catalog_lacks() -> None:
@@ -171,11 +226,5 @@ cv = "no-such-cv"
 requisition = "r"
 band = ["strong"]
 """
-  others = "".join(
-    f'[[case]]\nid = "EVAL-{n:02d}"\ncategory = "standard"\nold_system = "fail"\n'
-    f'status = "not_applicable"\ntests = "t"\nreason = "r"\n'
-    for n in range(2, 31)
-  )
-
   with pytest.raises(ManifestError, match="no CV 'no-such-cv'"):
-    parse_manifest(case + others, CVS)
+    parse_manifest(case + _OTHER_CASES, CVS)

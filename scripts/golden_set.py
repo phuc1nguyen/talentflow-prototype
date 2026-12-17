@@ -111,6 +111,8 @@ class GoldenCv:
   stem: str
   name: CandidateName
   source: Generated | Fixture
+  twin: str | None = None
+  """The stem of the CV printed without this one's `+ ` lines, for a CV that has one."""
 
   @property
   def path(self) -> Path:
@@ -148,6 +150,14 @@ def _line(text: str) -> Line:
   return Line(text)
 
 
+def _side(text: str) -> str | None:
+  """`+` or `-` for a line only one side of a twin pair prints: one that starts with that sign
+  and a space, or is the bare sign for a blank line. A `+84` phone is printed text."""
+  if text in ("+", "-") or text[:2] in ("+ ", "- "):
+    return text[0]
+  return None
+
+
 def _variant(pages: tuple[str, ...], side: str) -> tuple[Page, ...]:
   """The pages one side of a twin pair prints: every unmarked line and the lines marked with
   `side`, `+` or `-`. A page left with no text is dropped."""
@@ -155,10 +165,10 @@ def _variant(pages: tuple[str, ...], side: str) -> tuple[Page, ...]:
   for page in pages:
     lines: list[Line] = []
     for text in page.strip("\n").split("\n"):
-      if text[:1] in ("+", "-"):
-        if text[0] != side:
+      if marked := _side(text):
+        if marked != side:
           continue
-        text = text[1:].removeprefix(" ")
+        text = text[2:]
       lines.append(_line(text))
     if any(line.text for line in lines):
       variant.append(tuple(lines))
@@ -170,10 +180,12 @@ def _cvs(table: Table, where: str) -> tuple[GoldenCv, ...]:
   stem = _str(table, "stem", where)
   name = _name(table, where)
   if "fixture" in table:
+    if extra := sorted(table.keys() & {"pages", "twin"}):
+      raise ManifestError(f"{where}: a `fixture` CV takes no {', '.join(extra)}")
     path = ROOT / _str(table, "fixture", where)
     return (GoldenCv(stem, name, Fixture(path)),)
   pages = _strs(table, "pages", where)
-  marked = any(text[:1] in ("+", "-") for page in pages for text in page.split("\n"))
+  marked = any(_side(text) for page in pages for text in page.split("\n"))
   if "twin" not in table:
     if marked:
       raise ManifestError(f"{where}: `+` and `-` lines need a `twin`")
@@ -182,7 +194,7 @@ def _cvs(table: Table, where: str) -> tuple[GoldenCv, ...]:
     raise ManifestError(f"{where}: a twin must differ by a `+` or `-` line")
   twin = _str(table, "twin", where)
   return (
-    GoldenCv(stem, name, Generated(_variant(pages, "+"))),
+    GoldenCv(stem, name, Generated(_variant(pages, "+")), twin),
     GoldenCv(twin, name, Generated(_variant(pages, "-"))),
   )
 
@@ -214,6 +226,8 @@ class Result(StrEnum):
   passed = "pass"
   failed = "fail"
   not_applicable = "not_applicable"
+  not_scored = "not_scored"
+  """A real run whose model was unavailable: neither a pass nor a fail."""
 
 
 @dataclass(frozen=True)
@@ -403,7 +417,7 @@ def _case(table: Table, number: int) -> GoldenCase:
   status = _choice(Status, _str(table, "status", where), where)
   _only(table, _KEYS[status], where)
   old_system = _choice(Result, _str(table, "old_system", where), where)
-  if old_system is Result.not_applicable:
+  if old_system not in (Result.passed, Result.failed):
     raise ManifestError(f"{where}: `old_system` is pass or fail")
   common = (
     case_id,
@@ -447,10 +461,12 @@ def parse_manifest(text: str, cvs: Mapping[str, GoldenCv]) -> Manifest:
   """The manifest, checked against the CV catalog: every id once, every CV and Requisition
   named exists."""
   document = tomllib.loads(text)
-  requisitions = dict(
-    _policy(entry, f"manifest.toml requisition {number}")
-    for number, entry in enumerate(_tables(document, "requisition", "manifest.toml"), 1)
-  )
+  requisitions: dict[str, EvaluationPolicy] = {}
+  for number, entry in enumerate(_tables(document, "requisition", "manifest.toml"), 1):
+    key, policy = _policy(entry, f"manifest.toml requisition {number}")
+    if key in requisitions:
+      raise ManifestError(f"manifest.toml: the requisition {key!r} appears twice")
+    requisitions[key] = policy
   cases = tuple(
     _case(entry, number)
     for number, entry in enumerate(_tables(document, "case", "manifest.toml"), 1)
@@ -471,7 +487,22 @@ def parse_manifest(text: str, cvs: Mapping[str, GoldenCv]) -> Manifest:
         raise ManifestError(f"manifest.toml {case.id}: no CV {cv!r} in cvs.toml")
       if requisition not in requisitions:
         raise ManifestError(f"manifest.toml {case.id}: no requisition {requisition!r}")
+    for pair in case.pairs:
+      _check_twin(case.id, pair, cvs)
   return Manifest(requisitions, cases)
+
+
+def _check_twin(case_id: str, pair: Pair, cvs: Mapping[str, GoldenCv]) -> None:
+  """A generated pair is a CV and the twin its catalog entry prints. Fixtures carry no `+`
+  and `-` lines, so a pair of them is taken as written."""
+  cv, twin = cvs[pair.cv], cvs[pair.twin]
+  if isinstance(cv.source, Fixture) and isinstance(twin.source, Fixture):
+    return
+  if cv.twin != pair.twin:
+    raise ManifestError(
+      f"manifest.toml {case_id}: {pair.name!r} pairs {pair.cv!r} with {pair.twin!r},"
+      f" but cvs.toml makes its twin {cv.twin!r}"
+    )
 
 
 def load_manifest(cvs: Mapping[str, GoldenCv]) -> Manifest:
