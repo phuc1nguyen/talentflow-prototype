@@ -18,11 +18,13 @@ who is asking, as a `Scope`.
 | `RecruiterScope` | `tenant`, `pods` (a frozenset, empty at Carbon Bank), `clearance` | a verified recruiter token, or a job row |
 | `ShortlistScope` | `tenant`, published `shortlist` | a verified guest token |
 | `AssignmentScope` | `tenant`, one Panel `assignment` (a scorecard grant, `asg_`) | a verified guest token (07) |
+| `AdminScope` | `tenant` only | a verified Admin token |
 
 A Scope is a plain frozen value. A job row stores the enqueuing Recruiter's Scope, and the worker
 rebuilds it before it reads anything (ADR 0002). A Scope never comes from a request field. Port
 methods that read Candidates take a `RecruiterScope`, so passing a Reviewer's Scope is a type
-error. Neither guest Scope carries a Clearance, so `app.clearance()` is NULL for both.
+error. Neither guest Scope carries a Clearance, so `app.clearance()` is NULL for both, and neither
+does an `AdminScope`.
 
 ## Stored ids
 
@@ -39,7 +41,7 @@ Recruiter's Clearance is the highest tier they may see.
 
 A store takes a `Database` and opens one `database.transaction(scope)` per port method. Put every
 statement that must be atomic inside one method. The transaction sets `app.tenant_id`,
-`app.pod_ids`, `app.clearance`, `app.shortlist_id` and `app.assignment_id` with
+`app.pod_ids`, `app.clearance`, `app.shortlist_id`, `app.assignment_id` and `app.admin` with
 `set_config(..., true)` before the first statement. A setting the
 Scope does not grant is `''`. Never open a connection yourself,
 and never name a setting: `tests/test_conventions.py` fails on both outside
@@ -61,7 +63,7 @@ Copy `tests/tenancy/stand_in.py`. In the module's migration:
 2. One `FOR SELECT TO talentflow_app` policy per read rule, built only from the `app.*`
    functions: `app.tenant_id()`, `app.pod_ids()` (the empty array when unset),
    `app.clearance()` (NULL unless the setting is 1, 2 or 3), `app.shortlist_id()`,
-   `app.assignment_id()` (migration 0005),
+   `app.assignment_id()` (migration 0005), `app.is_admin()` (migration 0006),
    `app.within_clearance(tier)` and `app.foreign_lock_taken_at(candidate_id)`. Every policy
    starts with `tenant_id = app.tenant_id()`.
 3. An `INSERT` or `UPDATE` policy only for what the module writes. A Candidate write keeps the tier
@@ -78,6 +80,25 @@ app role can reach, at head, with no edit for a new table.
 For row scopes with an optional pod, `app.recruiter_can_access(tenant, pod, tier)` checks clearance
 and requires an integrated Tenant for null pods or the current pod for standalone Tenants. Migration
 0001 defines it with the other shared functions.
+
+## The Admin scope
+
+A Tenant's Admin works in an `AdminScope`: `app.tenant_id` is the Tenant, `app.admin` is `'true'`,
+and the pods and Clearance settings are empty. `app.is_admin()` is true only for that exact value,
+so it fails closed for every other Scope and for a connection with no context. Migration 0006
+opens three things to it, each keyed on `app.tenant_id()` and `app.is_admin()`:
+
+- `screening_jobs` `SELECT`: every Client Pod and Confidentiality Tier of the Tenant's jobs.
+- `screening_jobs` `UPDATE` (`admin_retry`): `USING` takes only a job in manual triage for a
+  retryable reason (`ai_disabled`, `model_unavailable`, `attempts_exhausted`), and `WITH CHECK`
+  lets the new row only be `queued` with `attempt = 0` and no reason. Any other write, or a retry of
+  another reason, changes no row or fails.
+- `tenants` `UPDATE` of `ai_scoring_enabled` only (`admin_switch` and a column grant). A
+  recruiter Scope updates no row.
+
+Every Candidate, CV upload, Evaluation, Disposition and approval policy needs a Clearance or a
+Client Pod, so an `AdminScope` reads none of those rows; `tests/test_admin_scope.py` proves it
+with seeded rows. An Admin sees operations, not people.
 
 ## Locked Candidates
 

@@ -45,7 +45,7 @@ on the database clock. A revoked grant is refused on the next request. The guest
 and no session. [The access log filter](../../src/talentflow/adapters/http/access_log.py) prints
 guest paths as `/guest/sharing/[redacted]`, so the token never reaches the uvicorn access log.
 Every refusal renders the same page, with 410 for an expired link and 404 otherwise, a scorecard
-grant's token included ([identity](identity.md#recruiter-and-guest-jwts)).
+grant's token included ([identity](identity.md#recruiter-admin-and-guest-jwts)).
 
 ## Events
 

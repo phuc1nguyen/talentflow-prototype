@@ -37,7 +37,7 @@ template folder, so two modules' `home.html` never collide. Every module serves 
 
 ## The frame
 
-`layouts/recruiter.html` is the one frame for both Tenants: a left rail with the navigation, and a
+`layouts/recruiter.html` is the one frame for both Tenants, and for Recruiters and Admins: a left rail with the navigation, and a
 workspace with a top bar above `main`. The top bar holds the breadcrumb, the Scope chip (Tenant,
 Client Pods and Clearance from the verified token) and the account menu with sign-out, which shows
 the demo account's name, or the actor id for a token outside the catalog. `frame()` in `pages.py` builds what the layout
@@ -72,6 +72,19 @@ every page environment in `pages.py`.
 
 A partial is a template that extends nothing, rendered by its own handler and fetched with
 `hx-get`. Render it with `pages.render(request, "requisition_rows.html", requisitions=rows)`.
+
+## An Admin page
+
+A Tenant's Admin sees Admin pages only. Declare `admin_pages = AdminPages(__name__, label="...")`
+in the module's `adapters/http/<module>/__init__.py`; its router mounts at `/admin/<module>` and
+its templates sit in `<module>/templates/admin/`, extending `admin.html`, which is the same frame.
+Every Admin route declares `AdminAuth`, so a recruiter token gets 401. `/admin/` redirects to the
+first Admin page.
+
+`AdminPages.render` builds the frame from `admin_frame()`: the Admin navigation (one entry per
+module with Admin pages), the Tenant's theme, the Scope chip (Tenant and "Admin") and the account
+menu, whose sign-out posts to `/admin/sign-out`. `RecruiterPages.render` builds it from `frame()`
+with the recruiter navigation. One page never shows both navigations.
 
 ## A guest page
 
