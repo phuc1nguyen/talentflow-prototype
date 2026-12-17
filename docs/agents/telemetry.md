@@ -60,4 +60,10 @@ CVs. Beside them it computes the 07 Blind Scorecards figures from `scorecards.pa
 feedback wait per Candidate (p50 and p95 of `duration_sec`) and the share of Scorecards submitted
 before the Reveal ([scorecards](scorecards.md#events)).
 
+A Tenant's Admin has the same console at `/admin/telemetry/` (**Events** in the Admin navigation),
+refreshed from `/admin/telemetry/live`. `scoped_events` takes the `AdminScope` and keeps every
+event of the Admin's Tenant, in every Client Pod and tier and with no tier at all, such as
+`tenancy.ai_scoring_switched`, and nothing of the other Tenant. Events carry no personal data
+(#18), so the Admin sees operations, never people.
+
 Which events prove which impact statement is decided in the map's impact-events ticket.
