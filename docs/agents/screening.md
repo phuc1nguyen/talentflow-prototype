@@ -30,8 +30,14 @@ a model and no score is made up: the same path a model outage takes. The switch 
 job, so jobs already queued when it goes off are triaged too, within one poll, and a job already
 running finishes. Jobs of the other Tenant are untouched.
 
-The local worker extracts every page of a text-layer PDF in order. It applies the existing model redaction
-profile before any model receives text. Models sit behind the `Inference` port in
+The local worker reads every page of a text-layer PDF through `read_text_pages` in
+`adapters/pdf.py`, the reader the 05 approval also uses. The reader leaves out text a reader of the
+printed page could not see: white or near-white text with nothing drawn behind it, text under 3 pt,
+text outside the page's visible box, and invisible text (render mode 3 or 7) on a page with no image, so
+a scan's OCR layer still reads. A CV with 20 or more hidden characters triages as `hidden_text`
+before Redaction or any model call, and the 05 approval refuses to release it. A page whose text
+has a column gutter reads its left column top to bottom, then its right. The worker applies the
+existing model redaction profile before any model receives text. Models sit behind the `Inference` port in
 `core/screening/inference.py`. An adapter returns a `Reply`: an outcome, which is `Scored` (the
 Evidence it cites and the model name, never a score), `Unusable` or `Unavailable`, and the call's
 `Usage` (`token_cost_usd`, `prompt_tokens`, `completion_tokens` and the `ModelProvider` that served it).
@@ -120,7 +126,7 @@ and Dispositions from an Admin ([tenancy](tenancy.md#the-admin-scope)).
 
 `RETRYABLE` in `core/screening/queue.py` is the one list of reasons an Admin may retry:
 `ai_disabled`, `model_unavailable` and `attempts_exhausted`. Any other reason (an unreadable PDF,
-a Redaction refusal) would fail the same way again. The store and the page read `RETRYABLE`, and
+hidden text, a Redaction refusal) would fail the same way again. The store and the page read `RETRYABLE`, and
 migration 0006's `admin_retry` policy holds the same list, so the database refuses any other
 retry on its own; `tests/screening/test_tenant_queue.py` checks the two agree. Retry sets the job
 back to `queued` with `attempt = 0` and no reason, and the next poll screens it. A job that is not
@@ -144,7 +150,7 @@ event the sink fails to take, so telemetry never fails the work it reports.
 | `screening.evaluation_scored` | none | job, candidate, requisition | `band`, `score`, `matched_criteria`, `missing_criteria`, `page_count`, `text_page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
 | `screening.evaluation_unusable` | none | job, candidate, requisition | `reason` (`UnusableReason`), `page_count`, `text_page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
 | `screening.inference_unavailable` | none | job, candidate, requisition | `reason` (`UnavailableReason`), `page_count`, `text_page_count`, `latency_ms`, `token_cost_usd`, `prompt_tokens`, `completion_tokens`, `provider` |
-| `screening.job_triaged` | none | job, candidate, requisition when the input was read | `reason` (`TriageReason`): `ai_disabled`, `input_unavailable`, `unreadable_pdf`, `model_input_refused`, `invalid_model_input` or `attempts_exhausted` |
+| `screening.job_triaged` | none | job, candidate, requisition when the input was read | `reason` (`TriageReason`): `ai_disabled`, `input_unavailable`, `unreadable_pdf`, `hidden_text`, `model_input_refused`, `invalid_model_input` or `attempts_exhausted` |
 | `screening.job_retried` | `retry_job` | job, actor | `reason` (the `TriageReason` it left) |
 | `screening.disposition_saved` | `save_disposition` | job, actor | `decision` |
 | `screening.revision_approved` | `approve_revision` | job, source_shortlist, actor | none |
