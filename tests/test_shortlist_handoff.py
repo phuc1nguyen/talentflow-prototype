@@ -5,6 +5,7 @@ import logging
 import re
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -21,10 +22,12 @@ from intake.test_stage04_http import (
   upload_fields,
 )
 from intake.test_stage04_http import demo as demo
+from pypdf import PdfReader
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError, ProgrammingError
-from support import ACTORS, APP_LOGIN, Postgres
+from support import ACTORS, APP_LOGIN, READER_CVS, Postgres, reader_cv_name
 
+from talentflow.adapters.cli.screening import worker
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
 from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.postgres import Database
@@ -480,6 +483,54 @@ def test_model_safe_cv_can_still_refuse_guest_approval(
   assert refused.text.count("Đắc Vân Lam") == 1
   _assert_no_raw_text(refused.text.replace("Đắc Vân Lam", ""), "Ops.join@bp02.invalid")
   _assert_no_raw_text(caplog.text, "Quillforge Ops", "Ops.join@bp02.invalid")
+  assert _counts(database, scope) == (1, 0, 0, 0)
+
+
+def _every_text_layer_string(content: bytes) -> tuple[str, ...]:
+  return tuple(page.extract_text() for page in PdfReader(BytesIO(content)).pages)
+
+
+@pytest.mark.parametrize(
+  ("label", "released"), (("hidden-injection", False), ("hidden-control", True))
+)
+def test_hidden_text_cv_screened_by_an_earlier_reader_is_refused_for_release(
+  label: str, released: bool, demo: Demo, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+  scope = _live_scope()
+  client = demo.browser("SI_RECRUITER")
+  filename = reader_cv_name(label)
+  response = upload_cv(
+    client,
+    SI_SHARE,
+    upload_fields() | {"operation_key": uuid4().hex},
+    filename=filename,
+    content=(READER_CVS / filename).read_bytes(),
+  )
+  with monkeypatch.context() as earlier:
+    # Every reader before the hidden-text rules returned hidden text as page text.
+    earlier.setattr(worker, "read_text_pages", _every_text_layer_string)
+    run_worker(
+      PostgresJobQueue(database),
+      HandedOffInputs(database),
+      lambda _tier: DeterministicInference(),
+      worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
+      MemorySink(),
+    )
+  job = JobId(response.json()["job_id"])
+  detail = PostgresScreeningReview(database, MemorySink()).detail(scope, job)
+  assert detail is not None and detail.evaluation is not None
+  review = LiveReview(job, detail.shortlist)
+  _save_disposition(client, review.path, 0)
+
+  approval = review.approve(client)
+
+  if released:
+    assert approval.status_code == 303
+    assert _counts(database, scope) == (1, 1, 1, 0)
+    return
+  assert approval.status_code == 409
+  assert "This CV could not be prepared for Guest Review." in approval.text
+  assert PostgresApprovedShortlists(database).get(scope, review.source, 1) is None
   assert _counts(database, scope) == (1, 0, 0, 0)
 
 

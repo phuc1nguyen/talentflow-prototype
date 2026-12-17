@@ -1,6 +1,6 @@
 """Commit live Screening approval and the corresponding guest projection together."""
 
-from talentflow.adapters.pdf import read_text_pages
+from talentflow.adapters.pdf import PdfRefusal, read_text_pages
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.intake.store import BoundCandidates
 from talentflow.adapters.postgres.screening import BoundScreeningApprovals, Replayed
@@ -91,7 +91,7 @@ class PostgresShortlistApprovals:
           return outcome
 
         pages = read_text_pages(source.pdf)
-        if pages is None:
+        if isinstance(pages, PdfRefusal):
           raise _PreparationFailed(ReviewFailure.release_refused)
         prepared = prepare_approval(
           provenance,

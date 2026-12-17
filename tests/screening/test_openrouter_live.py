@@ -39,7 +39,7 @@ def test_a_real_model_evaluates_a_sample_cv() -> None:
   assert KEY is not None
   sample = SAMPLES["fixture-s04-si-high-cv.pdf"]
   pages = read_text_pages(sample.content())
-  assert pages is not None
+  assert isinstance(pages, tuple)
   safe = redact(pages, name=sample.name.for_redaction(), profile=Profile.model)
   assert not isinstance(safe, Refused)
 

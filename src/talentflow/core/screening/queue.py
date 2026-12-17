@@ -36,6 +36,7 @@ class TriageReason(StrEnum):
   ai_disabled = "ai_disabled"
   input_unavailable = "input_unavailable"
   unreadable_pdf = "unreadable_pdf"
+  hidden_text = "hidden_text"
   model_input_refused = "model_input_refused"
   invalid_model_input = "invalid_model_input"
   model_output_malformed = "model_output_malformed"

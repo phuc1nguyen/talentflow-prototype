@@ -16,12 +16,10 @@ from pathlib import Path
 
 from pypdf import PdfWriter
 from pypdf.generic import (
-  ArrayObject,
   DecodedStreamObject,
   DictionaryObject,
   NameObject,
   NumberObject,
-  TextStringObject,
 )
 
 OUT = Path(__file__).parents[1] / "tests" / "screening" / "fixtures" / "reader"
@@ -123,15 +121,15 @@ def pdf(pages: Sequence[Page]) -> bytes:
     stream = DecodedStreamObject()
     stream.set_data(b"\n".join(_draw(mark) for mark in marks))
     page.replace_contents(stream.flate_encode())
-  # A fixed /ID keeps reruns byte for byte the same.
-  writer._ID = ArrayObject((TextStringObject("reader-cv"), TextStringObject("reader-cv")))  # pyright: ignore[reportPrivateUsage]
   output = BytesIO()
   writer.write(output)
   return output.getvalue()
 
 
-def lines(x: float, top: float, texts: Iterable[str], **style: float) -> tuple[Text, ...]:
-  return tuple(Text(x, top - n * LEADING, text, **style) for n, text in enumerate(texts))
+def lines(
+  x: float, top: float, texts: Iterable[str], size: float = 10, gray: float = 0
+) -> tuple[Text, ...]:
+  return tuple(Text(x, top - n * LEADING, text, size, gray) for n, text in enumerate(texts))
 
 
 HEADER = (
@@ -148,7 +146,7 @@ WEAK = lines(
     "EXPERIENCE",
     "Support intern, Synthetic Retail Co. (10 weeks)",
     "Answered customer emails and tagged tickets by topic.",
-    "Updated two help-centre articles with new screenshots.",
+    "Updated two help-center articles with new screenshots.",
     "EDUCATION",
     "Diploma in business administration, 2025",
     "SKILLS",
