@@ -1,6 +1,6 @@
-"""The tenancy tables, as migration 0001 creates them, for SQLAlchemy Core queries."""
+"""The tenancy tables, as migrations 0001 and 0006 create them, for SQLAlchemy Core queries."""
 
-from sqlalchemy import Column, DateTime, ForeignKeyConstraint, MetaData, Table, Text, func
+from sqlalchemy import Boolean, Column, DateTime, ForeignKeyConstraint, MetaData, Table, Text, func
 
 metadata = MetaData()
 
@@ -10,6 +10,7 @@ tenants = Table(
   Column("id", Text, primary_key=True),
   Column("name", Text, nullable=False),
   Column("kind", Text, nullable=False),
+  Column("ai_scoring_enabled", Boolean, nullable=False),
 )
 
 client_pods = Table(

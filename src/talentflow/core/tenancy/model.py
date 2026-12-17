@@ -112,4 +112,12 @@ class AssignmentScope:
   assignment: AssignmentId
 
 
-type Scope = RecruiterScope | ShortlistScope | AssignmentScope
+@dataclass(frozen=True)
+class AdminScope:
+  """A Tenant's Admin: the whole Tenant's screening queue and switches, but no Client Pods and no
+  Clearance, so no Candidate, CV, Evaluation or Disposition row."""
+
+  tenant: TenantId
+
+
+type Scope = RecruiterScope | ShortlistScope | AssignmentScope | AdminScope

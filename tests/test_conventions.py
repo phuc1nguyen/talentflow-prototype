@@ -30,6 +30,7 @@ CONTEXT_SQL = (
   "app.clearance",
   "app.shortlist_id",
   "app.assignment_id",
+  "app.admin",
 )
 
 
