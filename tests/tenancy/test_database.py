@@ -85,3 +85,23 @@ def test_a_login_with_bypassrls_is_refused(postgres: Postgres) -> None:
 
   with pytest.raises(ValueError, match="row-level security would not apply"):
     Database(url)
+
+
+@pytest.mark.parametrize(
+  "definer_owner",
+  ["talentflow_lock_reader", "talentflow_directory_reader", "talentflow_panel_reader"],
+)
+def test_a_login_in_a_definer_functions_owner_role_is_refused(
+  postgres: Postgres, definer_owner: str
+) -> None:
+  login = f"talentflow_in_{definer_owner.removeprefix('talentflow_')}"
+  with postgres.bypassing_rls() as superuser:
+    superuser.execute(
+      sqlalchemy.text(
+        f"CREATE ROLE {login} LOGIN PASSWORD '{PASSWORD}' IN ROLE talentflow_app, {definer_owner}"
+      )
+    )
+  url = postgres.app_url.replace("talentflow_tester:", f"{login}:")
+
+  with pytest.raises(ValueError, match="no role that owns a definer function"):
+    Database(url)

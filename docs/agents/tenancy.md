@@ -46,7 +46,8 @@ and never name a setting: `tests/test_conventions.py` fails on both outside
 `adapters/postgres/__init__.py`. Transactions use read committed.
 
 `Database` requires a non-owner login with inherited `talentflow_app` privileges. It rejects
-privileged logins, including superusers and roles with BYPASSRLS or CREATEROLE.
+privileged logins, including superusers and roles with BYPASSRLS or CREATEROLE, and any member of
+a role that owns a definer function, such as `talentflow_panel_reader`.
 
 Tenancy's own tables are described for SQLAlchemy Core in `adapters/postgres/tenancy/tables.py`.
 Only tenancy's adapters and tests import it; another module reaches Client Pods and Exclusivity

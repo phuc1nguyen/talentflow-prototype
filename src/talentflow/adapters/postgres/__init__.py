@@ -42,6 +42,12 @@ LOGIN_PERMISSIONS = sqlalchemy.text(
         AND pg_has_role(relation.relowner, 'MEMBER')
     )
     AND NOT EXISTS (
+      SELECT FROM pg_proc AS function
+      JOIN pg_namespace AS namespace ON namespace.oid = function.pronamespace
+      WHERE namespace.nspname IN ('public', 'app') AND function.prosecdef
+        AND pg_has_role(function.proowner, 'MEMBER')
+    )
+    AND NOT EXISTS (
       SELECT FROM pg_roles AS role
       WHERE (role.rolsuper OR role.rolbypassrls OR role.rolcreaterole OR role.rolcreatedb)
         AND pg_has_role(role.oid, 'MEMBER')
@@ -82,7 +88,8 @@ class Database:
   def __init__(self, database_url: str) -> None:
     """`database_url` logs in as a member of `talentflow_app`, never as the schema owner.
 
-    A login that is a superuser or has BYPASSRLS skips every policy, so it raises `ValueError`.
+    A login that is a superuser or has BYPASSRLS skips every policy, and a member of a definer
+    function's owner can act as that owner, so either raises `ValueError`.
     """
     self._engine = sqlalchemy.create_engine(
       sqlalchemy_url(database_url),
@@ -100,7 +107,10 @@ class Database:
           " apply; log in as a member of talentflow_app"
         )
       if not is_app_login:
-        raise ValueError("The database login must be a non-owner member of talentflow_app")
+        raise ValueError(
+          "The database login must be a non-owner member of talentflow_app and of no role that"
+          " owns a definer function"
+        )
     except Exception:
       self._engine.dispose()
       raise
