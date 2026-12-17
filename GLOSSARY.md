@@ -24,6 +24,10 @@ _Avoid_: Access level, tier (for a recruiter), permission
 A Client Pod's exclusive right to work a candidate; other pods see the candidate marked locked, with only its id, skills, seniority and the date the lock was taken.
 _Avoid_: Reservation, claim, hold
 
+**AI scoring switch**:
+A Tenant's on or off setting, held by its Admin; while it is off, that Tenant's CVs go to manual triage with no model call and no score, and the other Tenant is unaffected.
+_Avoid_: Kill switch (in code), feature flag, AI toggle
+
 ## Hiring
 
 **Recruiter**:

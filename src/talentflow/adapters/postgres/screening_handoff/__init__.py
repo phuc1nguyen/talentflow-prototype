@@ -3,15 +3,19 @@
 Intake admits a consented CV and asks for a Screening Job through its `ScreeningHandoff` port;
 `BoundScreeningHandoff` inserts that job on the upload's connection and reports it queued once the
 upload commits. Screening reads its input through its `ScreeningInputs` port, and the Candidate
-and Requisition its pages show through its `JobSubjects` port; `HandedOffInputs` and
-`HandedOffSubjects` answer from Intake's `Candidates` port.
+and Requisition its pages show through its `JobSubjects` port. `HandedOffInputs` reads the
+consented CV and the Tenant's AI scoring switch in one transaction, and `HandedOffSubjects`
+answers from Intake's `Candidates` port.
 """
 
 from collections.abc import Callable, Collection, Mapping
 
 from sqlalchemy import Connection
 
+from talentflow.adapters.postgres import Database
+from talentflow.adapters.postgres.intake.store import BoundCandidates
 from talentflow.adapters.postgres.screening import BoundJobQueue
+from talentflow.adapters.postgres.tenancy.switch import ai_scoring_enabled
 from talentflow.core.intake.ports import Candidates, ScreeningRequest
 from talentflow.core.screening.events import job_queued
 from talentflow.core.screening.inference import Criterion, EvaluationPolicy
@@ -51,11 +55,13 @@ def hand_off_to_screening(events: EventSink) -> Callable[[Connection], BoundScre
 
 
 class HandedOffInputs:
-  def __init__(self, candidates: Candidates) -> None:
-    self._candidates = candidates
+  def __init__(self, database: Database) -> None:
+    self._database = database
 
   def load(self, scope: RecruiterScope, job: JobId) -> ScreeningInput | None:
-    cv = self._candidates.consented_cv(scope, job)
+    with self._database.transaction(scope) as connection:
+      cv = BoundCandidates(connection).consented_cv(job)
+      enabled = ai_scoring_enabled(connection, scope.tenant)
     if cv is None:
       return None
     policy = EvaluationPolicy(
@@ -66,7 +72,12 @@ class HandedOffInputs:
       ),
     )
     return ScreeningInput(
-      pdf=cv.pdf, name=cv.name, policy=policy, requisition=cv.requisition, tier=cv.tier
+      pdf=cv.pdf,
+      name=cv.name,
+      policy=policy,
+      requisition=cv.requisition,
+      tier=cv.tier,
+      ai_scoring_enabled=enabled,
     )
 
 

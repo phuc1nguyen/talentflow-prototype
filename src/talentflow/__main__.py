@@ -20,6 +20,7 @@ from talentflow.adapters.http.scorecards import configure_scorecards
 from talentflow.adapters.http.screening import configure_screening
 from talentflow.adapters.http.sharing import configure_sharing
 from talentflow.adapters.http.telemetry import configure_telemetry
+from talentflow.adapters.http.tenancy import configure_tenancy
 from talentflow.adapters.identity.tokens import JwtTokenVerifier, KeySet, SigningKey
 from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.inference.screening.openrouter import OpenRouterInference
@@ -36,6 +37,7 @@ from talentflow.adapters.postgres.screening_handoff import (
 from talentflow.adapters.postgres.sharing import SharingStore
 from talentflow.adapters.postgres.shortlists import PostgresApprovedShortlists
 from talentflow.adapters.postgres.shortlists.approval import PostgresShortlistApprovals
+from talentflow.adapters.postgres.tenancy.switch import PostgresAiScoringSwitch
 from talentflow.adapters.telemetry.guarded import GuardedSink
 from talentflow.adapters.telemetry.json_lines import JsonLinesSink
 from talentflow.config import Settings
@@ -135,6 +137,7 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
     guest_key=guest_key,
   )
   configure_telemetry(app, settings.telemetry_path)
+  configure_tenancy(app, PostgresAiScoringSwitch(database, events))
   return app
 
 
@@ -178,7 +181,7 @@ def _run_screening_worker(settings: Settings, argv: list[str]) -> int:
   try:
     with _telemetry(settings.telemetry_path) as sink:
       events = GuardedSink(sink)
-      inputs = HandedOffInputs(IntakeStore(database, hand_off_to_screening(events)))
+      inputs = HandedOffInputs(database)
       queue = PostgresJobQueue(database)
       return run_worker(queue, inputs, screening_route(settings), options, events)
   finally:

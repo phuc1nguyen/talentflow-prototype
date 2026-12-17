@@ -37,11 +37,15 @@ class ScreeningInput:
   policy: EvaluationPolicy
   requisition: RequisitionId
   tier: ConfidentialityTier
+  ai_scoring_enabled: bool
+  """The Tenant's AI scoring switch, read with the CV, so a job loaded after it went off is
+  triaged."""
 
 
 class ScreeningInputs(Protocol):
   def load(self, scope: RecruiterScope, job: JobId) -> ScreeningInput | None:
-    """Read the job's consented CV and frozen Requisition policy in a scoped transaction."""
+    """Read the job's consented CV, frozen Requisition policy and the Tenant's AI scoring switch
+    in one scoped transaction."""
     ...
 
 
@@ -66,6 +70,17 @@ def screen(inference: Inference, pages: tuple[str, ...], policy: EvaluationPolic
   return job_outcome(infer(inference, pages, policy))
 
 
+def _screened(
+  data: ScreeningInput | None, processor: Callable[[ScreeningInput], Screened]
+) -> Screened:
+  """While the Tenant's AI scoring is off, the CV reaches neither Redaction nor a model."""
+  if data is None:
+    return TriageReason.input_unavailable
+  if not data.ai_scoring_enabled:
+    return TriageReason.ai_disabled
+  return processor(data)
+
+
 def run_once(
   queue: JobQueue,
   inputs: ScreeningInputs,
@@ -84,7 +99,7 @@ def run_once(
       events.emit(job_exhausted(exhausted))
     case ClaimedJob() as claim:
       data = inputs.load(claim.scope, claim.id)
-      screened = TriageReason.input_unavailable if data is None else processor(data)
+      screened = _screened(data, processor)
       if queue.finish(claim, job_outcome(screened)):
         requisition = data.requisition if data is not None else None
         events.emit(job_screened(claim, requisition, screened))

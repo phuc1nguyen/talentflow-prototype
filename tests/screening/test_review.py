@@ -26,14 +26,13 @@ from support import ACTORS, APP_LOGIN, SAMPLE_CVS, Postgres
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
 from talentflow.adapters.inference.screening.mock import MODEL, DeterministicInference
 from talentflow.adapters.postgres import Database
-from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import (
   BoundScreeningApprovals,
   PostgresJobQueue,
   PostgresScreeningReview,
 )
 from talentflow.adapters.postgres.screening.tables import approvals, dispositions
-from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand_off_to_screening
+from talentflow.adapters.postgres.screening_handoff import HandedOffInputs
 from talentflow.adapters.postgres.shortlists.seed import seed_stage05
 from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.screening.inference import LOCAL, EvaluationPolicy, Reply, Scored
@@ -57,7 +56,7 @@ def _poll(database: Database, worker: str) -> None:
   assert (
     run_worker(
       queue,
-      HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink()))),
+      HandedOffInputs(database),
       lambda _tier: DeterministicInference(),
       worker_options(["--scope", worker, "--once"]),
       MemorySink(),
@@ -515,7 +514,7 @@ def test_the_server_requires_a_20_character_rationale_for_low_and_insufficient_b
   _, url = _submit(browser, SI_SHARE, HIGH, 1)
   run_worker(
     PostgresJobQueue(database),
-    HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink()))),
+    HandedOffInputs(database),
     lambda _tier: CitesOnly(*cited),
     worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
     MemorySink(),

@@ -28,9 +28,8 @@ from support import ACTORS, APP_LOGIN, Postgres
 from talentflow.adapters.cli.screening.worker import run_worker, worker_options
 from talentflow.adapters.inference.screening.mock import DeterministicInference
 from talentflow.adapters.postgres import Database
-from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
-from talentflow.adapters.postgres.screening_handoff import HandedOffInputs, hand_off_to_screening
+from talentflow.adapters.postgres.screening_handoff import HandedOffInputs
 from talentflow.adapters.postgres.shortlists import (
   BoundApprovedShortlists,
   PostgresApprovedShortlists,
@@ -338,7 +337,7 @@ def _start_live_review(client: TestClient, database: Database, filename: str) ->
   assert (
     run_worker(
       queue,
-      HandedOffInputs(IntakeStore(database, hand_off_to_screening(MemorySink()))),
+      HandedOffInputs(database),
       lambda _tier: DeterministicInference(),
       worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
       MemorySink(),

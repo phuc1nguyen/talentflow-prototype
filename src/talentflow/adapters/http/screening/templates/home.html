@@ -4,6 +4,7 @@
 {% block title %}Screening{% endblock %}
 {% block content %}
 <h1>Screening</h1>
+{% include "_ai_scoring_notice.html" %}
 {% if jobs %}
 <p class="muted">{{ shown | length }} of {{ jobs | length }} Screening Jobs in your scope</p>
 <nav class="filter-chips" aria-label="Filter by Band or job state">
