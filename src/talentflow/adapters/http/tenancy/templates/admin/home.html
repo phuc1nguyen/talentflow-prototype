@@ -3,4 +3,20 @@
 {% block content %}
 <h1>{{ tenant.name }}</h1>
 <p class="muted">You are this Tenant's Admin. You see every Client Pod's screening jobs and events in {{ tenant.name }}, and no Candidate, CV, Evaluation or Disposition.</p>
+{% if ai_scoring_enabled is not none %}
+<section class="ai-switch" aria-labelledby="ai-scoring-heading">
+  <h2 id="ai-scoring-heading">AI scoring</h2>
+  {% if ai_scoring_enabled %}
+  <p><span class="badge status-info"><span class="dot" aria-hidden="true"></span>On</span> The worker redacts each new CV and asks the model for an Evaluation.</p>
+  <form method="post" action="{{ url_for('switch_ai_scoring') }}">
+    <button type="submit" name="ai_scoring" value="off">Turn AI scoring off</button>
+  </form>
+  {% else %}
+  <p><span class="badge status-alert"><span class="dot" aria-hidden="true"></span>Off</span> Every new or queued CV in {{ tenant.name }} goes to manual triage as <code>ai_disabled</code>, with no Redaction and no model call. The other Tenant is not affected.</p>
+  <form method="post" action="{{ url_for('switch_ai_scoring') }}">
+    <button type="submit" name="ai_scoring" value="on">Turn AI scoring on</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
 {% endblock %}

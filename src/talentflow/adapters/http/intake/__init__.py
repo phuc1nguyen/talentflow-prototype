@@ -15,6 +15,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from talentflow.adapters.http.auth import RecruiterAuth, SignedInRecruiter
 from talentflow.adapters.http.intake.samples import SAMPLES
 from talentflow.adapters.http.pages import RecruiterPages
+from talentflow.adapters.http.tenancy import ai_scoring_off
 from talentflow.adapters.postgres.intake.store import IntakeStore
 from talentflow.core.identity import Recruiter
 from talentflow.core.intake.model import (
@@ -74,6 +75,7 @@ def _home(
     samples=SAMPLES.values(),
     real_model=intake.real_model,
     error=error,
+    ai_scoring_off=ai_scoring_off(request, recruiter.scope),
   )
 
 
@@ -81,7 +83,7 @@ def _home(
 def home(request: Request, recruiter: SignedInRecruiter) -> HTMLResponse:
   intake = _intake(request)
   if intake is None or recruiter is None:
-    return pages.render(request, "home.html", requisitions=None)
+    return pages.render(request, "home.html", requisitions=None, ai_scoring_off=False)
   return _home(request, intake, recruiter)
 
 

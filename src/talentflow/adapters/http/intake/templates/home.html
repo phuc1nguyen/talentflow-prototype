@@ -2,6 +2,7 @@
 {% block title %}Intake{% endblock %}
 {% block content %}
 <h1>Intake</h1>
+{% include "_ai_scoring_notice.html" %}
 {% if requisitions is none %}
 <p>Requisitions and Candidates will appear here.</p>
 {% elif not requisitions %}

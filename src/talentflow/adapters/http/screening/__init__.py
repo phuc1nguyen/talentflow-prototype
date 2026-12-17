@@ -11,6 +11,7 @@ from starlette.datastructures import FormData
 from talentflow.adapters.http.auth import RecruiterAuth, SignedInRecruiter
 from talentflow.adapters.http.pages import AUTH_HEADERS, RecruiterPages
 from talentflow.adapters.http.screening.evidence import evidence_view
+from talentflow.adapters.http.tenancy import ai_scoring_off
 from talentflow.adapters.postgres.screening import PostgresJobQueue, PostgresScreeningReview
 from talentflow.core.identity import Recruiter
 from talentflow.core.screening.model import Band
@@ -105,6 +106,7 @@ def home(
     state_filter=state,
     bands=tuple(Band),
     states=_STATE_FILTERS,
+    ai_scoring_off=ai_scoring_off(request, recruiter.scope if recruiter else None),
   )
 
 
