@@ -115,16 +115,16 @@ signs it from the grant row when it shows the links.
 | `GET /scorecards/` | Recruiter | Panels in reach, with progress or Revealed. |
 | `GET /scorecards/new` | Recruiter | Pick a Candidate from `PanelSources.candidates`; one Reviewer label per line. The form carries a fresh operation key. |
 | `POST /scorecards/` | Recruiter | Create the Panel, then 303 to its page. A form to fix renders again with 422 and the input kept. |
-| `GET /scorecards/{panel}` | Recruiter | Who submitted, and nothing else, until the Reveal. Then the owner sees every Scorecard, "did not submit" for the rest, the Debrief form and the history; another Recruiter sees only that it is revealed. |
+| `GET /scorecards/{panel}` | Recruiter | Who submitted, and for the owner the unexpired Reviewer links, until the Reveal. Then the owner sees every Scorecard, "did not submit" for the rest, the Debrief form and the history; another Recruiter sees only that it is revealed. |
 | `POST /scorecards/{panel}/close` | owner | Close early, then 303 back. Anyone else gets 403. |
 | `POST /scorecards/{panel}/debrief` | owner | Record a Debrief, `supersedes` the current one's id, then 303 back. A stale form is 409; the same form sent twice is one Debrief. |
 | `GET /guest/scorecards/{token}` | Reviewer | The guest-redacted pages and the Rubric with all five anchors, and the form; after submitting, their own Scorecard read-only. |
 | `POST /guest/scorecards/{token}` | Reviewer | Submit, then 303 back. |
 
 Create is post-redirect-get, and the operation key makes a second press of Create the same Panel.
-The Reviewer links show once: `POST /scorecards/` sets a short-lived `talentflow_new_panel` cookie
-naming the Panel, and its next page view for the owner, while it is collecting, shows each link
-with a Copy button (`static/copy.js`) and clears the cookie. A refresh shows no link.
+The owner's Panel page shows each Reviewer's link with a Copy button (`static/copy.js`) while the
+Panel is collecting and that grant is unexpired. No other Recruiter sees a link, and after the
+Reveal nobody does.
 
 Every guest request verifies the token, then calls `GuestPanels.open` under the token's
 `AssignmentScope`. An expired token or grant renders the unavailable page with 410, an unknown or

@@ -115,15 +115,19 @@ class Panel:
   links: dict[str, str]
 
 
+def _links(page: Response) -> dict[str, str]:
+  labels = re.findall(r'<label for="link-\d+">([^<]+)</label>', page.text)
+  links = [html.unescape(link).removeprefix(ORIGIN) for link in LINK.findall(page.text)]
+  return dict(zip(labels, links, strict=True))
+
+
 def _new_panel(recruiter: TestClient) -> Panel:
   created = _create(recruiter)
   assert created.status_code == 303
   path = created.headers["location"]
   page = recruiter.get(path)
-  labels = re.findall(r'<label for="link-\d+">([^<]+)</label>', page.text)
-  links = [html.unescape(link).removeprefix(ORIGIN) for link in LINK.findall(page.text)]
   assert '<button type="button" class="secondary" data-copy="link-1">Copy</button>' in page.text
-  return Panel(path, dict(zip(labels, links, strict=True)))
+  return Panel(path, _links(page))
 
 
 def _rate(value: int, reason: str) -> dict[str, str]:
@@ -160,7 +164,8 @@ def test_a_reviewer_scores_blind_and_only_the_owner_sees_the_revealed_scorecards
   owner = demo.browser("SI_RECRUITER")
   panel = _new_panel(owner)
   assert set(panel.links) == {"Risk lead", "Hiring manager"}
-  assert "Reviewer links" not in owner.get(panel.path).text
+  assert _links(owner.get(panel.path)) == panel.links
+  assert "Reviewer links" not in demo.colleague().get(panel.path).text
   risk, hiring = demo.browser(), demo.browser()
 
   assert _submit(hiring, panel.links["Hiring manager"], 2, "Peer reason marker").status_code == 303
@@ -186,6 +191,7 @@ def test_a_reviewer_scores_blind_and_only_the_owner_sees_the_revealed_scorecards
 
   revealed = owner.get(panel.path)
   assert "Own reason marker" in revealed.text and "Peer reason marker" in revealed.text
+  assert "Reviewer links" not in revealed.text
   assert "Record Debrief" in revealed.text
   colleague = demo.colleague().get(panel.path)
   assert colleague.status_code == 200 and "Revealed" in colleague.text
@@ -218,7 +224,8 @@ def test_each_guest_route_refuses_the_other_routes_token(demo: Demo, token_keys:
 def test_an_expired_token_or_grant_is_refused_with_410(
   demo: Demo, postgres: Postgres, token_keys: TokenKeys
 ) -> None:
-  panel = _new_panel(demo.browser("SI_RECRUITER"))
+  owner = demo.browser("SI_RECRUITER")
+  panel = _new_panel(owner)
   link = panel.links["Risk lead"]
   now = datetime.now(UTC)
   expired_token = sign_claims(
@@ -246,6 +253,7 @@ def test_an_expired_token_or_grant_is_refused_with_410(
     )
   _assert_guest_page(guest.get(link), 410)
   _assert_guest_page(_submit(guest, link, 3, "Too late"), 410)
+  assert set(_links(owner.get(panel.path))) == {"Hiring manager"}
   forged = sign_claims(
     token_keys.guest,
     {

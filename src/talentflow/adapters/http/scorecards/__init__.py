@@ -3,13 +3,14 @@ early, and record its Debrief once revealed."""
 
 import secrets
 from collections.abc import Mapping
+from datetime import UTC, datetime
 
 from fastapi import HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
 
-from talentflow.adapters.http.auth import RecruiterAuth, SignedInRecruiter, set_browser_cookie
+from talentflow.adapters.http.auth import RecruiterAuth, SignedInRecruiter
 from talentflow.adapters.http.pages import RecruiterPages
 from talentflow.adapters.http.scorecards.guest import guest as guest
 from talentflow.adapters.http.scorecards.wiring import Scorecards, scorecards_of
@@ -33,9 +34,6 @@ from talentflow.core.scorecards.model import (
 from talentflow.core.tenancy import AssignmentScope, CandidateId, SourceShortlistId
 
 pages = RecruiterPages(__name__, label="Scorecards")
-# Names the Panel just created, so its Reviewer links show on the next page view and never again.
-NEW_PANEL_COOKIE = "talentflow_new_panel"
-NEW_PANEL_SECONDS = 300
 CREATE_FIELDS = frozenset({"operation_key", "candidate", "reviewers"})
 DEBRIEF_FIELDS = frozenset({"decision", "reason", "supersedes"})
 CREATE_ERRORS = {
@@ -132,10 +130,7 @@ async def create(request: Request, recruiter: RecruiterAuth) -> Response:
     return await run_in_threadpool(
       _new_form, request, scorecards, recruiter, entered=entered, error=created, code=code
     )
-  panel = created.panel.value
-  response = RedirectResponse(f"/scorecards/{panel}", status.HTTP_303_SEE_OTHER)
-  set_browser_cookie(request, response, NEW_PANEL_COOKIE, panel, max_age=NEW_PANEL_SECONDS)
-  return response
+  return RedirectResponse(f"/scorecards/{created.panel.value}", status.HTTP_303_SEE_OTHER)
 
 
 def _panel_id(panel: str) -> PanelId:
@@ -155,7 +150,8 @@ def _view(scorecards: Scorecards, recruiter: Recruiter, panel: str) -> PanelView
 def _links(
   request: Request, scorecards: Scorecards, recruiter: Recruiter, view: PanelView
 ) -> dict[str, str]:
-  """Each Reviewer's link, signed as it was issued: the grant's own issue and expiry times."""
+  """Each unexpired grant's link, signed as issued: the grant's own issue and expiry times."""
+  now = datetime.now(UTC)
   return {
     assignment.reviewer_label: str(
       request.url_for(
@@ -169,6 +165,7 @@ def _links(
       )
     )
     for assignment in view.assignments
+    if assignment.expires_at > now
   }
 
 
@@ -182,12 +179,7 @@ def _render_panel(
   code: int = status.HTTP_200_OK,
 ) -> HTMLResponse:
   owner = view.owner == recruiter.actor
-  new_panel = request.cookies.get(NEW_PANEL_COOKIE) == view.id.value
-  links = (
-    _links(request, scorecards, recruiter, view)
-    if new_panel and owner and view.reveal is None
-    else {}
-  )
+  links = _links(request, scorecards, recruiter, view) if owner and view.reveal is None else {}
   revealed = view.revealed if isinstance(view.revealed, Revealed) else None
   response = pages.render(
     request,
@@ -200,8 +192,6 @@ def _render_panel(
     error=error,
   )
   response.status_code = code
-  if new_panel:
-    response.delete_cookie(NEW_PANEL_COOKIE, httponly=True, samesite="strict")
   return response
 
 
