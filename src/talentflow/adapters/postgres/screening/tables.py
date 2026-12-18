@@ -22,6 +22,7 @@ jobs = Table(
   Column("lease_expires_at", DateTime(timezone=True)),
   Column("triage_reason", Text),
   Column("created_at", DateTime(timezone=True), nullable=False),
+  Column("scoring_model", Text, nullable=False),
 )
 
 evaluations = Table(
