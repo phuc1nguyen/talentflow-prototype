@@ -45,6 +45,9 @@ from talentflow.adapters.postgres.tenancy.switch import PostgresAiScoringSwitch
 from talentflow.adapters.telemetry.guarded import GuardedSink
 from talentflow.adapters.telemetry.json_lines import JsonLinesSink
 from talentflow.config import Settings
+from talentflow.core.screening.inference import Inference
+from talentflow.core.screening.model import ScoringModel
+from talentflow.core.screening.worker import ScreeningInput
 from talentflow.core.telemetry import EventSink
 from talentflow.core.tenancy import ConfidentialityTier
 
@@ -163,16 +166,22 @@ def main() -> None:
 
 
 def screening_route(settings: Settings) -> InferenceRoute:
-  """Tier 3 or higher never leaves the process; without `OPENROUTER_API_KEY`, nothing does."""
+  """Only a job that asked for the real model leaves the process, and never at Tier 3 or higher;
+  without `OPENROUTER_API_KEY`, nothing does."""
   local = DeterministicInference()
   if settings.openrouter_api_key is None:
-    return lambda _tier: local
+    return lambda _data: local
   external = OpenRouterInference(
     settings.openrouter_api_key.get_secret_value(),
     settings.openrouter_model,
     settings.openrouter_spend_limit_usd,
   )
-  return lambda tier: local if tier >= ConfidentialityTier.exec_band_l9 else external
+
+  def route(data: ScreeningInput) -> Inference:
+    sends = data.model is ScoringModel.real and data.tier < ConfidentialityTier.exec_band_l9
+    return external if sends else local
+
+  return route
 
 
 def _run_screening_worker(settings: Settings, argv: list[str]) -> int:

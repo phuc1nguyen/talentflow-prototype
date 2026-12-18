@@ -9,6 +9,7 @@ from sqlalchemy import Connection, and_, func, insert, or_, select, update
 
 from talentflow.adapters.postgres import Database
 from talentflow.adapters.postgres.screening.tables import evaluations, jobs
+from talentflow.core.screening.model import ScoringModel
 from talentflow.core.screening.queue import (
   ClaimedJob,
   ExhaustedJob,
@@ -45,6 +46,7 @@ class BoundJobQueue:
     tier: ConfidentialityTier,
     candidate: CandidateId,
     requester: ActorId,
+    model: ScoringModel,
   ) -> JobId:
     job = JobId(f"job_{uuid4().hex}")
     self._connection.execute(
@@ -59,9 +61,14 @@ class BoundJobQueue:
         requester_clearance=scope.clearance.value,
         status=JobState.queued,
         attempt=0,
+        scoring_model=model,
       )
     )
     return job
+
+  def scoring_model(self, job: JobId) -> ScoringModel | None:
+    model = self._connection.scalar(select(jobs.c.scoring_model).where(jobs.c.id == job.value))
+    return ScoringModel(model) if model is not None else None
 
 
 class PostgresJobQueue:

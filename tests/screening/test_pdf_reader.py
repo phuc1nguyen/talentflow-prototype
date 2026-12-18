@@ -54,7 +54,7 @@ from talentflow.core.screening.inference import (
   Reply,
   locate,
 )
-from talentflow.core.screening.model import Band
+from talentflow.core.screening.model import Band, ScoringModel
 from talentflow.core.screening.queue import JobOutcome, TriageReason
 from talentflow.core.screening.worker import ScreeningInput
 from talentflow.core.tenancy import ConfidentialityTier
@@ -99,10 +99,12 @@ def screen(
   content: bytes, inference: DeterministicInference, events: MemorySink | None = None
 ) -> JobOutcome:
   queue = ProbeQueue(job=CLAIM)
-  data = ScreeningInput(content, NAME, POLICY, REQUISITION, ConfidentialityTier.standard, True)
+  data = ScreeningInput(
+    content, NAME, POLICY, REQUISITION, ConfidentialityTier.standard, True, ScoringModel.mock
+  )
   options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
   sink = events if events is not None else MemorySink()
-  assert run_worker(queue, ProbeInputs(data), lambda _tier: inference, options, sink) == 0
+  assert run_worker(queue, ProbeInputs(data), lambda _data: inference, options, sink) == 0
   (outcome,) = queue.outcomes
   return outcome
 

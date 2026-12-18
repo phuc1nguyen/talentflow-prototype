@@ -108,3 +108,10 @@ class RequisitionChoice:
 class IntakeFailure(StrEnum):
   unavailable = "unavailable"
   conflict = "conflict"
+
+
+class ModelChoice(StrEnum):
+  """Which model Intake asks Screening to score a CV with."""
+
+  mock = "mock"
+  real = "real"

@@ -45,6 +45,7 @@ from talentflow.adapters.postgres.shortlists.seed_input import (
 )
 from talentflow.adapters.telemetry.memory import MemorySink
 from talentflow.core.screening.inference import Criterion, EvaluationPolicy, Reply, Scored, score
+from talentflow.core.screening.model import ScoringModel
 from talentflow.core.screening.queue import TriageReason
 from talentflow.core.screening.worker import ScreeningInput
 from talentflow.core.tenancy import ConfidentialityTier, JobId, RecruiterScope, RequisitionId
@@ -154,13 +155,15 @@ def test_worker_calls_the_evaluator_only_with_model_safe_pdf_text(refused: bool)
   pdf = fixture_bytes("model-refused" if refused else "si-high")
   queue = ProbeQueue(job=CLAIM)
   inputs = ProbeInputs(
-    ScreeningInput(pdf, NAME, POLICY, REQUISITION, ConfidentialityTier.standard, True)
+    ScreeningInput(
+      pdf, NAME, POLICY, REQUISITION, ConfidentialityTier.standard, True, ScoringModel.mock
+    )
   )
   assert (
     worker.run_worker(
       queue,
       inputs,
-      lambda _tier: Observed(),
+      lambda _data: Observed(),
       worker.worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
       MemorySink(),
     )
@@ -374,7 +377,13 @@ def test_pilot_scope_controls_with_the_non_owner_app_login(
     assert inputs.load(blocked_scope, high_job) is None
   model_data = inputs.load(BANK_HIGH, high_job)
   assert model_data == ScreeningInput(
-    high_bytes, NAME, POLICY, RequisitionId(CB_SCREEN), ConfidentialityTier.exec_band_l9, True
+    high_bytes,
+    NAME,
+    POLICY,
+    RequisitionId(CB_SCREEN),
+    ConfidentialityTier.exec_band_l9,
+    True,
+    ScoringModel.mock,
   )
   assert "exec_band_L9" not in "\n".join(extracted(high_bytes))
 

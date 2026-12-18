@@ -40,7 +40,7 @@ from talentflow.core.screening.inference import (
   UnusableReason,
   Usage,
 )
-from talentflow.core.screening.model import Band
+from talentflow.core.screening.model import Band, ScoringModel
 from talentflow.core.screening.queue import ClaimedJob, JobOutcome, JobState, TriageReason
 from talentflow.core.screening.worker import ScreeningInput
 from talentflow.core.tenancy import (
@@ -138,13 +138,19 @@ def screen_pdf(
   queue = ProbeQueue(job=CLAIM)
   inputs = ProbeInputs(
     ScreeningInput(
-      pdf, NAME.for_redaction(), POLICY, REQUISITION, ConfidentialityTier.standard, True
+      pdf,
+      NAME.for_redaction(),
+      POLICY,
+      REQUISITION,
+      ConfidentialityTier.standard,
+      True,
+      ScoringModel.mock,
     )
   )
   options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
   inference = inference or DeterministicInference()
 
-  assert run_worker(queue, inputs, lambda _tier: inference, options, MemorySink()) == 0
+  assert run_worker(queue, inputs, lambda _data: inference, options, MemorySink()) == 0
   (outcome,) = queue.outcomes
   return outcome
 
@@ -282,7 +288,7 @@ def test_worker_once_polls_all_scopes_even_if_one_fails(
   )
 
   result = run_worker(
-    queue, ProbeInputs(), lambda _tier: DeterministicInference(), options, MemorySink()
+    queue, ProbeInputs(), lambda _data: DeterministicInference(), options, MemorySink()
   )
   captured = capsys.readouterr()
 

@@ -75,7 +75,7 @@ def poll(postgres: Postgres, events: MemorySink) -> None:
     queue, inputs = PostgresJobQueue(database), HandedOffInputs(database)
     mock = DeterministicInference()
     options = worker_options(BOTH_TENANTS)
-    assert run_worker(queue, inputs, lambda _tier: mock, options, events) == 0
+    assert run_worker(queue, inputs, lambda _data: mock, options, events) == 0
   finally:
     database.dispose()
 

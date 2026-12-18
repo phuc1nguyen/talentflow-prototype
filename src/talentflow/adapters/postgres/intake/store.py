@@ -19,6 +19,7 @@ from talentflow.adapters.postgres.intake.tables import (
 from talentflow.core.intake.model import (
   CvUpload,
   IntakeFailure,
+  ModelChoice,
   RequisitionChoice,
   valid_operation_key,
 )
@@ -210,7 +211,8 @@ class IntakeStore:
       pod = ClientPodId(requisition.pod_id) if requisition.pod_id is not None else None
       handoff = self._handoff(connection)
       job = handoff.request(
-        scope, ScreeningRequest(candidate, requisition_id, actor_id, pod, upload.tier)
+        scope,
+        ScreeningRequest(candidate, requisition_id, actor_id, pod, upload.tier, ModelChoice.mock),
       )
       recorded = connection.execute(
         insert(cv_uploads)
