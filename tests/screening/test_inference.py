@@ -101,6 +101,23 @@ def test_any_unverifiable_evidence_makes_the_whole_result_unusable(
   assert result == Unusable(reason)
 
 
+def test_citing_nothing_while_a_criterion_span_is_on_a_page_is_unusable() -> None:
+  assert verify(scored(), PAGES, POLICY) == Unusable(UnusableReason.no_evidence)
+
+
+def test_citing_nothing_on_a_cv_without_any_criterion_span_scores_insufficient() -> None:
+  pages = ("Synthetic overview", "Experience\nRetail floor supervisor")
+
+  result = verify(scored(), pages, POLICY)
+
+  assert isinstance(result, Evaluation)
+  assert (result.score, result.band, result.missing) == (
+    0.0,
+    Band.insufficient,
+    ("sql", "queue", "audit"),
+  )
+
+
 @pytest.mark.parametrize(
   ("matched", "expected"),
   [

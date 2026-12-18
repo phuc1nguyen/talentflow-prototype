@@ -504,7 +504,7 @@ class CitesOnly:
     (("sql", "queue", "audit"), 0.85, "strong", False),
     (("queue", "audit"), 0.6, "partial", False),
     (("queue",), 0.35, "low", True),
-    ((), 0.0, "insufficient", True),
+    (("audit",), 0.25, "insufficient", True),
   ],
 )
 def test_the_server_requires_a_20_character_rationale_for_low_and_insufficient_bands(

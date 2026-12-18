@@ -196,6 +196,7 @@ class FakeInference:
       TriageReason.model_evidence_not_on_page,
       id="quote-not-in-model-safe-text",
     ),
+    pytest.param(Scored((), "synthetic-model"), TriageReason.model_no_evidence, id="nothing-cited"),
     pytest.param(
       Unusable(UnusableReason.malformed), TriageReason.model_output_malformed, id="unusable"
     ),
