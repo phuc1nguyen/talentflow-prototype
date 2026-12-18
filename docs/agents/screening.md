@@ -73,7 +73,10 @@ timeout with no retries, and an in-memory spend limit per worker process. It map
 `screen` in `core/screening/worker.py` holds every adapter to the same rules. `verify` checks that
 each Evidence quote appears on its cited page of the model-safe pages after NFC normalization and
 whitespace collapsing, and that each cited criterion is in the policy. Any failed check makes the
-whole result unusable. Then `score` computes the Evaluation's score for every adapter: the points
+whole result unusable. So is a reply that cites nothing while the span of a criterion worth
+points is on a page: a real model sometimes returns no Evidence for a CV it scores strong on the next call (#95),
+so that reply goes to manual triage as `model_no_evidence`, which an Admin may retry. A reply that
+cites nothing on a CV holding no criterion span is a real no-fit and scores 0. Then `score` computes the Evaluation's score for every adapter: the points
 of the distinct criteria the Evidence cites, over the policy's total points. The core, not the
 adapter, assigns the score and the Band. An unusable result goes to manual triage with a `model_`
 reason, such as `model_evidence_not_on_page`. An unavailable result goes to manual triage as
@@ -141,9 +144,9 @@ nothing about the person. Row-level security, not the page, keeps Candidates, CV
 and Dispositions from an Admin ([tenancy](tenancy.md#the-admin-scope)).
 
 `RETRYABLE` in `core/screening/queue.py` is the one list of reasons an Admin may retry:
-`ai_disabled`, `model_unavailable` and `attempts_exhausted`. Any other reason (an unreadable PDF,
+`ai_disabled`, `model_unavailable`, `model_no_evidence` and `attempts_exhausted`. Any other reason (an unreadable PDF,
 hidden text, a Redaction refusal) would fail the same way again. The store and the page read `RETRYABLE`, and
-migration 0006's `admin_retry` policy holds the same list, so the database refuses any other
+migration 0008's `admin_retry` policy holds the same list, so the database refuses any other
 retry on its own; `tests/screening/test_tenant_queue.py` checks the two agree. Retry sets the job
 back to `queued` with `attempt = 0` and no reason, and the next poll screens it. A job that is not
 retryable answers 409. While the Tenant's AI scoring is off, the page disables Retry for

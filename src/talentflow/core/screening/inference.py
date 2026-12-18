@@ -90,6 +90,7 @@ class UnusableReason(StrEnum):
   malformed = "malformed"
   evidence_not_on_page = "evidence_not_on_page"
   unknown_criterion = "unknown_criterion"
+  no_evidence = "no_evidence"
 
 
 @dataclass(frozen=True)
@@ -262,7 +263,18 @@ def _on_page(evidence: Evidence, pages: tuple[str, ...]) -> bool:
 def verify(
   scored: Scored, pages: tuple[str, ...], policy: EvaluationPolicy
 ) -> Evaluation | Unusable:
-  """Hold any adapter's Evidence to the policy and to the pages it was sent, then score it."""
+  """Hold any adapter's Evidence to the policy and to the pages it was sent, then score it.
+
+  A reply that cites nothing while a scoring criterion's span is on a page is unusable, not a
+  score of 0: a real model sometimes returns no Evidence for a CV it scores strong on the next
+  call (#95)."""
+  if not scored.matched and any(
+    locate(criterion.span, page) is not None
+    for criterion in policy.criteria
+    if criterion.points
+    for page in pages
+  ):
+    return Unusable(UnusableReason.no_evidence)
   keys = tuple(criterion.key for criterion in policy.criteria)
   if any(evidence.criterion not in keys for evidence in scored.matched):
     return Unusable(UnusableReason.unknown_criterion)

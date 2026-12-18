@@ -163,6 +163,7 @@ def test_an_admin_can_change_no_other_tenant_column(database: Database) -> None:
     ("unreadable_pdf", 0),
     ("model_input_refused", 0),
     ("model_evidence_not_on_page", 0),
+    ("model_no_evidence", 1),
   ],
 )
 def test_the_database_lets_an_admin_retry_only_a_retryable_triage(

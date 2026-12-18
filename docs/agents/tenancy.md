@@ -90,7 +90,8 @@ opens three things to it, each keyed on `app.tenant_id()` and `app.is_admin()`:
 
 - `screening_jobs` `SELECT`: every Client Pod and Confidentiality Tier of the Tenant's jobs.
 - `screening_jobs` `UPDATE` (`admin_retry`): `USING` takes only a job in manual triage for a
-  retryable reason (`ai_disabled`, `model_unavailable`, `attempts_exhausted`), and `WITH CHECK`
+  retryable reason (`ai_disabled`, `model_unavailable`, `model_no_evidence` since migration 0008,
+  `attempts_exhausted`), and `WITH CHECK`
   lets the new row only be `queued` with `attempt = 0` and no reason. Any other write, or a retry of
   another reason, changes no row or fails.
 - `tenants` `UPDATE` of `ai_scoring_enabled` only (`admin_switch` and a column grant). A

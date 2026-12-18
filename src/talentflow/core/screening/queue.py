@@ -43,14 +43,20 @@ class TriageReason(StrEnum):
   model_score_out_of_range = "model_score_out_of_range"
   model_evidence_not_on_page = "model_evidence_not_on_page"
   model_unknown_criterion = "model_unknown_criterion"
+  model_no_evidence = "model_no_evidence"
   model_unavailable = "model_unavailable"
   attempts_exhausted = "attempts_exhausted"
 
 
 RETRYABLE = frozenset(
-  {TriageReason.ai_disabled, TriageReason.model_unavailable, TriageReason.attempts_exhausted}
+  {
+    TriageReason.ai_disabled,
+    TriageReason.model_unavailable,
+    TriageReason.model_no_evidence,
+    TriageReason.attempts_exhausted,
+  }
 )
-"""The reasons an Admin may retry; any other fails the same way again. Migration 0006's
+"""The reasons an Admin may retry; any other fails the same way again. Migration 0008's
 `admin_retry` policy holds the same list."""
 
 
@@ -97,6 +103,8 @@ def _triage(unusable: Unusable) -> TriageReason:
       return TriageReason.model_evidence_not_on_page
     case UnusableReason.unknown_criterion:
       return TriageReason.model_unknown_criterion
+    case UnusableReason.no_evidence:
+      return TriageReason.model_no_evidence
 
 
 def job_outcome(screened: Screened) -> JobOutcome:
