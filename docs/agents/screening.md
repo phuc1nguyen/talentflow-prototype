@@ -73,8 +73,8 @@ timeout with no retries, and an in-memory spend limit per worker process. It map
 `screen` in `core/screening/worker.py` holds every adapter to the same rules. `verify` checks that
 each Evidence quote appears on its cited page of the model-safe pages after NFC normalization and
 whitespace collapsing, and that each cited criterion is in the policy. Any failed check makes the
-whole result unusable. So is a reply that cites nothing while some criterion's span is on a
-page: a real model sometimes returns no Evidence for a CV it scores strong on the next call (#95),
+whole result unusable. So is a reply that cites nothing while the span of a criterion worth
+points is on a page: a real model sometimes returns no Evidence for a CV it scores strong on the next call (#95),
 so that reply goes to manual triage as `model_no_evidence`, which an Admin may retry. A reply that
 cites nothing on a CV holding no criterion span is a real no-fit and scores 0. Then `score` computes the Evaluation's score for every adapter: the points
 of the distinct criteria the Evidence cites, over the policy's total points. The core, not the

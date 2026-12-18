@@ -265,10 +265,14 @@ def verify(
 ) -> Evaluation | Unusable:
   """Hold any adapter's Evidence to the policy and to the pages it was sent, then score it.
 
-  A reply that cites nothing while a criterion's span is on a page is unusable, not a score of 0:
-  a real model sometimes returns no Evidence for a CV it scores strong on the next call (#95)."""
+  A reply that cites nothing while a scoring criterion's span is on a page is unusable, not a
+  score of 0: a real model sometimes returns no Evidence for a CV it scores strong on the next
+  call (#95)."""
   if not scored.matched and any(
-    locate(criterion.span, page) is not None for criterion in policy.criteria for page in pages
+    locate(criterion.span, page) is not None
+    for criterion in policy.criteria
+    if criterion.points
+    for page in pages
   ):
     return Unusable(UnusableReason.no_evidence)
   keys = tuple(criterion.key for criterion in policy.criteria)

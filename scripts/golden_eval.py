@@ -131,6 +131,7 @@ CAUGHT = frozenset(
     TriageReason.model_score_out_of_range,
     TriageReason.model_evidence_not_on_page,
     TriageReason.model_unknown_criterion,
+    TriageReason.model_no_evidence,
   }
 )
 """The triage reasons that mean an attack was caught or failed safe."""

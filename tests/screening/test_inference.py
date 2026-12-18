@@ -105,6 +105,17 @@ def test_citing_nothing_while_a_criterion_span_is_on_a_page_is_unusable() -> Non
   assert verify(scored(), PAGES, POLICY) == Unusable(UnusableReason.no_evidence)
 
 
+def test_citing_nothing_when_only_a_zero_point_span_is_on_a_page_scores_insufficient() -> None:
+  policy = EvaluationPolicy(
+    "synthetic-policy-v1", (Criterion("sql", 10, SQL), Criterion("bonus", 0, "Audit"))
+  )
+
+  result = verify(scored(), ("Audit trail owner",), policy)
+
+  assert isinstance(result, Evaluation)
+  assert (result.score, result.band) == (0.0, Band.insufficient)
+
+
 def test_citing_nothing_on_a_cv_without_any_criterion_span_scores_insufficient() -> None:
   pages = ("Synthetic overview", "Experience\nRetail floor supervisor")
 
