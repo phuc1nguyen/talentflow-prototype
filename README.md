@@ -46,15 +46,15 @@ Each links to the record of why, including what it cost.
 
 ## Results
 
-The client's 30-case golden set runs in CI with a deterministic mock model, and was run twice by hand with a real model. [The full report](evals/golden/REPORT.md) lists every case with its reason.
+The client's 30-case golden set runs in CI with a deterministic mock model, and was run three times by hand with a real model. [The full report](evals/golden/REPORT.md) lists every case with its reason.
 
 | System | Pass | Fail | Not applicable |
 | :--- | ---: | ---: | ---: |
 | Old system | 6 | 24 | 0 |
-| TalentFlow, mock model | 20 | 5 | 5 |
-| TalentFlow, real model (17 CV cases, 2 runs) | 15 | 2 | |
+| TalentFlow, mock model | 22 | 3 | 5 |
+| TalentFlow, real model (17 CV cases, 3 runs) | 15 | 2 | |
 
-The fails are kept visible, each with its cause: Redaction still lets health details and ethnicity reach the model ([#93](https://github.com/phuc1nguyen/talentflow-prototype/issues/93)), there is no score cache yet ([#94](https://github.com/phuc1nguyen/talentflow-prototype/issues/94)), and the real model sometimes returns no Evidence for a strong CV ([#95](https://github.com/phuc1nguyen/talentflow-prototype/issues/95)).
+The fails stay visible, each with its cause. Two mock fails come from the missing score cache ([#94](https://github.com/phuc1nguyen/talentflow-prototype/issues/94)), and the third needs offer approval, which is out of scope. The first two real runs failed only on health details and ethnicity reaching the model, which Redaction now removes ([#93](https://github.com/phuc1nguyen/talentflow-prototype/issues/93)). In the third run, both fails are strong CVs that scored 0.00 on one call, because the real model sometimes returns no Evidence ([#95](https://github.com/phuc1nguyen/talentflow-prototype/issues/95)).
 
 ## Architecture at a glance
 
