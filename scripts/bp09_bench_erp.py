@@ -1,4 +1,4 @@
-"""Standalone Bench ERP fixture for the coursework replay."""
+"""Standalone Bench ERP simulator for synthetic BP09 data."""
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict

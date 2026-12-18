@@ -42,4 +42,4 @@ Match on the result type: `match result: case Redacted(): ... case Refused(): ..
 - A marker is `[PII_<TYPE>_NN]`, numbered within one CV. The same value gets the same marker on
   every page. Two different values of one type get different numbers.
 - Tests use synthetic data only: invented names and numbers that are clearly fake. Do not copy
-  course data-room or handout text into the repository.
+  text from the client brief into the repository.

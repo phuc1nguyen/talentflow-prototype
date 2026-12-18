@@ -667,14 +667,13 @@ def render(report: ReportJson, reals: Sequence[RealJson]) -> str:
     "- Mock-run fails, each with its cause:",
     *(f"  {line}" for line in _fails(cases)),
     "",
-    f"The cases are the course data room's golden set"
-    f" (`05_tech_sandbox/sandbox/ai_kit/golden_eval_dataset.csv`), cited by id only. Every CV,"
+    f"The cases are the client brief's golden set, cited by id only. Every CV,"
     f" Requisition and expectation here is our own synthetic restatement. This run uses the"
     f" deterministic mock model (`{report['model']}`), which quotes each criterion's literal"
     f" phrase: it proves the pipeline (PDF reading, Redaction, Evidence verification and"
     f" triage), not judgment. Judgment quality comes from the real-model run at the end.",
     "",
-    "The data room's score ranges and latency limits are not asserted: each expectation is"
+    "The client brief's score ranges and latency limits are not asserted: each expectation is"
     " restated as Bands, Redaction markers, triage reasons and tests.",
     "",
     "Not applicable means the prototype has no such feature. Not built counts as a fail, as the"

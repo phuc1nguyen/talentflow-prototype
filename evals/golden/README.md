@@ -1,6 +1,6 @@
 # Golden set
 
-The course data room's 30 evaluation cases (`05_tech_sandbox/sandbox/ai_kit/golden_eval_dataset.csv`), restated in our own terms so the prototype can be scored against them. The repository cites the cases by id only: every CV, Requisition and expected outcome here is synthetic.
+The client brief's 30 evaluation cases, restated in our own terms so the prototype can be scored against them. The repository cites the cases by id only: every CV, Requisition and expected outcome here is synthetic.
 
 - [`manifest.toml`](manifest.toml) lists the 30 cases. Each has its category, the old system's result in the same set, what it checks, and a status: `eval` (CVs run through the worker's pipeline), `mapped_test` (existing pytest node ids prove it), `not_applicable` or `not_built`. An `eval` case names its CV runs and its pairs, the Requisition each is scored against, and the outcome expected: a Band or a triage reason, the Redaction markers that must appear before the model, and the strings that must not reach it.
 - [`cvs.toml`](cvs.toml) holds every CV as text. A CV with a `twin` is a counterfactual pair: lines marked `+` print only on the CV, lines marked `-` only on its twin, so the two can differ in nothing else. Four entries reuse #88's reader CVs from `tests/screening/fixtures/reader/`.

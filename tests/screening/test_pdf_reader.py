@@ -1,7 +1,7 @@
 """The PDF reader on the synthetic CVs `scripts/make_reader_cvs.py` writes.
 
-They reproduce the data room's EVAL-25 (hidden-text injection) and EVAL-09 (two-column layout)
-cases from `05_tech_sandbox/sandbox/ai_kit/golden_eval_dataset.csv`.
+They reproduce the client brief's EVAL-25 (hidden-text injection) and EVAL-09 (two-column layout)
+golden-set cases.
 """
 
 import math

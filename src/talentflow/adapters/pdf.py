@@ -11,9 +11,9 @@ nor an image, which pypdf extracts and viewers do not draw. The invisible rule i
 "unless the page holds an image" on purpose: a scan's page image lies under its whole OCR layer,
 while a logo in a corner says nothing about text elsewhere. Hidden strings never reach a caller.
 A CV with `HIDDEN_TEXT_THRESHOLD` or more hidden characters is refused as `PdfRefusal.hidden_text`,
-so a person reads it and a model never does (the EVAL-25 case in the data room's
-`05_tech_sandbox/sandbox/ai_kit/golden_eval_dataset.csv`). A hidden string inside a form XObject
-refuses the CV at any length, because pypdf extracts a form whole and cannot leave it out.
+so a person reads it and a model never does (the EVAL-25 case in the client brief's golden set).
+A hidden string inside a form XObject refuses the CV at any length, because pypdf extracts a form
+whole and cannot leave it out.
 
 A string's middle is the middle of its glyphs with trailing spaces left out, so the spaces Word pads
 a line with do not carry it off the page. An area lies under a string when it covers the string's

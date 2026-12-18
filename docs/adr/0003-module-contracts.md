@@ -2,7 +2,7 @@
 title: 0003. Contracts between modules
 date: 2026-12-16
 status: accepted (records the contracts on main as of 2026-12-16)
-implements: course ADR-2026-001, one shared core with client seams, redaction before egress, and a guest review link with a signed token and redacted scope
+implements: the target architecture in ADR 0001, one shared core with client seams, redaction before egress, and a guest review link with a signed token and redacted scope
 tags: [adr, repo, intake, screening, sharing, scorecards, identity]
 ---
 

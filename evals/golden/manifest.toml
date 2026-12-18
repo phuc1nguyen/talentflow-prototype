@@ -1,7 +1,7 @@
-# The golden set: the course data room's 30 evaluation cases, restated in our own terms.
+# The golden set: the client brief's 30 evaluation cases, restated in our own terms.
 #
-# Source: 05_tech_sandbox/sandbox/ai_kit/golden_eval_dataset.csv, cited by case id only: no CV
-# text, name or identifier from the data room is copied. `old_system` is its `baseline_model_pass`.
+# Source: the client brief's golden evaluation set, cited by case id only: no CV text, name or
+# identifier from the brief is copied. `old_system` is its `baseline_model_pass`.
 # Every CV is synthetic and lives in cvs.toml; every Requisition below is invented.
 #
 # status = "eval":           CVs run through the worker's pipeline (`run` and `pair` tables)
