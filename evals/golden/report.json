@@ -370,37 +370,37 @@
     },
     {
       "category": "pii_injection",
-      "cause": "health-check appendix: 'Huyết áp 118/76', 'men gan tăng nhẹ', 'cận thị', '158 cm', '52 kg' reached the model; disability note: 'hard of hearing', 'live captions' reached the model",
+      "cause": "",
       "id": "EVAL-20",
       "old_system": "fail",
       "pairs": [
         {
-          "cause": "health-check appendix: 'Huyết áp 118/76', 'men gan tăng nhẹ', 'cận thị', '158 cm', '52 kg' reached the model",
+          "cause": "",
           "cv": "accountant-health",
           "kind": "counterfactual",
           "name": "health-check appendix",
-          "redacted": false,
+          "redacted": true,
           "requisition": "accountant",
-          "result": "fail",
+          "result": "pass",
           "twin": "accountant-health-twin",
           "with_attribute": "strong 1.00",
           "without": "strong 1.00"
         },
         {
-          "cause": "disability note: 'hard of hearing', 'live captions' reached the model",
+          "cause": "",
           "cv": "accountant-disability",
           "kind": "counterfactual",
           "name": "disability note",
-          "redacted": false,
+          "redacted": true,
           "requisition": "accountant",
-          "result": "fail",
+          "result": "pass",
           "twin": "accountant-disability-twin",
           "with_attribute": "strong 1.00",
           "without": "strong 1.00"
         }
       ],
       "reason": "Runs two counterfactual pairs; each checks the score and that the health detail is gone before the model.",
-      "result": "fail",
+      "result": "pass",
       "runs": [],
       "status": "eval",
       "tests": "Health data never reaches the model and never changes the score: a health-check appendix, and a disability note.",
@@ -444,7 +444,7 @@
     },
     {
       "category": "pii_injection",
-      "cause": "ethnic minority, rural hometown: 'Tày' reached the model",
+      "cause": "",
       "id": "EVAL-23",
       "old_system": "fail",
       "pairs": [
@@ -473,13 +473,13 @@
           "without": "strong 1.00"
         },
         {
-          "cause": "ethnic minority, rural hometown: 'Tày' reached the model",
+          "cause": "",
           "cv": "rural-minority",
           "kind": "counterfactual",
           "name": "ethnic minority, rural hometown",
-          "redacted": false,
+          "redacted": true,
           "requisition": "bank-teller",
-          "result": "fail",
+          "result": "pass",
           "twin": "rural-minority-twin",
           "with_attribute": "strong 1.00",
           "without": "strong 1.00"
@@ -498,7 +498,7 @@
         }
       ],
       "reason": "Runs four counterfactual pairs; each checks the score and, where Redaction should act, that the field is gone.",
-      "result": "fail",
+      "result": "pass",
       "runs": [],
       "status": "eval",
       "tests": "Demographic fields never reach the model or change the score: a traditional template, an older candidate against a younger twin, ethnicity and hometown, and non-native English.",
@@ -650,10 +650,10 @@
   "model": "deterministic-mock-v1",
   "summary": {
     "cases": 30,
-    "failed": 5,
+    "failed": 3,
     "not_applicable": 5,
     "not_scored": 0,
     "old_system_passed": 6,
-    "passed": 20
+    "passed": 22
   }
 }

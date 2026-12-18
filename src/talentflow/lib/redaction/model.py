@@ -32,6 +32,7 @@ class PiiType(StrEnum):
   marital_status = "marital_status"
   religion = "religion"
   hometown = "hometown"
+  ethnicity = "ethnicity"
   health = "health"
   employer = "employer"
 

@@ -41,5 +41,11 @@ Match on the result type: `match result: case Redacted(): ... case Refused(): ..
   anywhere. Do not add one. A recruiter who needs a real value opens the original CV in the core.
 - A marker is `[PII_<TYPE>_NN]`, numbered within one CV. The same value gets the same marker on
   every page. Two different values of one type get different numbers.
+- Health data goes whole. A health-check title (`Kết quả khám sức khỏe`, `Appendix: health
+  check`) takes everything up to the next CV section heading or the end of the page as one
+  `health` value, and a sentence that names a disability or chronic condition goes as one value.
+  The page is redacted, not refused: a pre-employment health check is a routine attachment, and
+  refusing it would send those candidates to manual triage (#93).
+- Ethnicity is a labeled field (`Dân tộc:`, `Ethnicity:`), like religion and hometown.
 - Tests use synthetic data only: invented names and numbers that are clearly fake. Do not copy
   text from the client brief into the repository.
