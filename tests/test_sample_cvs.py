@@ -210,4 +210,4 @@ def test_with_a_real_model_the_page_says_expected_bands_are_the_mocks(
     page = client.get("/intake/").text
 
   assert '<th scope="col">Expected with the mock</th>' in page
-  assert "Tier 3 is screened by the in-process mock and its CV is never sent out." in page
+  assert "Tier 3 is always scored by the in-process mock and its CV is never sent out." in page

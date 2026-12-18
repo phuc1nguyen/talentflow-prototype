@@ -1,8 +1,10 @@
 """Recruiter Requisitions and scoped CV intake, from an upload or a listed sample CV."""
 
+import hashlib
+import hmac
 import secrets
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException, Request, Response, status
@@ -23,6 +25,7 @@ from talentflow.core.intake.model import (
   CandidateName,
   CvUpload,
   IntakeFailure,
+  RealModelRequest,
   valid_operation_key,
 )
 from talentflow.core.tenancy import ConfidentialityTier, RequisitionId
@@ -43,13 +46,33 @@ FIELDS = frozenset(
 
 
 @dataclass(frozen=True)
+class RealModelAllowance:
+  """The real-model allowance the Intake page offers for Sample CVs: `per_visitor` runs for each
+  visitor and `total` across all visitors each UTC day."""
+
+  key: bytes = field(repr=False)
+  per_visitor: int
+  total: int
+
+  def request(self, request: Request) -> RealModelRequest:
+    """The visitor is an HMAC of the UTC day and the client address, as uvicorn's proxy-header
+    handling found it: no address is stored, and a day's hash links to no other day's."""
+    host = request.client.host if request.client is not None else ""
+    day = datetime.now(UTC).date().isoformat()
+    visitor = hmac.new(self.key, f"{day}|{host}".encode(), hashlib.sha256).hexdigest()
+    return RealModelRequest(visitor, self.per_visitor, self.total)
+
+
+@dataclass(frozen=True)
 class _Intake:
   store: IntakeStore
-  real_model: bool
+  real_model: RealModelAllowance | None
 
 
-def configure_intake(app: FastAPI, *, store: IntakeStore, real_model: bool = False) -> None:
-  """`real_model` says the worker sends Tiers 1 and 2 to a real model, not the mock."""
+def configure_intake(
+  app: FastAPI, *, store: IntakeStore, real_model: RealModelAllowance | None = None
+) -> None:
+  """With `real_model`, the Intake page offers the real model for Sample CVs within it."""
   app.state.intake = _Intake(store, real_model)
 
 
@@ -61,11 +84,18 @@ def _intake(request: Request) -> _Intake | None:
 SAMPLE_FIELDS = frozenset(
   {"operation_key", "requisition", "confidentiality_tier", "pdpa_consent", "sample"}
 )
+REAL_MODEL_FIELD = "real_model"
 
 
 def _home(
   request: Request, intake: _Intake, recruiter: Recruiter, error: str | None = None
 ) -> HTMLResponse:
+  real_model = intake.real_model
+  runs_left = (
+    intake.store.real_model_runs_left(recruiter.scope, real_model.request(request))
+    if real_model is not None
+    else None
+  )
   return pages.render(
     request,
     "home.html",
@@ -73,7 +103,8 @@ def _home(
     tiers=range(1, int(recruiter.scope.clearance) + 1),
     operation_key=secrets.token_hex(16),
     samples=SAMPLES.values(),
-    real_model=intake.real_model,
+    real_model=real_model,
+    real_model_runs_left=runs_left,
     error=error,
     ai_scoring_off=ai_scoring_off(request, recruiter.scope),
   )
@@ -104,12 +135,16 @@ async def screen_sample(request: Request, recruiter: RecruiterAuth) -> Response:
   intake = _intake(request)
   if intake is None:
     raise HTTPException(status.HTTP_404_NOT_FOUND, headers=PRIVATE)
-  form = await request.form(max_files=0, max_fields=len(SAMPLE_FIELDS))
+  form = await request.form(max_files=0, max_fields=len(SAMPLE_FIELDS) + 1)
   try:
     sample = SAMPLES.get(_field(form, "sample"))
     operation_key = _field(form, "operation_key")
+    asks_real = REAL_MODEL_FIELD in form
     if (
-      frozenset(form) != SAMPLE_FIELDS
+      frozenset(form) - {REAL_MODEL_FIELD} != SAMPLE_FIELDS
+      or (
+        asks_real and (intake.real_model is None or _field(form, REAL_MODEL_FIELD) != "requested")
+      )
       or sample is None
       or _field(form, "pdpa_consent") != "recorded"
       or not valid_operation_key(operation_key)
@@ -134,7 +169,8 @@ async def screen_sample(request: Request, recruiter: RecruiterAuth) -> Response:
     consent_at=datetime.now(UTC),
     consent_stamped=True,
   )
-  return await _admit(request, intake, recruiter, requisition, operation_key, cv)
+  real_model = intake.real_model.request(request) if asks_real and intake.real_model else None
+  return await _admit(request, intake, recruiter, requisition, operation_key, cv, real_model)
 
 
 _FAILURES = {
@@ -259,7 +295,7 @@ async def upload(request: Request, requisition: str, recruiter: RecruiterAuth) -
   finally:
     await form.close()
 
-  return await _admit(request, intake, recruiter, requisition_id, operation_key, cv)
+  return await _admit(request, intake, recruiter, requisition_id, operation_key, cv, None)
 
 
 async def _admit(
@@ -269,9 +305,17 @@ async def _admit(
   requisition: RequisitionId,
   operation_key: str,
   cv: CvUpload,
+  real_model: RealModelRequest | None,
 ) -> Response:
+  """Only a Sample CV passes `real_model`: an uploaded file never reaches the real model."""
   result = await run_in_threadpool(
-    intake.store.submit, recruiter.scope, recruiter.actor, requisition, operation_key, cv
+    intake.store.submit,
+    recruiter.scope,
+    recruiter.actor,
+    requisition,
+    operation_key,
+    cv,
+    real_model,
   )
   html = "text/html" in request.headers.get("accept", "")
   if isinstance(result, IntakeFailure):
@@ -285,7 +329,17 @@ async def _admit(
   status_url = str(request.app.url_path_for("screening_job_status", job_id=result.value))
   headers = PRIVATE | {"Location": status_url}
   if html:
-    response = pages.render(request, "accepted.html", status_url=status_url)
+    model = None
+    if intake.real_model is not None:
+      model = await run_in_threadpool(intake.store.scoring_model, recruiter.scope, result)
+    response = pages.render(
+      request,
+      "accepted.html",
+      status_url=status_url,
+      model=model,
+      tier_kept_local=cv.tier >= ConfidentialityTier.exec_band_l9,
+      real_requested=real_model is not None,
+    )
     response.status_code = status.HTTP_202_ACCEPTED
     response.headers.update(headers)
     return response

@@ -341,7 +341,7 @@ def _start_live_review(client: TestClient, database: Database, filename: str) ->
     run_worker(
       queue,
       HandedOffInputs(database),
-      lambda _tier: DeterministicInference(),
+      lambda _data: DeterministicInference(),
       worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
       MemorySink(),
     )
@@ -512,7 +512,7 @@ def test_hidden_text_cv_screened_by_an_earlier_reader_is_refused_for_release(
     run_worker(
       PostgresJobQueue(database),
       HandedOffInputs(database),
-      lambda _tier: DeterministicInference(),
+      lambda _data: DeterministicInference(),
       worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"]),
       MemorySink(),
     )

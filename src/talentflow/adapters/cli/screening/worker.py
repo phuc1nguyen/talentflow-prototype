@@ -35,7 +35,8 @@ def poll_scope(text: str) -> RecruiterScope:
     raise argparse.ArgumentTypeError(f"expected TENANT:PODS:CLEARANCE, got {text!r}") from None
 
 
-type InferenceRoute = Callable[[ConfidentialityTier], Inference]
+type InferenceRoute = Callable[[ScreeningInput], Inference]
+"""Picks the model for one job from its Confidentiality Tier and Scoring model."""
 
 _REFUSED = {
   PdfRefusal.unreadable: TriageReason.unreadable_pdf,
@@ -53,7 +54,7 @@ def screen_input(route: InferenceRoute, data: ScreeningInput) -> Screened:
   safe = redact(pages, name=data.name, profile=Profile.model)
   if isinstance(safe, Refused):
     return TriageReason.model_input_refused
-  return infer(route(data.tier), safe.pages, data.policy)
+  return infer(route(data), safe.pages, data.policy)
 
 
 @dataclass(frozen=True)
@@ -78,7 +79,6 @@ def run_worker(
   options: WorkerOptions,
   events: EventSink,
 ) -> int:
-  """`route` picks the model for each Candidate's Confidentiality Tier."""
   process = partial(screen_input, route)
   try:
     while True:

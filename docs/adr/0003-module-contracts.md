@@ -37,7 +37,8 @@ named joint adapter implements a port with code from both sides. Import contract
 ### Intake to Screening
 
 Intake admits a consented CV, then calls `ScreeningHandoff.request` with a `ScreeningRequest`
-(Candidate, Requisition, requester, Client Pod, Confidentiality Tier). The joint adapter inserts
+(Candidate, Requisition, requester, Client Pod, Confidentiality Tier, and the `ModelChoice` Intake
+granted, which the joint adapter maps to the job's `ScoringModel`). The joint adapter inserts
 the Screening Job on the upload's own connection, so the upload and its job commit together
 ([ADR 0002](0002-postgres-job-queue.md)). `committed()` runs only after that commit, so the
 `screening.job_queued` event never reports a rolled-back upload.

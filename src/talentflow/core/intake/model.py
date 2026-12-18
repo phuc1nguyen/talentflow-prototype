@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import PureWindowsPath
@@ -108,3 +108,21 @@ class RequisitionChoice:
 class IntakeFailure(StrEnum):
   unavailable = "unavailable"
   conflict = "conflict"
+
+
+class ModelChoice(StrEnum):
+  """Which model Intake asks Screening to score a CV with."""
+
+  mock = "mock"
+  real = "real"
+
+
+@dataclass(frozen=True)
+class RealModelRequest:
+  """A Recruiter's request to score a Sample CV with the real model. Intake grants it below
+  Confidentiality Tier 3 while the real-model allowance has a run left today for `visitor`, a
+  keyed hash of the client address, and for all visitors together."""
+
+  visitor: str = field(repr=False)
+  per_visitor: int
+  total: int

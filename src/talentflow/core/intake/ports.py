@@ -4,6 +4,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from talentflow.core.intake.model import ModelChoice
 from talentflow.core.tenancy import (
   ActorId,
   CandidateId,
@@ -25,6 +26,7 @@ class ScreeningRequest:
   requester: ActorId
   pod: ClientPodId | None
   tier: ConfidentialityTier
+  model: ModelChoice
 
 
 class ScreeningHandoff(Protocol):

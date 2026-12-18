@@ -6,7 +6,7 @@ from hashlib import sha256
 from typing import Any, NotRequired, TypedDict, cast
 from uuid import uuid4
 
-from sqlalchemy import Connection, Row, select
+from sqlalchemy import Connection, Row, func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from talentflow.adapters.postgres import Database
@@ -19,6 +19,8 @@ from talentflow.adapters.postgres.intake.tables import (
 from talentflow.core.intake.model import (
   CvUpload,
   IntakeFailure,
+  ModelChoice,
+  RealModelRequest,
   RequisitionChoice,
   valid_operation_key,
 )
@@ -52,10 +54,15 @@ class _CriterionRecord(TypedDict):
 
 
 def _fingerprint(
-  requisition: RequisitionId, policy_version: str, upload: CvUpload, cv_sha256: str
+  requisition: RequisitionId,
+  policy_version: str,
+  upload: CvUpload,
+  cv_sha256: str,
+  real_model: RealModelRequest | None,
 ) -> str:
   # File hashing and canonical request hashing are separate. Hashes are never returned to callers.
-  payload = (
+  # A request for the real model extends the payload, so receipts recorded before it still match.
+  payload: tuple[object, ...] = (
     requisition.value,
     policy_version,
     cv_sha256,
@@ -66,6 +73,8 @@ def _fingerprint(
     upload.tier.value,
     None if upload.consent_stamped else upload.consent_at.isoformat(),
   )
+  if real_model is not None:
+    payload += (ModelChoice.real.value,)
   return sha256(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -168,6 +177,21 @@ class IntakeStore:
         for row in rows
       }
 
+  def scoring_model(self, scope: RecruiterScope, job: JobId) -> ModelChoice | None:
+    """The model Intake asked Screening to score the upload handed off as `job` with."""
+    with self._database.transaction(scope) as connection:
+      model = connection.scalar(
+        select(cv_uploads.c.scoring_model).where(cv_uploads.c.job_id == job.value)
+      )
+    return ModelChoice(model) if model is not None else None
+
+  def real_model_runs_left(self, scope: RecruiterScope, request: RealModelRequest) -> int:
+    """How many more Sample CVs `request.visitor` may score with the real model today."""
+    with self._database.transaction(scope) as connection:
+      return connection.execute(
+        select(func.app.real_model_runs_left(request.visitor, request.per_visitor, request.total))
+      ).scalar_one()
+
   def submit(
     self,
     scope: RecruiterScope,
@@ -175,7 +199,11 @@ class IntakeStore:
     requisition_id: RequisitionId,
     operation_key: str,
     upload: CvUpload,
+    real_model: RealModelRequest | None = None,
   ) -> JobId | IntakeFailure:
+    """Admit `upload` and hand it to Screening. With `real_model`, a CV below Confidentiality Tier
+    3 takes one run of the real-model allowance and asks for the real model; without a run left
+    it asks for the mock. An exact retry replays the first job and takes no run."""
     if not valid_operation_key(operation_key):
       raise ValueError("Invalid intake operation key")
     if upload.tier > scope.clearance:
@@ -196,7 +224,9 @@ class IntakeStore:
       ).one_or_none()
       if requisition is None:
         return IntakeFailure.unavailable
-      fingerprint = _fingerprint(requisition_id, requisition.policy_version, upload, cv_sha256)
+      fingerprint = _fingerprint(
+        requisition_id, requisition.policy_version, upload, cv_sha256, real_model
+      )
       prior = _replay(connection, receipt, fingerprint)
       if prior is not None:
         return prior
@@ -207,10 +237,17 @@ class IntakeStore:
       if isinstance(candidate, IntakeFailure):
         attempt.rollback()
         return candidate
+      model = (
+        ModelChoice.real
+        if real_model is not None
+        and upload.tier < ConfidentialityTier.exec_band_l9
+        and _take_real_model_run(connection, real_model)
+        else ModelChoice.mock
+      )
       pod = ClientPodId(requisition.pod_id) if requisition.pod_id is not None else None
       handoff = self._handoff(connection)
       job = handoff.request(
-        scope, ScreeningRequest(candidate, requisition_id, actor_id, pod, upload.tier)
+        scope, ScreeningRequest(candidate, requisition_id, actor_id, pod, upload.tier, model)
       )
       recorded = connection.execute(
         insert(cv_uploads)
@@ -226,6 +263,7 @@ class IntakeStore:
           criteria=requisition.criteria,
           fingerprint=fingerprint,
           job_id=job.value,
+          scoring_model=model,
         )
         .on_conflict_do_nothing(index_elements=["tenant_id", "requester_id", "operation_key"])
         .returning(cv_uploads.c.job_id)
@@ -236,6 +274,14 @@ class IntakeStore:
       attempt.commit()
     handoff.committed()
     return job
+
+
+def _take_real_model_run(connection: Connection, request: RealModelRequest) -> bool:
+  """Count one run against today's allowance, or return False once either cap is reached. It
+  takes a lock held until the upload commits, so concurrent takes never pass a cap."""
+  return connection.execute(
+    select(func.app.take_real_model_run(request.visitor, request.per_visitor, request.total))
+  ).scalar_one()
 
 
 def _replay(

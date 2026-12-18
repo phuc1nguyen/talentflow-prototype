@@ -27,9 +27,10 @@ from talentflow.core.screening.inference import (
   UnusableReason,
   Usage,
 )
-from talentflow.core.screening.model import Band
-from talentflow.core.screening.worker import infer
-from talentflow.core.tenancy import ConfidentialityTier
+from talentflow.core.screening.model import Band, ScoringModel
+from talentflow.core.screening.worker import ScreeningInput, infer
+from talentflow.core.tenancy import ConfidentialityTier, RequisitionId
+from talentflow.lib.redaction import CandidateName
 
 MODEL = "deepseek/deepseek-v4.1-flash-1017"
 SQL = "SQL joins for case reconciliation"
@@ -269,14 +270,33 @@ def test_once_the_spend_limit_is_reached_no_further_call_is_sent() -> None:
   assert len(server.requests) == 2
 
 
-def test_tier_3_never_reaches_openrouter_and_without_a_key_nothing_does() -> None:
+def job(tier: ConfidentialityTier, model: ScoringModel) -> ScreeningInput:
+  name = CandidateName("Lam", "", "An", "Lam", "", "An")
+  return ScreeningInput(b"%PDF-", name, POLICY, RequisitionId("req_synthetic"), tier, True, model)
+
+
+def test_only_a_real_model_job_below_tier_3_reaches_openrouter_and_only_with_a_key() -> None:
   with_key = screening_route(Settings(openrouter_api_key=SecretStr("sk-synthetic")))
   without_key = screening_route(Settings(openrouter_api_key=None))
 
-  assert isinstance(with_key(ConfidentialityTier.exec_band_l9), DeterministicInference)
-  assert isinstance(with_key(ConfidentialityTier.restricted), OpenRouterInference)
-  assert isinstance(with_key(ConfidentialityTier.standard), OpenRouterInference)
-  assert all(isinstance(without_key(tier), DeterministicInference) for tier in ConfidentialityTier)
+  assert isinstance(
+    with_key(job(ConfidentialityTier.standard, ScoringModel.real)), OpenRouterInference
+  )
+  assert isinstance(
+    with_key(job(ConfidentialityTier.restricted, ScoringModel.real)), OpenRouterInference
+  )
+  assert isinstance(
+    with_key(job(ConfidentialityTier.exec_band_l9, ScoringModel.real)), DeterministicInference
+  )
+  assert all(
+    isinstance(with_key(job(tier, ScoringModel.mock)), DeterministicInference)
+    for tier in ConfidentialityTier
+  )
+  assert all(
+    isinstance(without_key(job(tier, model)), DeterministicInference)
+    for tier in ConfidentialityTier
+    for model in ScoringModel
+  )
 
 
 def test_a_second_quote_for_one_criterion_is_dropped() -> None:

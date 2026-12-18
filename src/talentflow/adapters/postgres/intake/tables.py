@@ -64,4 +64,5 @@ cv_uploads = Table(
   Column("clearance_marker", Text),
   Column("fingerprint", Text, nullable=False),
   Column("job_id", Text, nullable=False),
+  Column("scoring_model", Text, nullable=False),
 )

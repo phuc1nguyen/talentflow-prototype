@@ -16,6 +16,7 @@ from talentflow.core.screening.inference import (
   valid_model_input,
   verify,
 )
+from talentflow.core.screening.model import ScoringModel
 from talentflow.core.screening.queue import (
   ClaimedJob,
   ExhaustedJob,
@@ -40,12 +41,14 @@ class ScreeningInput:
   ai_scoring_enabled: bool
   """The Tenant's AI scoring switch, read with the CV, so a job loaded after it went off is
   triaged."""
+  model: ScoringModel
+  """The Scoring model the job asked for when it was queued."""
 
 
 class ScreeningInputs(Protocol):
   def load(self, scope: RecruiterScope, job: JobId) -> ScreeningInput | None:
-    """Read the job's consented CV, frozen Requisition policy and the Tenant's AI scoring switch
-    in one scoped transaction."""
+    """Read the job's consented CV, frozen Requisition policy, Scoring model and the Tenant's AI
+    scoring switch in one scoped transaction."""
     ...
 
 

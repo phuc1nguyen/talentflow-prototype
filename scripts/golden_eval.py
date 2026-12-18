@@ -57,6 +57,7 @@ from talentflow.core.screening.inference import (
   Unavailable,
   UnavailableReason,
 )
+from talentflow.core.screening.model import ScoringModel
 from talentflow.core.screening.queue import TriageReason, job_outcome
 from talentflow.core.screening.worker import ScreeningInput
 from talentflow.core.tenancy import ConfidentialityTier, RequisitionId
@@ -81,12 +82,18 @@ class Outcome:
 type Screen = Callable[[GoldenCv, EvaluationPolicy], Outcome]
 
 
-def screener(inference: Inference) -> Screen:
+def screener(inference: Inference, model: ScoringModel) -> Screen:
   def screen(cv: GoldenCv, policy: EvaluationPolicy) -> Outcome:
     data = ScreeningInput(
-      cv.path.read_bytes(), cv.name, policy, _REQUISITION, ConfidentialityTier.standard, True
+      cv.path.read_bytes(),
+      cv.name,
+      policy,
+      _REQUISITION,
+      ConfidentialityTier.standard,
+      True,
+      model,
     )
-    screened = screen_input(lambda _tier: inference, data)
+    screened = screen_input(lambda _data: inference, data)
     if isinstance(screened, TriageReason):
       return Outcome(screened)
     return Outcome(job_outcome(screened), screened.latency_ms, screened.usage.token_cost_usd)
@@ -399,7 +406,7 @@ def summary(cases: Sequence[CaseJson], old_system_passed: int) -> Summary:
 
 def mock_report(manifest: Manifest, cvs: Mapping[str, GoldenCv], tests: TestResults) -> ReportJson:
   """The committed report: every case, the mock model, no timings, so a rerun is identical."""
-  screen = screener(DeterministicInference())
+  screen = screener(DeterministicInference(), ScoringModel.mock)
   cases = [_case(case, manifest, cvs, screen, tests, timed=False) for case in manifest.cases]
   old = sum(case.old_system is Result.passed for case in manifest.cases)
   return {"model": MOCK_MODEL, "summary": summary(cases, old), "cases": cases}
@@ -504,7 +511,7 @@ def real_report(
 ) -> RealJson:
   """The eval cases only, against a real model, with the cost and latency of every CV."""
   capped = Capped(inference, CAP_USD)
-  screen = screener(capped)
+  screen = screener(capped, ScoringModel.real)
   tests = {node: True for node in mapped_ids(manifest)}
   cases = [
     _case(case, manifest, cvs, screen, tests, timed=True)

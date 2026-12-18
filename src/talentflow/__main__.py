@@ -1,6 +1,7 @@
 """Composition root: the only place that wires concrete adapters to the core."""
 
 import json
+import secrets
 import sys
 from collections.abc import AsyncGenerator, Generator
 from contextlib import asynccontextmanager, contextmanager
@@ -15,7 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from talentflow.adapters.cli.screening.worker import InferenceRoute, run_worker, worker_options
 from talentflow.adapters.http.access_log import redact_guest_tokens
 from talentflow.adapters.http.app import create_app
-from talentflow.adapters.http.intake import configure_intake
+from talentflow.adapters.http.intake import RealModelAllowance, configure_intake
 from talentflow.adapters.http.scorecards import configure_scorecards
 from talentflow.adapters.http.screening import configure_screening
 from talentflow.adapters.http.sharing import configure_sharing
@@ -45,6 +46,9 @@ from talentflow.adapters.postgres.tenancy.switch import PostgresAiScoringSwitch
 from talentflow.adapters.telemetry.guarded import GuardedSink
 from talentflow.adapters.telemetry.json_lines import JsonLinesSink
 from talentflow.config import Settings
+from talentflow.core.screening.inference import Inference
+from talentflow.core.screening.model import ScoringModel
+from talentflow.core.screening.worker import ScreeningInput
 from talentflow.core.telemetry import EventSink
 from talentflow.core.tenancy import ConfidentialityTier
 
@@ -120,7 +124,7 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
     tokens=tokens, recruiter_key=recruiter_key, admin_key=admin_key, lifespan=lifespan
   )
   intake = IntakeStore(database, hand_off_to_screening(events))
-  configure_intake(app, store=intake, real_model=settings.openrouter_api_key is not None)
+  configure_intake(app, store=intake, real_model=_real_model_allowance(settings))
   configure_screening(
     app,
     PostgresScreeningReview(database, events),
@@ -162,17 +166,34 @@ def main() -> None:
     sys.exit(str(error))
 
 
+def _real_model_allowance(settings: Settings) -> RealModelAllowance | None:
+  if settings.openrouter_api_key is None:
+    return None
+  key = settings.visitor_hash_key
+  return RealModelAllowance(
+    key.get_secret_value().encode() if key is not None else secrets.token_bytes(32),
+    settings.real_model_daily_per_visitor,
+    settings.real_model_daily_total,
+  )
+
+
 def screening_route(settings: Settings) -> InferenceRoute:
-  """Tier 3 or higher never leaves the process; without `OPENROUTER_API_KEY`, nothing does."""
+  """Only a job that asked for the real model leaves the process, and never at Tier 3 or higher;
+  without `OPENROUTER_API_KEY`, nothing does."""
   local = DeterministicInference()
   if settings.openrouter_api_key is None:
-    return lambda _tier: local
+    return lambda _data: local
   external = OpenRouterInference(
     settings.openrouter_api_key.get_secret_value(),
     settings.openrouter_model,
     settings.openrouter_spend_limit_usd,
   )
-  return lambda tier: local if tier >= ConfidentialityTier.exec_band_l9 else external
+
+  def route(data: ScreeningInput) -> Inference:
+    sends = data.model is ScoringModel.real and data.tier < ConfidentialityTier.exec_band_l9
+    return external if sends else local
+
+  return route
 
 
 def _run_screening_worker(settings: Settings, argv: list[str]) -> int:

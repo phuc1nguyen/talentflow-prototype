@@ -17,7 +17,11 @@ class Settings(BaseSettings):
   `RECRUITER_SIGNING_KEY_PATH` and `ADMIN_SIGNING_KEY_PATH`, the keys the sign-in page signs demo
   accounts' tokens with; the worker needs only
   `DATABASE_URL`. Both append usage events to `TELEMETRY_PATH`, one JSON line each.
-  `OPENROUTER_API_KEY` turns on the real model for Candidates below Confidentiality Tier 3.
+  `OPENROUTER_API_KEY` offers the real model for Sample CVs below Confidentiality Tier 3, within
+  the real-model allowance: `REAL_MODEL_DAILY_PER_VISITOR` runs per visitor and
+  `REAL_MODEL_DAILY_TOTAL` across all visitors each UTC day. A visitor is an HMAC of the client
+  address and the day under `VISITOR_HASH_KEY`; without it each process makes a random key, so a
+  restart counts every visitor afresh.
   """
 
   model_config = SettingsConfigDict(env_ignore_empty=True, hide_input_in_errors=True)
@@ -35,6 +39,9 @@ class Settings(BaseSettings):
   openrouter_api_key: SecretStr | None = None
   openrouter_model: str = "deepseek/deepseek-v4.1-flash-1017"
   openrouter_spend_limit_usd: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+  real_model_daily_per_visitor: int = Field(default=5, ge=0)
+  real_model_daily_total: int = Field(default=100, ge=0)
+  visitor_hash_key: SecretStr | None = None
 
   @model_validator(mode="after")
   def token_keys_come_together(self) -> Self:

@@ -27,6 +27,7 @@ from intake.test_stage04_http import (
   upload_fields,
 )
 from playwright.sync_api import Browser, Page, sync_playwright
+from pydantic import SecretStr
 from pypdf import PdfWriter
 from support import (
   SAMPLE_CVS,
@@ -133,7 +134,7 @@ def _screen_one(database: Database, scope: str, inference: Inference) -> None:
   inputs = HandedOffInputs(database)
   options = worker_options(["--scope", scope, "--once"])
   outcome = run_worker(
-    PostgresJobQueue(database), inputs, lambda _tier: inference, options, MemorySink()
+    PostgresJobQueue(database), inputs, lambda _data: inference, options, MemorySink()
   )
   assert outcome == 0
 
@@ -164,7 +165,11 @@ def site(
 ) -> Iterator[Site]:
   postgres = cluster.migrated_database()
   seed_requisitions(postgres)
-  app = build_app(app_settings(postgres, token_keys, tmp_path_factory.mktemp("keys")), MemorySink())
+  # A synthetic key puts the real-model checkbox on the Intake page; nothing here calls the model.
+  settings = app_settings(postgres, token_keys, tmp_path_factory.mktemp("keys")).model_copy(
+    update={"openrouter_api_key": SecretStr("sk-synthetic")}
+  )
+  app = build_app(settings, MemorySink())
   database = Database(postgres.app_url)
   tokens = {alias: recruiter_token(token_keys, alias) for alias in TENANTS}
   admin_tokens = {

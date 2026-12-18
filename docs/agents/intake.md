@@ -1,6 +1,6 @@
 ---
 title: Intake
-date: 2026-12-16
+date: 2026-12-18
 tags: [agents, intake, postgres]
 status: active
 ---
@@ -28,7 +28,8 @@ or creates the Candidate, asks the `ScreeningHandoff` port in `core/intake/ports
 Screening Job, and records the upload with that job id. The upload row is the receipt: it holds
 the operation key, the fingerprint, the consent, the filename and the frozen Requisition policy.
 The operation key is unique to a Tenant and verified actor. Its fingerprint covers the
-Requisition, policy version, CV sha256, filename, normalized name, tier and consent instant,
+Requisition, policy version, CV sha256, filename, normalized name, tier, a request for the real
+model and consent instant,
 except a consent instant the server stamped (`CvUpload.consent_stamped`, set for a Sample CV):
 a retry carries a fresh stamp, so the receipt matches on the rest and keeps the first instant. An
 exact retry returns the existing job. An authorized change returns a conflict, and a retry whose
@@ -58,10 +59,11 @@ name parts the PDF prints. The catalog is the allowlist: `/intake/samples/{filen
 a listed file name, and `/intake/samples` screens only a listed one. No path from the request
 reaches the file system.
 
-When `OPENROUTER_API_KEY` is set, the composition root passes `real_model=True` to
-`configure_intake`. The page then heads the column "Expected with the mock" and says that a real
-model screens Tiers 1 and 2, so its Band can differ, and that Tier 3 stays on the in-process mock
-([ADR 0006](../adr/0006-openrouter-for-demos.md)).
+When `OPENROUTER_API_KEY` is set, the composition root passes a `RealModelAllowance` to
+`configure_intake`, and the page offers the real model ([the real-model
+allowance](#the-real-model-allowance)). The page then heads the column "Expected with the mock"
+and says that the real model scores Tiers 1 and 2 when asked, so its Band can differ, and that
+Tier 3 stays on the in-process mock ([ADR 0006](../adr/0006-openrouter-for-demos.md)).
 
 Screening a sample builds the same `CvUpload` an upload does and calls the same
 `IntakeStore.submit`, so the Candidate by CV hash, the operation receipt and the hand-off to
@@ -75,3 +77,34 @@ with another Confidentiality Tier is a conflict, as for an upload, and the page 
 Every sample fits the `bp02-criteria-v1` Requisitions `just seed-demo` inserts for both Tenants
 (`scripts/seed_demo.sql`); `tests/test_sample_cvs.py` screens each one with the installed worker
 in both Tenants and checks the outcome its row promises, and for a triaged sample its reason (`model_input_refused` for Sample E, `hidden_text` for Sample F). Per-Tenant sample sets wait for #9.
+
+## The real-model allowance
+
+The Intake page's "Score with the real model" checkbox, off by default, is the only way a CV
+reaches the real model. The upload route takes no such field, so an uploaded file is always scored
+by the mock. Without `OPENROUTER_API_KEY` the page shows no checkbox and refuses the field.
+
+Ticking it passes a `RealModelRequest` to `IntakeStore.submit`: the visitor, the cap per visitor
+and the total cap. The visitor is HMAC-SHA256 of the UTC day and `request.client.host` (after
+uvicorn's proxy-header handling) under `VISITOR_HASH_KEY`, or a random per-process key when that
+is unset, so a restart counts every visitor afresh. No address is stored, and one day's hash
+links to no other day's. The caps are `REAL_MODEL_DAILY_PER_VISITOR` (default 5) and
+`REAL_MODEL_DAILY_TOTAL` (default 100) per UTC day.
+
+`submit` decides the model inside the upload's savepoint, after the operation receipt check. A CV
+below Confidentiality Tier 3 calls `app.take_real_model_run(visitor, per_visitor, total)`, which
+counts one run and returns true while both caps allow it. Tier 3 takes no run. The result is a
+`ModelChoice`, `real` or `mock`, which goes on the `ScreeningRequest` and on the upload row
+(`intake_cv_uploads.scoring_model`); the joint hand-off maps it to the job's Scoring model. So an
+exact retry replays the first job and its model and takes no run, a retry with the checkbox
+changed is a conflict, and a refused Candidate rolls the run back with the rest. A request with
+no run left is not an error: the mock scores the CV and the accepted page says that no
+real-model runs are left today. The page shows `app.real_model_runs_left` beside the checkbox and
+disables it at 0.
+
+The counts live in `intake_model_allowance` (day, visitor, used). Migration 0008 grants the app
+role nothing on it; only the two `SECURITY DEFINER` functions, owned by the schema owner with a
+pinned `search_path`, read or write it. `take_real_model_run` takes a transaction-scoped advisory
+lock, so concurrent takes wait for each other's upload to commit and never pass either cap, and it
+deletes earlier days' rows. `tests/intake/test_model_allowance.py` checks both caps under
+concurrent uploads and that the app role cannot touch the table.

@@ -2,5 +2,6 @@
 {% block title %}CV accepted{% endblock %}
 {% block content %}
 <h1>CV accepted</h1>
+{% if model %}<p>{% if model == "real" %}The real model will score it.{% elif not real_requested %}The deterministic mock will score it.{% elif tier_kept_local %}The in-process mock will score it, because a Tier 3 CV is never sent out.{% else %}The deterministic mock will score it, because no real-model runs are left today.{% endif %}</p>{% endif %}
 <p><a href="{{ status_url }}">Check job status</a></p>
 {% endblock %}

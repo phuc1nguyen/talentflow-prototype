@@ -58,9 +58,21 @@ criterion points over total points. `verify` still rejects a quote that is not o
 
 **Timeout.** 20 s per call, with no retries in this adapter.
 
-**Spend limit.** `OPENROUTER_SPEND_LIMIT_USD`, default $1.00 per worker process. The adapter adds up
-the `usage.cost` OpenRouter returns for each call, in memory. Once the total reaches the limit,
-every later call is Unavailable without being sent, until someone restarts the worker.
+**Real-model allowance (added 2026-12-18).** The real model is opt-in per Sample CV. The Intake
+page offers a "Score with the real model" checkbox, off by default, and only for Sample CVs: an
+uploaded file is always scored by the mock. Each Screening Job records the Scoring model Intake
+granted, and the worker sends a CV out only for a `real` job below Tier 3. Intake grants `real`
+within a daily allowance per UTC day: `REAL_MODEL_DAILY_PER_VISITOR` runs (default 5) for each
+visitor, a keyed daily hash of the client address, and `REAL_MODEL_DAILY_TOTAL` (default 100)
+across all visitors. Past either cap the mock scores the CV, which is not an error. The counts are
+in a table the app role cannot read, reached only through two definer functions
+([the intake guide](../agents/intake.md#the-real-model-allowance)). The allowance is the main
+control on spend on the public demo.
+
+**Spend limit.** `OPENROUTER_SPEND_LIMIT_USD`, default $1.00 per worker process, is the final
+backstop behind the allowance. The adapter adds up the `usage.cost` OpenRouter returns for each
+call, in memory. Once the total reaches the limit, every later call is Unavailable without being
+sent, until someone restarts the worker.
 
 **Failures.** HTTP 402, 429 and 5xx, no qualifying endpoint, a timeout and the spend limit are each
 Unavailable with their own reason. None retries through the job's lease. The job goes to manual
@@ -72,8 +84,8 @@ event.
 include them. The mock reports a cost of 0 and provider `local`.
 
 **Confidential Candidates.** The screening input carries the Candidate's Confidentiality Tier. The
-composition root wires a router: Tier 3 or higher goes to the in-process mock, and the rest goes to
-OpenRouter. Their CV never leaves the process, and the Evaluation's `model` names the mock.
+composition root wires a router: Tier 3 or higher goes to the in-process mock, whatever the job's
+Scoring model, and only a `real` job below it goes to OpenRouter. Their CV never leaves the process, and the Evaluation's `model` names the mock.
 
 **Scope.** OpenRouter is for demos with synthetic CVs on the demo key. A rollout with real Tenant
 data needs its own OpenRouter organization account with "ZDR only" set at the account level. It
@@ -98,6 +110,13 @@ to the rollout. The prototype adds no per-Tenant switch for it.
   and $0.000149 for Sample A), so $1.00 covers about 5,000 CVs. A limit in memory needs no table and resets only when a person restarts the worker. The
   client brief's $0.08 per evaluation remains the production target, checked from telemetry. Daily
   Tenant allowances stay with #40 proposal 6.
+- **Real-model allowance.** The demo is public and its accounts are shared, so a limit per worker
+  lets one visitor spend it for everyone, and a restart resets it. A daily count per visitor in
+  Postgres survives restarts and keeps one visitor from using the whole day's runs; the total cap
+  bounds a day's spend at about $0.03 (100 runs at about $0.0003). Sample CVs only, because they
+  are synthetic and known, and a file a visitor uploads may hold real personal data. Mock by
+  default, so a visitor who does not ask spends nothing. The visitor is a keyed daily hash, so the
+  table holds no address and no visitor can be followed from one day to the next.
 - **Evidence, not a score.** A score computed from cited criteria ties every Band to quotes a
   Recruiter can check on the CV page, closes the gap #3 left open, and gives the mock and the real
   model one rule.
@@ -119,7 +138,12 @@ to the rollout. The prototype adds no per-Tenant switch for it.
   but beside the point. The verbatim-quote check, the score the core computes, the fenced prompt
   and the Recruiter's Disposition are the controls. #62's fake-server tests include an injection
   CV.
-- Restarting the worker resets the spend limit, and two workers have two limits.
+- Restarting the worker resets the spend limit, and two workers have two limits. The real-model
+  allowance does neither.
+- Visitors behind one address, such as one office network, share one allowance. The per-visitor
+  cap is only as good as the client address the proxy passes on; the total cap holds regardless.
+- An Admin's Retry of a `real` job that triaged as `model_unavailable` calls the real model again
+  without taking a run; the spend limit bounds it.
 - The $0.08 per evaluation and 2,500 ms targets remain the production rules. This repo does not
   claim to meet them with OpenRouter.
 - The set of qualifying endpoints changes as OpenRouter adds and removes providers. The live test

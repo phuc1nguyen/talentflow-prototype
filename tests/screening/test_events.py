@@ -53,7 +53,7 @@ from talentflow.core.screening.inference import (
   UnusableReason,
   Usage,
 )
-from talentflow.core.screening.model import Band
+from talentflow.core.screening.model import Band, ScoringModel
 from talentflow.core.screening.queue import ClaimedJob, JobOutcome, TriageReason
 from talentflow.core.screening.review import Decision, ReviewFailure
 from talentflow.core.screening.worker import ScreeningInput, run_once
@@ -91,10 +91,12 @@ def worker_events(
   events = MemorySink()
   options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
   inputs = ProbeInputs(
-    ScreeningInput(pdf, name, policy, REQUISITION, ConfidentialityTier.standard, True)
+    ScreeningInput(
+      pdf, name, policy, REQUISITION, ConfidentialityTier.standard, True, ScoringModel.mock
+    )
   )
   assert (
-    run_worker(queue or ProbeQueue(job=CLAIM), inputs, lambda _tier: inference, options, events)
+    run_worker(queue or ProbeQueue(job=CLAIM), inputs, lambda _data: inference, options, events)
     == 0
   )
   return events
@@ -295,7 +297,7 @@ def screened(
   options = worker_options(["--scope", "ten_silico:pod_7p2m:2", "--once"])
   queue = PostgresJobQueue(database)
   assert (
-    run_worker(queue, inputs, lambda _tier: DeterministicInference(), options, MemorySink()) == 0
+    run_worker(queue, inputs, lambda _data: DeterministicInference(), options, MemorySink()) == 0
   )
   return browser, job
 
