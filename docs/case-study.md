@@ -9,7 +9,7 @@ code and the mistakes are real.
 | **Time** | Two weeks, December 2026 |
 | **Built** | CV Screening, Guest Shortlist Links, Blind Scorecards, a per-Tenant Admin |
 | **Stack** | Python, FastAPI, htmx, Postgres with row-level security, Dokku |
-| **Result** | 20 of 30 golden-set cases pass on the mock model, against the old system's 6 |
+| **Result** | 22 of 30 golden-set cases pass on the mock model, against the old system's 6 |
 | **Try it** | [talentflow.phuc1nguyen.com](https://talentflow.phuc1nguyen.com) |
 
 ## The situation
@@ -103,15 +103,17 @@ starts.
 switched to those, and a Recruiter who records a Disposition on a low or insufficient Band now
 writes a rationale.
 
-**The real model is less steady than the mock.** The two committed real-model runs each pass 15 of
-17, failing only the two Redaction cases below. Inside those cases, though, the first run scored two
-strong CVs 0.00 because the model returned no Evidence for them, and the second run scored the same
-CVs 1.00. I filed that as its own issue
+**The real model is less steady than the mock.** The three committed real-model runs each pass 15
+of 17. The first two failed only on the Redaction cases below. Inside those cases, though, the first
+run scored two strong CVs 0.00 because the model returned no Evidence for them, and the second run
+scored the same CVs 1.00. The third run came after the Redaction fix, and both its fails are the
+same 0.00 problem. I filed it as its own issue
 ([#95](https://github.com/phuc1nguyen/talentflow-prototype/issues/95)) instead of averaging it away.
 
-**Redaction has gaps, and the report says so.** A health-check appendix, a disability note and an
-ethnic-minority hometown reach the model. All three fail in the report, with the leaked phrases
-listed ([#93](https://github.com/phuc1nguyen/talentflow-prototype/issues/93)).
+**Redaction had gaps, and the report showed them.** A health-check appendix, a disability note and
+an ethnic-minority hometown reached the model, and the report listed the leaked phrases. The fix
+removes a health-check section whole instead of refusing the CV, so a candidate who attaches a
+routine health check still gets an Evaluation ([#93](https://github.com/phuc1nguyen/talentflow-prototype/issues/93)).
 
 ## Results
 
@@ -121,12 +123,12 @@ of date. [The report](../evals/golden/REPORT.md) lists all 30 cases with a reaso
 | System | Pass | Fail | Not applicable |
 | :--- | ---: | ---: | ---: |
 | Old system | 6 | 24 | 0 |
-| TalentFlow, mock model | 20 | 5 | 5 |
-| TalentFlow, real model (17 CV cases, 2 runs) | 15 | 2 | |
+| TalentFlow, mock model | 22 | 3 | 5 |
+| TalentFlow, real model (17 CV cases, 3 runs) | 15 | 2 | |
 
-The five mock-run fails: two need a score cache that is not built
-([#94](https://github.com/phuc1nguyen/talentflow-prototype/issues/94)), two are the Redaction gaps
-above, and one needs an offer-approval flow that is out of scope. A case counts as not applicable
+Two of the three mock-run fails need a score cache that is not built
+([#94](https://github.com/phuc1nguyen/talentflow-prototype/issues/94)), and one needs an
+offer-approval flow that is out of scope. A case counts as not applicable
 only when the prototype has nothing for it to test, such as writes to payroll. A feature the case
 needs but the prototype lacks counts as a fail, never as a pass.
 
@@ -140,10 +142,9 @@ bypasses escaping. A check rejects a pull request whose title or commits break t
 
 ## What I would do next
 
-1. Close the Redaction gaps for health, disability and ethnicity (#93).
-2. Send the real model's empty replies to manual triage for an Admin to retry (#95), and cache
+1. Send the real model's empty replies to manual triage for an Admin to retry (#95), and cache
    scores by CV and policy (#94).
-3. Retry, fallback and a circuit breaker around the model
+2. Retry, fallback and a circuit breaker around the model
    ([#40](https://github.com/phuc1nguyen/talentflow-prototype/issues/40)).
-4. Admin pages for Requisitions and Client Pods, which today come from seed scripts
+3. Admin pages for Requisitions and Client Pods, which today come from seed scripts
    ([#83](https://github.com/phuc1nguyen/talentflow-prototype/issues/83)).
