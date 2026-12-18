@@ -150,9 +150,12 @@ By default the worker scores CVs with a built-in mock model, so results are the 
 
 What changes with the key set:
 
-- CVs at Confidentiality Tier 1 and 2 go to the real model. Tier 3 CVs stay on the mock and never leave your machine.
+- The Intake page shows a **Score with the real model** checkbox beside the consent box, off by default. Tick it to send that Sample CV to the real model. Without the tick, the mock scores it as before.
+- Only Sample CVs can use the real model. A CV posted to the upload route is always scored by the mock, so no unknown file reaches a third-party model.
+- Tier 3 CVs stay on the mock and never leave your machine, ticked or not.
+- Each visitor gets `REAL_MODEL_DAILY_PER_VISITOR` real-model runs per UTC day (default 5), and all visitors together get `REAL_MODEL_DAILY_TOTAL` (default 100). The checkbox shows how many are left. Once none are left, the mock scores the CV and the accepted page says why. A visitor is a keyed hash of the client address and the day, never the address itself. Set `VISITOR_HASH_KEY` to keep the counts across restarts of `just dev`; without it, each restart counts every visitor afresh.
 - The Intake page says the expected Bands are the mock's, since a real model may give a different Band.
-- The worker stops calling OpenRouter once it has spent `OPENROUTER_SPEND_LIMIT_USD` (default $1.00, about 5,000 CVs) and sends every later CV to manual triage until you restart it.
+- As a final backstop, the worker stops calling OpenRouter once it has spent `OPENROUTER_SPEND_LIMIT_USD` (default $1.00, about 5,000 CVs) and sends every later CV to manual triage until you restart it.
 
 To switch back, unset `OPENROUTER_API_KEY` and restart both. Use synthetic CVs only. [ADR 0006](docs/adr/0006-openrouter-for-demos.md) lists the guardrails and why.
 

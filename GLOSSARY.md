@@ -77,6 +77,14 @@ _Avoid_: Bucket, tier, grade
 The decision a recruiter records about a candidate for a requisition. When the Evaluation's Band is `low` or `insufficient`, its rationale needs at least 20 characters.
 _Avoid_: Status, verdict, outcome
 
+**Scoring model**:
+The model a Screening Job asks to score its CV, recorded when it is queued: the deterministic mock, or the real model; a Tier 3 CV is scored by the mock either way.
+_Avoid_: Engine, provider (for the choice)
+
+**Real-model allowance**:
+How many Sample CVs each visitor of the demo, and all visitors together, may have scored by the real model in one UTC day; past it, the mock scores them.
+_Avoid_: Quota, credits, rate limit
+
 **Redaction**:
 Removing personal data from text before it leaves the core.
 _Avoid_: Masking, anonymization, scrubbing

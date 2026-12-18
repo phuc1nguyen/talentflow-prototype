@@ -59,14 +59,18 @@ Evidence it cites and the model name, never a score), `Unusable` or `Unavailable
 `Usage` (`token_cost_usd`, `prompt_tokens`, `completion_tokens` and the `ModelProvider` that served it).
 The mock reports `LOCAL`, and a call that got no reply reports `NO_REPLY`.
 
-The worker picks the model per job from the Candidate's Confidentiality Tier, which
-`ScreeningInput` carries from the upload. `screening_route` in the composition root builds that
-choice. Without `OPENROUTER_API_KEY` every Tier gets the deterministic mock from
-`adapters/inference/screening/mock.py`. With it, Tier 3 or higher still gets the mock, so its CV
-never leaves the process, and Tiers 1 and 2 get `OpenRouterInference` from
-`adapters/inference/screening/openrouter.py`. [ADR 0006](../adr/0006-openrouter-for-demos.md)
+The worker picks the model per job from its Scoring model and the Candidate's Confidentiality
+Tier, both on `ScreeningInput`. Each Screening Job records a `ScoringModel`, `mock` or `real`, in
+`screening_jobs.scoring_model` when it is queued; Intake decides it within the real-model
+allowance ([intake](intake.md#the-real-model-allowance)), the app role cannot update it, and
+`HandedOffInputs` reads it with the CV. `screening_route` in the composition root is the
+`InferenceRoute`, a function of the `ScreeningInput`. Without `OPENROUTER_API_KEY` every job gets
+the deterministic mock from `adapters/inference/screening/mock.py`. With it, only a `real` job
+below Tier 3 gets `OpenRouterInference` from `adapters/inference/screening/openrouter.py`; a
+`mock` job and Tier 3 or higher get the mock, so a Tier 3 CV never leaves the process. [ADR 0006](../adr/0006-openrouter-for-demos.md)
 fixes that adapter's rules: the pinned model, the zero-data-retention provider policy, a 20 s
-timeout with no retries, and an in-memory spend limit per worker process. It maps HTTP 402, 404
+timeout with no retries, and an in-memory spend limit per worker process, the backstop behind the
+real-model allowance. It maps HTTP 402, 404
 (no qualifying endpoint), 429 and 5xx, a timeout and the spend limit to their own
 `UnavailableReason`, and a reply it cannot parse to `Unusable(malformed)`.
 
@@ -145,7 +149,8 @@ and Dispositions from an Admin ([tenancy](tenancy.md#the-admin-scope)).
 hidden text, a Redaction refusal) would fail the same way again. The store and the page read `RETRYABLE`, and
 migration 0006's `admin_retry` policy holds the same list, so the database refuses any other
 retry on its own; `tests/screening/test_tenant_queue.py` checks the two agree. Retry sets the job
-back to `queued` with `attempt = 0` and no reason, and the next poll screens it. A job that is not
+back to `queued` with `attempt = 0` and no reason, and the next poll screens it with the job's
+Scoring model, without taking another run of the real-model allowance. A job that is not
 retryable answers 409. While the Tenant's AI scoring is off, the page disables Retry for
 `ai_disabled` jobs and the store refuses them the same way, since the worker would triage them
 again.
