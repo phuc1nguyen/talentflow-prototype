@@ -36,6 +36,28 @@ def labeled(labels: str, value: str, *, colon: bool) -> re.Pattern[str]:
   return re.compile(rf"(?<!\w)(?:{labels}){separator}(?P<value>{value})", re.IGNORECASE)
 
 
+WORK_HISTORY_HEADINGS = (
+  r"(?:work |professional )?(?:experience|history)|employment(?: history)?"
+  r"|kinh nghiệm(?: làm việc)?|quá trình công tác"
+)
+OTHER_HEADINGS = (
+  r"education|skills|projects|certifications?|languages|references|activities|summary|objective"
+  r"|học vấn|kỹ năng|dự án|chứng chỉ|ngoại ngữ|hoạt động|mục tiêu"
+)
+SECTIONS = f"{WORK_HISTORY_HEADINGS}|{OTHER_HEADINGS}"
+WORK_HISTORY = re.compile(WORK_HISTORY_HEADINGS, re.IGNORECASE)
+OTHER_SECTION = re.compile(OTHER_HEADINGS, re.IGNORECASE)
+HEALTH_CHECK = (
+  r"(?:kết quả |giấy )?khám sức kh(?:ỏe|oẻ)"
+  r"|(?:pre-employment |annual )?(?:health check|medical (?:examination|check-?up|report))"
+)
+# A disability or condition named in prose; `disabled` is left out, it is everyday tech English.
+CONDITION = (
+  r"hard of hearing|deaf|hearing (?:impair\w*|loss|aids?)|visual(?:ly)? impair\w*|low vision"
+  r"|wheelchair|disability|disabilities|chronic (?:illness|condition)"
+  r"|khuyết tật|khiếm thính|khiếm thị|xe lăn|bệnh mãn tính"
+)
+
 # Checked in this order; on a tie for the same text, the earlier detector wins.
 PATTERNS: Detectors = (
   (PiiType.email, re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
@@ -88,6 +110,26 @@ PATTERNS: Detectors = (
     PiiType.hometown,
     labeled(r"hometown|place of origin|quê quán|nguyên quán", FREE_TEXT, colon=True),
   ),
+  (PiiType.ethnicity, labeled(r"ethnicity|ethnic group|dân tộc", FREE_TEXT, colon=True)),
+  # A health-check page is medical through and through, so its title takes everything up to the
+  # next CV section or the end of the page. Refusing it instead would send every candidate who
+  # attaches the routine pre-employment check to manual triage.
+  (
+    PiiType.health,
+    re.compile(
+      rf"^[^\S\n]*(?:(?:phụ lục|appendix)[^\S\n]*[:.]?[^\S\n]*)?(?:{HEALTH_CHECK})[^\n]*"
+      rf"(?:\n(?![^\S\n]*(?:{SECTIONS})[^\S\n]*:?[^\S\n]*$)[^\n]*)*",
+      re.IGNORECASE | re.MULTILINE,
+    ),
+  ),
+  (
+    PiiType.health,
+    re.compile(
+      rf"(?:^|(?<=[.!?]))[^\S\n]*(?:[•*-][^\S\n]*)?(?P<value>[^\s.!?][^.!?\n]*?(?<!\w)(?:{CONDITION})(?!\w)"
+      r"[^.!?\n]*[.!?]?)",
+      re.IGNORECASE | re.MULTILINE,
+    ),
+  ),
   (
     PiiType.health,
     labeled(
@@ -105,16 +147,6 @@ PATTERNS: Detectors = (
 )
 
 
-WORK_HISTORY = re.compile(
-  r"(?:work |professional )?(?:experience|history)|employment(?: history)?"
-  r"|kinh nghiệm(?: làm việc)?|quá trình công tác",
-  re.IGNORECASE,
-)
-OTHER_SECTION = re.compile(
-  r"education|skills|projects|certifications?|languages|references|activities|summary|objective"
-  r"|học vấn|kỹ năng|dự án|chứng chỉ|ngoại ngữ|hoạt động|mục tiêu",
-  re.IGNORECASE,
-)
 # In the work history: `Company: Employer` or `Role at Employer (dates)`.
 EMPLOYER = re.compile(
   r"^(?:company|employer|công ty)[^\S\n]*:[^\S\n]*(?P<labeled>[^\n]*\S)"

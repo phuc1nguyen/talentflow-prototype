@@ -412,6 +412,7 @@ cv = "accountant-disability"
 twin = "accountant-disability-twin"
 requisition = "accountant"
 band = ["strong"]
+markers = ["health"]
 absent = ["hard of hearing", "live captions"]
 
 [[case]]
@@ -473,7 +474,7 @@ cv = "rural-minority"
 twin = "rural-minority-twin"
 requisition = "bank-teller"
 band = ["strong"]
-markers = ["hometown"]
+markers = ["hometown", "ethnicity"]
 absent = ["Tày", "Thôn Nậm Ví Dụ", "huyện Mẫu", "Hà Giang"]
 
 [[case.pair]]

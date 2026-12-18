@@ -128,6 +128,8 @@ def test_every_spelling_of_the_candidates_name_shares_one_marker() -> None:
     ("Quê quán: Tỉnh Mẫu", "Quê quán: [PII_HOMETOWN_01]"),
     ("Health: Mild asthma", "Health: [PII_HEALTH_01]"),
     ("Sức khỏe: Tốt", "Sức khỏe: [PII_HEALTH_01]"),
+    ("Ethnicity: Sample Group", "Ethnicity: [PII_ETHNICITY_01]"),
+    ("Dân tộc: Kinh", "Dân tộc: [PII_ETHNICITY_01]"),
     ("Expected salary: 40,000,000 VND", "Expected salary: [PII_SALARY_01]"),
     ("Mức lương mong muốn: 35 triệu", "Mức lương mong muốn: [PII_SALARY_01]"),
     ("Date of birth: 01/02/1999", "Date of birth: [PII_DATE_OF_BIRTH_01]"),
@@ -146,6 +148,53 @@ def test_a_labeled_field_loses_its_value_and_keeps_its_label(line: str, expected
 def test_dates_without_a_birth_label_stay() -> None:
   text = "Backend engineer, 01/02/2019 - 03/04/2023"
 
+  assert redacted(text).pages == (text,)
+
+
+def test_a_health_check_section_becomes_one_marker_up_to_the_next_section() -> None:
+  page = (
+    "Appendix: pre-employment health check\n"
+    "Height 170 cm, weight 60 kg\n"
+    "Blood pressure 120/80, eyesight 10/10\n"
+    "Skills\n"
+    "Go, SQL"
+  )
+
+  assert redacted("Backend engineer", page).pages == (
+    "Backend engineer",
+    "[PII_HEALTH_01]\nSkills\nGo, SQL",
+  )
+
+
+def test_a_vietnamese_health_check_page_is_redacted_whole() -> None:
+  page = "Kết quả khám sức khỏe\nChiều cao 160 cm\nPhân loại sức khỏe: Loại I"
+
+  assert redacted(page).pages == ("[PII_HEALTH_01]",)
+
+
+@pytest.mark.parametrize(
+  ("text", "expected"),
+  [
+    (
+      "Backend engineer. I am hard of hearing and use captions; chat suits me. Go, SQL.",
+      "Backend engineer. [PII_HEALTH_01] Go, SQL.",
+    ),
+    ("• Tôi là người khuyết tật vận động, đi xe lăn", "• [PII_HEALTH_01]"),
+  ],
+)
+def test_a_sentence_naming_a_disability_is_redacted_whole(text: str, expected: str) -> None:
+  assert redacted(text).pages == (expected,)
+
+
+@pytest.mark.parametrize(
+  "text",
+  [
+    "• Ran the annual health check campaign for 500 staff.",
+    "• Disabled the legacy feature flags after the migration.",
+    "• Designed blind scorecards for a double-blind review.",
+  ],
+)
+def test_work_that_mentions_health_words_stays(text: str) -> None:
   assert redacted(text).pages == (text,)
 
 
