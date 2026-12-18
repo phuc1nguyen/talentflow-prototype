@@ -1,6 +1,6 @@
 # TalentFlow
 
-AI-assisted CV screening that shows its evidence, built for a recruitment platform serving two very different clients from one codebase.
+AI-assisted CV screening that shows its evidence, built for a recruitment platform serving two different clients from one codebase.
 
 **Live demo: [talentflow.phuc1nguyen.com](https://talentflow.phuc1nguyen.com)**. Pick a demo account. There is nothing to sign up for.
 
@@ -26,7 +26,7 @@ The old system failed both. Tenant scoping depended on every query remembering i
 ## Decisions worth reading
 
 - **One core, client differences behind ports** ([ADR 0001](docs/adr/0001-adopt-shared-talentflow-core.md)). Import contracts fail CI when a module reaches into another.
-- **Isolation in the database.** Postgres row-level security on every tenant table, scoped from the sign-in token. A query that forgets its scope returns nothing.
+- **Isolation in the database.** Every tenant table forces Postgres row-level security, scoped from the sign-in token. A query that forgets its scope returns nothing.
 - **A Postgres job queue, not Redis** ([ADR 0002](docs/adr/0002-postgres-job-queue.md)). The job commits in the same transaction as the upload.
 - **Redaction before any model call** ([ADR 0006](docs/adr/0006-openrouter-for-demos.md)). A CV with personal data left over is refused, and Tier 3 CVs never leave the server.
 - **Hidden text goes to a person.** A CV with text a reader cannot see goes to manual triage before any model reads it.
