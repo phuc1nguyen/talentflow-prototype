@@ -5,14 +5,14 @@ The entry point for every agent working in this repo.
 
 ## What this repo is
 
-The prototype of the shared TalentFlow core for three stages: **04 CV Screening** (Phuc),
-**05 Guest Shortlist Links & Native CV Anonymizer** (Slav) and **07 Blind Scorecards & Structured
-Client Rubrics** (Slav, after 05). Both pilot Tenants, Carbon Bank and Silico, run on one codebase.
+The shared TalentFlow core for three flows: **04 CV Screening**, **05 Guest Shortlist Links &
+Native CV Anonymizer** and **07 Blind Scorecards & Structured Client Rubrics**. Both pilot Tenants,
+Carbon Bank and Silico, run on one codebase. [The README](README.md) tells the story for outside
+readers.
 
-The repo is **public** and uses **synthetic data only**: invented names, numbers and CVs. Course
-material stays out of it: the data room, the Session 6 handout, real names and secrets are never
-committed, pasted into a file, issue or PR, or quoted. Cite them by path and doc id instead (see
-[The data room](#the-data-room)).
+The repo is **public** and uses **synthetic data only**: invented names, numbers and CVs. The
+client brief, real names and secrets are never committed, pasted into a file, issue or PR, or
+quoted (see [The client brief](#the-client-brief)).
 
 ## Start
 
@@ -101,8 +101,8 @@ convention, an unknown type or scope, a commit with a body, and an attribution l
   closed ticket. Read it before starting a ticket.
 - **Ticket resolutions**: a closed ticket's Resolution comment lists the facts later tickets depend
   on. Follow the links from the map.
-- **ADRs** in [`docs/adr/`](docs/adr/): why the architecture is the way it is. They cite course
-  ADR-2026-001; it never cites them.
+- **ADRs** in [`docs/adr/`](docs/adr/): why the architecture is the way it is.
+  [ADR 0001](docs/adr/0001-adopt-shared-talentflow-core.md) states the target architecture.
 - **[ADR 0003](docs/adr/0003-module-contracts.md)**: the contract between each pair of modules
   and the one joint adapter allowed to know both sides.
 - **[GLOSSARY.md](GLOSSARY.md)**: the domain terms. Use them in code, docs, issues and PRs, and
@@ -110,23 +110,22 @@ convention, an unknown type or scope, a commit with a body, and an attribution l
 - **Module guides** in [`docs/agents/`](docs/agents/): read the guide for any module you touch
   before changing it.
 
-## The data room
+## The client brief
 
-Every decision that needs Phuc's judgment rests on evidence from the Pragmati data room:
-grilling and prototype tickets, ADRs, ticket resolutions and fixture values.
+Every decision that needs Phuc's judgment rests on evidence from the client brief, a private set of
+documents that is never committed: grilling and prototype tickets, ADRs, ticket resolutions and
+fixture values.
 
-- **Cite** the file path within the data room and the doc id where one exists, for example
-  `05_tech_sandbox/5.4_security_compliance_nfrs.md` (DOC-5.4 §2.2) or GOV-AI-SAFE §2.
+- **Restate, never quote.** Say what a source requires in your own words, naming it by topic, such
+  as "the client's security baseline" or "the golden set's EVAL-25". Never write its file paths,
+  document ids or wording into the repo, an issue or a PR.
 - **When sources conflict**, record the conflict and the choice made, as the fixture research (#4)
   and the tier ticket (#12) did.
 - **A value with no source** is labeled **Assumed**.
-- The Session 6 handout is the source of truth for flows and numbers.
+- The repo never says where the brief came from. Describe TalentFlow as a fictional engagement.
 
-The data room is course material and is never committed. Each person keeps a local copy outside
-the repo, expected beside the checkout at `../pragmati/pragmati_data_room/`, with the folders
-`00_exec_brief`, `01_commercial`, `02_org_ops`, `03_product_gov`, `04_customer_evidence` and
-`05_tech_sandbox`. If it is not there, ask your human for the path. Read it in place; cite it, never
-copy, fetch or quote it into the repo.
+Each person keeps a local copy outside the repo. If you need it, ask your human for the path. Read
+it in place; never copy, fetch or quote it into the repo.
 
 ## Definition of done
 

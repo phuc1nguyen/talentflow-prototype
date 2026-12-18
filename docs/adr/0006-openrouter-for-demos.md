@@ -2,7 +2,7 @@
 title: 0006. Score demo CVs with a real model through OpenRouter, behind fixed guardrails
 date: 2026-12-16
 status: accepted (owner decisions on #62, 2026-12-16)
-implements: course ADR-2026-001, scoring runs on workers off the request thread; deviates from the data room's 2,500 ms per-call timeout for demos only
+implements: the target architecture in ADR 0001, scoring runs on workers off the request thread; deviates from the client brief's 2,500 ms per-call timeout for demos only
 tags: [adr, screening, adapters, inference]
 ---
 
@@ -16,18 +16,15 @@ need a real model, so #62 adds an OpenRouter adapter that the composition root p
 
 These constraints shape it:
 
-- The demo key is a personal course key. It accepts DeepSeek Flash models only, holds $10 of
+- The demo key is a personal key. It accepts DeepSeek Flash models only, holds $10 of
   one-time credit that cannot be topped up, fails with HTTP 402 once spent, and expires after 90
   days. It does not limit which country OpenRouter's hosting providers are in.
-- The data room requires zero data retention from any external LLM, keeps raw CV PII away from
+- The client brief requires zero data retention from any external LLM, keeps raw CV PII away from
   external LLM APIs, and sends Confidentiality Tier 3 or higher only to private or Vietnam-region
-  endpoints (`05_tech_sandbox/5.4_security_compliance_nfrs.md`, DOC-5.4 §3). The same section
-  makes AI scores advisory: a human decides.
-- The data room sets a hard 2,500 ms timeout per LLM call with no blind retries
-  (`05_tech_sandbox/sandbox/ai_kit/safety_and_fallback_rules.md`, GOV-AI-SAFE §1), and a cost
-  target of $0.08 per evaluation (DOC-5.4 §4.2).
-- Both pilot clients require InfoSec checks before any production cutover
-  (`01_commercial/1.2_pricing_slas_and_risks.md`, DOC-1.2 §5).
+  endpoints. It also makes AI scores advisory: a human decides.
+- The client brief sets a hard 2,500 ms timeout per LLM call with no blind retries, and a cost
+  target of $0.08 per evaluation.
+- Both pilot clients require InfoSec checks before any production cutover.
 - The code has no Screening Run. Each Screening Job is one CV under a Requisition's policy, and a
   demo screens one sample CV at a time.
 - `Inference.evaluate` receives only the `Profile.model` pages and the policy. A Candidate's
@@ -78,7 +75,7 @@ include them. The mock reports a cost of 0 and provider `local`.
 composition root wires a router: Tier 3 or higher goes to the in-process mock, and the rest goes to
 OpenRouter. Their CV never leaves the process, and the Evaluation's `model` names the mock.
 
-**Scope.** OpenRouter is for demos with synthetic CVs on the course key. A rollout with real Tenant
+**Scope.** OpenRouter is for demos with synthetic CVs on the demo key. A rollout with real Tenant
 data needs its own OpenRouter organization account with "ZDR only" set at the account level. It
 also needs each Tenant's written approval of OpenRouter and the allowed upstream providers as
 subprocessors, with their regions, before any of that Tenant's data is sent. That approval belongs
@@ -99,15 +96,15 @@ to the rollout. The prototype adds no per-Tenant switch for it.
   `max_price`, so the risk to a $10 key is the number of calls: a loop, lease retries, or a test set
   run again and again. A demo CV costs about $0.0002 (measured 2026-12-16 by #62's live test: $0.000199
   and $0.000149 for Sample A), so $1.00 covers about 5,000 CVs. A limit in memory needs no table and resets only when a person restarts the worker. The
-  data room's $0.08 per evaluation remains the production target, checked from telemetry. Daily
+  client brief's $0.08 per evaluation remains the production target, checked from telemetry. Daily
   Tenant allowances stay with #40 proposal 6.
 - **Evidence, not a score.** A score computed from cited criteria ties every Band to quotes a
   Recruiter can check on the CV page, closes the gap #3 left open, and gives the mock and the real
   model one rule.
-- **Confidential Candidates.** The data room routes Tier 3 to private endpoints rather than
+- **Confidential Candidates.** The client brief routes Tier 3 to private endpoints rather than
   refusing it. The in-process mock is this prototype's private endpoint, so a demo still shows an
   Evaluation for an exec-band Candidate.
-- **Failures.** The data room forbids blind retries, and #40 owns retry and fallback. A Recruiter
+- **Failures.** The client brief forbids blind retries, and #40 owns retry and fallback. A Recruiter
   needs to know only that the model was unavailable. The reason is for whoever runs the demo.
 - **Approval.** OpenRouter's `zdr` flag is a routing filter set on each request. It is not a
   contract between us and the hosting providers. The key does not limit provider countries, and

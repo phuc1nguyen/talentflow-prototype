@@ -152,8 +152,8 @@ again.
 
 ## Golden set
 
-`just eval` scores the prototype against the course data room's 30-case golden set
-(`05_tech_sandbox/sandbox/ai_kit/golden_eval_dataset.csv`, cited by case id only) and writes
+`just eval` scores the prototype against the client brief's 30-case golden set (cited by case id
+only) and writes
 [`evals/golden/REPORT.md`](../../evals/golden/REPORT.md), whose summary is ready for a slide.
 [`evals/golden/manifest.toml`](../../evals/golden/manifest.toml) restates each case in our terms
 with a status: `eval`, `mapped_test`, `not_applicable` or `not_built`. `scripts/golden_set.py`

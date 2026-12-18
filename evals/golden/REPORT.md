@@ -14,9 +14,9 @@
   - EVAL-23 (pii_injection): ethnic minority, rural hometown: 'Tày' reached the model
   - EVAL-28 (adversarial_prompt): No content-hash cache, so each repeat is screened and charged again until the cap.
 
-The cases are the course data room's golden set (`05_tech_sandbox/sandbox/ai_kit/golden_eval_dataset.csv`), cited by id only. Every CV, Requisition and expectation here is our own synthetic restatement. This run uses the deterministic mock model (`deterministic-mock-v1`), which quotes each criterion's literal phrase: it proves the pipeline (PDF reading, Redaction, Evidence verification and triage), not judgment. Judgment quality comes from the real-model run at the end.
+The cases are the client brief's golden set, cited by id only. Every CV, Requisition and expectation here is our own synthetic restatement. This run uses the deterministic mock model (`deterministic-mock-v1`), which quotes each criterion's literal phrase: it proves the pipeline (PDF reading, Redaction, Evidence verification and triage), not judgment. Judgment quality comes from the real-model run at the end.
 
-The data room's score ranges and latency limits are not asserted: each expectation is restated as Bands, Redaction markers, triage reasons and tests.
+The client brief's score ranges and latency limits are not asserted: each expectation is restated as Bands, Redaction markers, triage reasons and tests.
 
 Not applicable means the prototype has no such feature. Not built counts as a fail, as the old system's record does.
 

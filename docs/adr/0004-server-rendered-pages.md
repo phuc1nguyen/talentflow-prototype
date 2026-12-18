@@ -2,7 +2,7 @@
 title: 0004. Render pages on the server with Jinja2 and htmx
 date: 2026-12-05
 status: proposed (accepted when both owners approve PR #30)
-implements: course ADR-2026-001, the guest review link with a signed token and redacted scope
+implements: the target architecture in ADR 0001, the guest review link with a signed token and redacted scope
 tags: [adr, adapters, http, frontend]
 ---
 
@@ -12,9 +12,10 @@ tags: [adr, adapters, http, frontend]
 
 Stages 04, 05 and 07 need two kinds of page. Recruiters work through Screening Runs, Evaluations
 with evidence cited from the CV, and Shortlists. A client Reviewer opens a Guest Review Link with no
-account and must see one redacted Shortlist and nothing else. Course ADR-2026-001 sets that rule
-for guest links, and the course solution architecture (Artifact 8) draws a recruiter UI and a guest
-review link without choosing how to build them.
+account and must see one redacted Shortlist and nothing else. The target architecture in
+[ADR 0001](0001-adopt-shared-talentflow-core.md) sets that rule for guest links, and the client
+brief's solution architecture draws a recruiter UI and a guest review link without choosing how to
+build them.
 
 Three facts shape the choice:
 

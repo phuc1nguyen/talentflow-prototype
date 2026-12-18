@@ -1,10 +1,10 @@
-"""The golden set: the data room's 30 evaluation cases as `evals/golden/manifest.toml` restates
+"""The golden set: the client brief's 30 evaluation cases as `evals/golden/manifest.toml` restates
 them, and the CVs in `evals/golden/cvs.toml` those cases run.
 
-The cases come from `05_tech_sandbox/sandbox/ai_kit/golden_eval_dataset.csv` in the course data
-room. Only their ids are cited here: every CV, Requisition and expectation is our own synthetic
-restatement of what a case tests. `parse_manifest` and `parse_cvs` read the two files once into
-the frozen types below and reject anything else.
+The cases come from the client brief's golden evaluation set, which is private and not in the
+repository. Only their ids are cited here: every CV, Requisition and expectation is our own
+synthetic restatement of what a case tests. `parse_manifest` and `parse_cvs` read the two files
+once into the frozen types below and reject anything else.
 """
 
 import tomllib
@@ -292,7 +292,7 @@ class Case:
   id: str
   category: Category
   old_system: Result
-  """The data room's `baseline_model_pass` for the case: pass or fail."""
+  """The client brief's `baseline_model_pass` for the case: pass or fail."""
   tests: str
   """What the case checks, in our words."""
   reason: str
