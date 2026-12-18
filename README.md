@@ -6,7 +6,7 @@ AI-assisted CV screening that shows its evidence, built for a recruitment platfo
 
 ![The Evaluation page: the CV as the model read it, after Redaction, beside each matched criterion quoted with a link to its page](docs/images/evaluation.png)
 
-A fictional engagement: every company, person, CV and number in this repo is invented. [The case study](docs/case-study.md) tells how it was built: the decisions, the trade-offs and what went wrong.
+A fictional engagement: every company, person, CV and number in this repo is invented. [The case study](docs/case-study.md) covers the decisions, the trade-offs and what went wrong.
 
 ## The problem
 
