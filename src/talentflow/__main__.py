@@ -1,6 +1,7 @@
 """Composition root: the only place that wires concrete adapters to the core."""
 
 import json
+import secrets
 import sys
 from collections.abc import AsyncGenerator, Generator
 from contextlib import asynccontextmanager, contextmanager
@@ -15,7 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from talentflow.adapters.cli.screening.worker import InferenceRoute, run_worker, worker_options
 from talentflow.adapters.http.access_log import redact_guest_tokens
 from talentflow.adapters.http.app import create_app
-from talentflow.adapters.http.intake import configure_intake
+from talentflow.adapters.http.intake import RealModelAllowance, configure_intake
 from talentflow.adapters.http.scorecards import configure_scorecards
 from talentflow.adapters.http.screening import configure_screening
 from talentflow.adapters.http.sharing import configure_sharing
@@ -123,7 +124,7 @@ def build_app(settings: Settings, events: EventSink) -> FastAPI:
     tokens=tokens, recruiter_key=recruiter_key, admin_key=admin_key, lifespan=lifespan
   )
   intake = IntakeStore(database, hand_off_to_screening(events))
-  configure_intake(app, store=intake, real_model=settings.openrouter_api_key is not None)
+  configure_intake(app, store=intake, real_model=_real_model_allowance(settings))
   configure_screening(
     app,
     PostgresScreeningReview(database, events),
@@ -163,6 +164,17 @@ def main() -> None:
       uvicorn.run(build_app(settings, events), host=settings.host, port=settings.port)
   except ValueError as error:
     sys.exit(str(error))
+
+
+def _real_model_allowance(settings: Settings) -> RealModelAllowance | None:
+  if settings.openrouter_api_key is None:
+    return None
+  key = settings.visitor_hash_key
+  return RealModelAllowance(
+    key.get_secret_value().encode() if key is not None else secrets.token_bytes(32),
+    settings.real_model_daily_per_visitor,
+    settings.real_model_daily_total,
+  )
 
 
 def screening_route(settings: Settings) -> InferenceRoute:
