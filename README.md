@@ -6,7 +6,7 @@ AI-assisted CV screening that shows its evidence, built for a recruitment platfo
 
 ![The Evaluation page: the CV as the model read it, after Redaction, beside each matched criterion quoted with a link to its page](docs/images/evaluation.png)
 
-A fictional engagement: every company, person, CV and number in this repo is invented.
+A fictional engagement: every company, person, CV and number in this repo is invented. [The case study](docs/case-study.md) covers the decisions, the trade-offs and what went wrong.
 
 ## The problem
 
@@ -160,6 +160,7 @@ Run `just ci` from a terminal without the key: with it, one live test makes a re
 
 ## Read next
 
+- [docs/case-study.md](docs/case-study.md): the engagement, decisions and lessons, in one read.
 - [AGENTS.md](AGENTS.md): how to work in this repo, for agents and the people directing them.
 - [GLOSSARY.md](GLOSSARY.md): the domain terms.
 - [docs/adr/](docs/adr/): architecture decisions.
