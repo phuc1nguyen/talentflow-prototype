@@ -12,7 +12,7 @@ This is a fictional engagement. Every company, person, CV and number in this rep
 
 TalentFlow is an applicant tracking system with two pilot clients, called Tenants here. **Carbon Bank** hires for itself and hides executive-band Candidates from Recruiters without the Clearance for them. **Silico** is a staffing agency whose Recruiters work in Client Pods, and a Candidate locked to one pod must not show up in another.
 
-The old system failed both. Tenant scoping depended on every query remembering its filter. The model saw only the first 4,096 characters of a CV, along with the candidate's personal data. It passed 6 of the client's 30 golden-set cases. Forking per client would double every fix, so the brief was one shared core.
+The old system failed both. Tenant scoping depended on every query remembering its filter. The model saw only the first 4,096 characters of a CV, along with the Candidate's personal data. It passed 6 of the client's 30 golden-set cases. Forking per client would double every fix, so the brief was one shared core.
 
 ## What it does
 
@@ -42,7 +42,7 @@ The client's 30-case golden set runs in CI with a deterministic mock model. It w
 | TalentFlow, mock model | 22 | 3 | 5 |
 | TalentFlow, real model (17 CV cases, 3 runs) | 15 | 2 | |
 
-Two mock fails need a score cache ([#94](https://github.com/phuc1nguyen/talentflow-prototype/issues/94)), and one needs offer approval, which is out of scope. The first two real runs failed on Redaction gaps, now closed ([#93](https://github.com/phuc1nguyen/talentflow-prototype/issues/93)). The third failed when the model returned no Evidence for a strong CV ([#95](https://github.com/phuc1nguyen/talentflow-prototype/issues/95)).
+Two mock fails need a score cache ([#94](https://github.com/phuc1nguyen/talentflow-prototype/issues/94)), and one needs offer approval, which is out of scope. The first two real runs failed on Redaction gaps, now closed ([#93](https://github.com/phuc1nguyen/talentflow-prototype/issues/93)). The third failed when the model returned no Evidence for three strong CVs ([#95](https://github.com/phuc1nguyen/talentflow-prototype/issues/95)).
 
 ## Architecture at a glance
 

@@ -104,10 +104,9 @@ switched to those, and a Recruiter who records a Disposition on a low or insuffi
 writes a rationale.
 
 **The real model is less steady than the mock.** The three committed real-model runs each pass 15
-of 17. The first two failed only on the Redaction cases below. Inside those cases, though, the first
-run scored two strong CVs 0.00 because the model returned no Evidence for them, and the second run
-scored the same CVs 1.00. The third run came after the Redaction fix, and both its fails are the
-same 0.00 problem. I filed it as its own issue
+of 17. The first two failed only on the Redaction cases below. The third ran after the Redaction
+fix, and both its fails came from three strong CVs that scored 0.00 because the model returned no
+Evidence for them. The same CVs scored 1.00 in the first two runs. I filed this as its own issue
 ([#95](https://github.com/phuc1nguyen/talentflow-prototype/issues/95)) instead of averaging it away.
 Now, when the model returns no Evidence but a criterion's phrase is on the CV, the reply goes to
 manual triage as `model_no_evidence`, and an Admin can retry it by hand.
