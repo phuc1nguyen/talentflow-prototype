@@ -1,34 +1,41 @@
 {% extends "base.html" %}
 {% block html_attributes %}{% if tenant and tenant.theme %} data-tenant="{{ tenant.theme }}"{% endif %}{% endblock %}
+{% macro scope_chip() %}
+{% if recruiter %}
+<p class="scope-chip" aria-label="Your Scope">
+  <span class="scope-tenant">{{ tenant.name }}</span>
+  {% for pod in recruiter.scope.pods | sort(attribute="value") %}<span>Client Pod <code>{{ pod.value }}</code></span>{% endfor %}
+  <span>Clearance {{ recruiter.scope.clearance.value }}</span>
+</p>
+{% elif admin %}
+<p class="scope-chip" aria-label="Your Scope">
+  <span class="scope-tenant">{{ tenant.name }}</span>
+  <span>Admin</span>
+</p>
+{% endif %}
+{% endmacro %}
 {% block body %}
 <div class="shell">
-  <aside class="rail">
+  <aside class="rail" id="rail" aria-label="Navigation">
     <a class="brand" href="{{ home }}"><span class="brand-mark" aria-hidden="true">TF</span><span>TalentFlow{% if tenant %}<small>{{ tenant.name }}</small>{% endif %}</span></a>
     <nav class="rail-nav" aria-label="Modules">
       {% for item in nav %}
       <a href="{{ item.href }}"{% if request.url.path.startswith(item.href) %} aria-current="page"{% endif %}>{{ item.label }}</a>
       {% endfor %}
     </nav>
+    <div class="rail-scope">{{ scope_chip() }}</div>
   </aside>
   <div class="workspace">
     <header class="topbar">
+      <button class="nav-toggle" type="button" aria-controls="rail" aria-expanded="false" aria-label="Open navigation">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4.5h14M2 9h14M2 13.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
       <nav class="crumbs" aria-label="Breadcrumb">
         {% if section %}<a href="{{ section.href }}">{{ section.label }}</a>{% endif %}
         {% if not section or self.title() != section.label %}<span aria-current="page">{{ self.title() }}</span>{% endif %}
       </nav>
       <div class="account">
-        {% if recruiter %}
-        <p class="scope-chip" aria-label="Your Scope">
-          <span class="scope-tenant">{{ tenant.name }}</span>
-          {% for pod in recruiter.scope.pods | sort(attribute="value") %}<span>Client Pod <code>{{ pod.value }}</code></span>{% endfor %}
-          <span>Clearance {{ recruiter.scope.clearance.value }}</span>
-        </p>
-        {% elif admin %}
-        <p class="scope-chip" aria-label="Your Scope">
-          <span class="scope-tenant">{{ tenant.name }}</span>
-          <span>Admin</span>
-        </p>
-        {% endif %}
+        {{ scope_chip() }}
         {% if signed_in %}
         <details class="menu">
           <summary>{% if account_name %}{{ account_name }}{% elif recruiter %}<code>{{ recruiter.actor.value }}</code>{% elif admin %}<code>{{ admin.actor.value }}</code>{% else %}Account{% endif %}</summary>

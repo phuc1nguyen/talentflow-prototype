@@ -27,6 +27,7 @@
     </label>
     <label class="check"><input type="checkbox" name="pdpa_consent" value="recorded" required> The Candidate consented to screening. Consent is recorded when you press Screen.</label>
   </fieldset>
+  <div class="table-scroll">
   <table class="sample-list">
     <thead><tr><th scope="col">Sample</th><th scope="col">Demonstrates</th><th scope="col">Pages</th><th scope="col">Fits</th><th scope="col">{{ "Expected with the mock" if real_model else "Expected" }}</th><th scope="col">Actions</th></tr></thead>
     <tbody>
@@ -45,6 +46,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </form>
 {% endif %}
 {% endblock %}

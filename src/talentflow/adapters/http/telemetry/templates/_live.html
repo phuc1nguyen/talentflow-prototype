@@ -12,6 +12,7 @@
 </section>
 {% endfor %}
 <h2>Latest events <span class="muted">({{ rows | length }} of {{ total }})</span></h2>
+<div class="table-scroll">
 <table class="event-list">
   <thead><tr><th scope="col">When</th><th scope="col">Event</th><th scope="col">Trigger</th><th scope="col">Refs</th><th scope="col">Properties</th></tr></thead>
   <tbody>
@@ -28,5 +29,6 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% endif %}
 </div>

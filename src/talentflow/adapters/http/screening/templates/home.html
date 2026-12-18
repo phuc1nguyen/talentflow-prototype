@@ -16,6 +16,7 @@
   <a class="filter-chip" href="?state={{ state.value }}"{% if state_filter == state %} aria-current="true"{% endif %}>{{ "Manual triage" if state.value == "triage" else state.value | capitalize }} <span class="num">{{ jobs | map(attribute="record.job.status") | select("equalto", state) | list | length }}</span></a>
   {% endfor %}
 </nav>
+<div class="table-scroll">
 <table class="job-list">
   <colgroup><col class="col-candidate"><col class="col-requisition"><col class="col-band"><col class="col-queued"></colgroup>
   <thead><tr><th scope="col">Candidate</th><th scope="col">Requisition</th><th scope="col">Band or state</th><th scope="col">Queued</th></tr></thead>
@@ -33,6 +34,7 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% elif jobs is not none %}
 <p>No CV jobs in your scope. <a href="/intake/">Screen a CV</a>.</p>
 {% else %}

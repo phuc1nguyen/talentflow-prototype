@@ -26,7 +26,7 @@ from intake.test_stage04_http import (
   upload_cv,
   upload_fields,
 )
-from playwright.sync_api import Browser, sync_playwright
+from playwright.sync_api import Browser, Page, sync_playwright
 from pypdf import PdfWriter
 from support import (
   SAMPLE_CVS,
@@ -204,8 +204,26 @@ def chromium() -> Iterator[Browser]:
     browser.close()
 
 
-def measure(chromium: Browser, site: Site, alias: str, path: str, size: tuple[int, int]) -> Any:
-  context = chromium.new_context(viewport={"width": size[0], "height": size[1]})
+def path_of(site: Site, alias: str, page: str) -> str:
+  return {
+    "screening list": "/screening/",
+    "filtered list": "/screening/?state=queued",
+    "screening job": site.screened[alias],
+    "long quotes": site.long_quotes[alias],
+    "intake": "/intake/",
+    "scorecards": "/scorecards/",
+    "admin tenant": "/admin/tenancy/",
+    "admin queue": "/admin/screening/",
+  }[page]
+
+
+def open_page(
+  chromium: Browser, site: Site, alias: str, path: str, size: tuple[int, int], *, phone: bool
+) -> Page:
+  """Opens path signed in as alias's Recruiter, or its Admin for an Admin page."""
+  context = chromium.new_context(
+    viewport={"width": size[0], "height": size[1]}, is_mobile=phone, has_touch=phone
+  )
   cookie = (
     (ADMIN_COOKIE, site.admin_tokens[alias])
     if path.startswith("/admin/")
@@ -215,8 +233,13 @@ def measure(chromium: Browser, site: Site, alias: str, path: str, size: tuple[in
   page = context.new_page()
   response = page.goto(site.url + path)
   assert response is not None and response.status == 200, path
+  return page
+
+
+def measure(chromium: Browser, site: Site, alias: str, path: str, size: tuple[int, int]) -> Any:
+  page = open_page(chromium, site, alias, path, size, phone=False)
   measured = page.evaluate(AUDIT)
-  context.close()
+  page.context.close()
   return measured
 
 
@@ -244,16 +267,7 @@ def unmoved(before: list[float], after: list[float]) -> bool:
 def test_the_frame_keeps_its_layout_rules(
   chromium: Browser, site: Site, alias: str, page: str, size: tuple[int, int]
 ) -> None:
-  path = {
-    "screening list": "/screening/",
-    "filtered list": "/screening/?state=queued",
-    "screening job": site.screened[alias],
-    "long quotes": site.long_quotes[alias],
-    "intake": "/intake/",
-    "scorecards": "/scorecards/",
-    "admin tenant": "/admin/tenancy/",
-    "admin queue": "/admin/screening/",
-  }[page]
+  path = path_of(site, alias, page)
   measured = measure(chromium, site, alias, path, size)
   height = measured["viewport"][1]
 
@@ -273,3 +287,78 @@ def test_the_frame_keeps_its_layout_rules(
   element, last_top, last_bottom, on_top = measured["last"]
   assert bar_top[3] <= last_top and last_bottom <= height, f"{element} is cut off at full scroll"
   assert on_top, f"{element} is covered at full scroll"
+
+
+PHONES = [(390, 844), (360, 740)]
+PHONE_PAGES = [
+  "screening list",
+  "screening job",
+  "long quotes",
+  "intake",
+  "scorecards",
+  "admin queue",
+]
+
+# Runs in the page on a phone. Reports sideways scroll of the page and of each box but the table
+# scrollers, which may scroll on their own, and where the rail and the top bar sit.
+PHONE_AUDIT = """() => {
+  const root = document.scrollingElement;
+  const wide = [...document.querySelectorAll('.workspace *')]
+    .filter((element) => !element.closest('.table-scroll, pre, code'))
+    .filter((element) => element.getBoundingClientRect().right > innerWidth + 1)
+    .map((element) => element.outerHTML.slice(0, 80));
+  const rail = document.querySelector('.rail').getBoundingClientRect();
+  const bar = document.querySelector('.topbar').getBoundingClientRect();
+  return {
+    overflow_x: root.scrollWidth - root.clientWidth,
+    wide,
+    rail_right: rail.right,
+    rail_visible: getComputedStyle(document.querySelector('.rail')).visibility === 'visible',
+    bar: [bar.top, bar.height],
+  };
+}"""
+
+
+@pytest.mark.parametrize("size", PHONES, ids=lambda size: f"{size[0]}x{size[1]}")
+@pytest.mark.parametrize("alias", TENANTS)
+@pytest.mark.parametrize("page", PHONE_PAGES)
+def test_the_frame_fits_a_phone_and_opens_the_rail_as_a_drawer(
+  chromium: Browser, site: Site, alias: str, page: str, size: tuple[int, int]
+) -> None:
+  tab = open_page(chromium, site, alias, path_of(site, alias, page), size, phone=True)
+
+  closed = tab.evaluate(PHONE_AUDIT)
+  assert closed["overflow_x"] <= 0, "the page scrolls sideways"
+  assert closed["wide"] == [], f"these stick out past the screen: {closed['wide']}"
+  assert closed["rail_right"] <= 0 and not closed["rail_visible"], "the rail shows while closed"
+  assert closed["bar"][0] == 0, "the top bar is not at the top"
+
+  toggle = tab.locator(".nav-toggle")
+  toggle.click()
+  tab.wait_for_timeout(300)
+  opened = tab.evaluate(PHONE_AUDIT)
+  assert opened["rail_visible"] and opened["rail_right"] > 0, (
+    "the menu button did not open the rail"
+  )
+  assert toggle.get_attribute("aria-expanded") == "true"
+  first_link = tab.locator(".rail-nav a").first
+  assert first_link.is_visible()
+  box = first_link.bounding_box()
+  assert box is not None and box["x"] >= 0 and box["x"] + box["width"] <= size[0]
+
+  tab.keyboard.press("Escape")
+  tab.wait_for_timeout(300)
+  assert toggle.get_attribute("aria-expanded") == "false"
+  assert not tab.evaluate(PHONE_AUDIT)["rail_visible"], "Escape did not close the rail"
+  tab.context.close()
+
+
+@pytest.mark.parametrize("size", VIEWPORTS, ids=lambda size: f"{size[0]}x{size[1]}")
+def test_the_menu_button_is_hidden_on_wide_screens(
+  chromium: Browser, site: Site, size: tuple[int, int]
+) -> None:
+  tab = open_page(chromium, site, "SI_RECRUITER", "/screening/", size, phone=False)
+  assert not tab.locator(".nav-toggle").is_visible()
+  assert not tab.locator(".rail-scope").is_visible()
+  assert tab.locator(".account .scope-chip").is_visible()
+  tab.context.close()

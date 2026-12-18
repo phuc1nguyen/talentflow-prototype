@@ -47,6 +47,11 @@ The signed-in Recruiter's Tenant sets `data-tenant` on `<html>` from `TENANTS` i
 switches colors and density only. Signed-out pages keep the default theme. The sign-in page is outside the frame: a picker of demo
 account cards whose Tenant sections set `data-tenant`, so each card carries its Tenant's brand.
 
+Below 760px wide the rail leaves the grid and becomes a drawer: the top bar shows a menu button,
+`static/nav.js` opens the drawer and closes it on Escape, the backdrop or a link, and the Scope chip
+moves from the top bar into the drawer. Wrap every table in `<div class="table-scroll">`, so a
+table too wide for a phone scrolls sideways inside its box instead of the page.
+
 - `static/tokens.css` holds the design tokens (`--tf-*`): the default theme (Carbon Bank) on
   `:root`, the Silico override on `[data-tenant="silico"]`, and the four Band colors, which no
   Tenant overrides. Light mode only. Style with these names, never a literal color or size.
@@ -59,7 +64,9 @@ account cards whose Tenant sections set `data-tenant`, so each card carries its 
 1920x1080, for a Silico and a Carbon Bank Recruiter, on a Screening list long enough to scroll, the
 list filtered by job state, a screened job, a job whose Evidence quotes are long, and Intake. After scrolling to the bottom it asserts no horizontal scroll, the rail and
 top bar unmoved, `html` and `body` painting the canvas at least the viewport tall, no space outside
-the frame, and the last focusable element in `main` visible and uncovered. Add a new page there.
+the frame, and the last focusable element in `main` visible and uncovered. At 390x844 and 360x740
+it asserts nothing but a table box sticks out past the screen, the rail is hidden until the menu
+button opens it, and Escape closes it. Add a new page there.
 
 ## Times
 
