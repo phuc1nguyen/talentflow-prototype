@@ -104,16 +104,18 @@ switched to those, and a Recruiter who records a Disposition on a low or insuffi
 writes a rationale.
 
 **The real model is less steady than the mock.** The three committed real-model runs each pass 15
-of 17. The first two failed only on the Redaction cases below. Inside those cases, though, the first
-run scored two strong CVs 0.00 because the model returned no Evidence for them, and the second run
-scored the same CVs 1.00. The third run came after the Redaction fix, and both its fails are the
-same 0.00 problem. I filed it as its own issue
+of 17. The first two failed only on the Redaction cases below. The third ran after the Redaction
+fix, and both its fails came from three strong CVs that scored 0.00 because the model returned no
+Evidence for them. The same CVs scored 1.00 in the first two runs. I filed this as its own issue
 ([#95](https://github.com/phuc1nguyen/talentflow-prototype/issues/95)) instead of averaging it away.
+Now, when the model returns no Evidence but a criterion's phrase is on the CV, the reply goes to
+manual triage as `model_no_evidence`, and an Admin can retry it by hand.
 
 **Redaction had gaps, and the report showed them.** A health-check appendix, a disability note and
 an ethnic-minority hometown reached the model, and the report listed the leaked phrases. The fix
-removes a health-check section whole instead of refusing the CV, so a candidate who attaches a
-routine health check still gets an Evaluation ([#93](https://github.com/phuc1nguyen/talentflow-prototype/issues/93)).
+removes a health-check section whole instead of refusing the CV, so a Candidate who attaches a
+routine health check still gets an Evaluation
+([#93](https://github.com/phuc1nguyen/talentflow-prototype/issues/93)).
 
 ## Results
 
@@ -142,8 +144,8 @@ bypasses escaping. A check rejects a pull request whose title or commits break t
 
 ## What I would do next
 
-1. Send the real model's empty replies to manual triage for an Admin to retry (#95), and cache
-   scores by CV and policy (#94).
+1. Cache scores by CV and policy, so a repeat upload is not screened and charged again
+   ([#94](https://github.com/phuc1nguyen/talentflow-prototype/issues/94)).
 2. Retry, fallback and a circuit breaker around the model
    ([#40](https://github.com/phuc1nguyen/talentflow-prototype/issues/40)).
 3. Admin pages for Requisitions and Client Pods, which today come from seed scripts
