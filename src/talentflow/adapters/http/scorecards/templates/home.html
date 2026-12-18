@@ -8,6 +8,7 @@
 {% else %}
 <p><a class="button" href="/scorecards/new">New Panel</a></p>
 {% if panels %}
+<div class="table-scroll">
 <table class="panel-list">
   <thead><tr><th scope="col">Candidate</th><th scope="col">Requisition</th><th scope="col">Progress</th><th scope="col">Created</th></tr></thead>
   <tbody>
@@ -22,6 +23,7 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% else %}
 <p>No Panels in your scope yet.</p>
 {% endif %}

@@ -27,6 +27,7 @@
 {% endif %}
 <section class="panel" aria-labelledby="reviewers-title">
   <h2 id="reviewers-title">Reviewers</h2>
+  <div class="table-scroll">
   <table>
     <thead><tr><th scope="col">Reviewer</th><th scope="col">Scorecard</th><th scope="col">Link expires</th></tr></thead>
     <tbody>
@@ -39,6 +40,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% if owner and not reveal %}
   <form method="post" action="/scorecards/{{ view.id.value }}/close">
     <p class="muted">Closing reveals the Scorecards now. Reviewers who have not submitted can no longer submit.</p>
